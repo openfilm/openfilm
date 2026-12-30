@@ -53,7 +53,6 @@ async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards 
       version: 1,
       /* the app's own composer: what the page gives it is kept, and what it shows over the words is shown */
       composer: (given) => { window.testComposer = given; window.testSend = given.onSend; return [given.children ?? null, given.assets ?? null, given.tools ?? null, given.actions ?? null]; },
-      ...(window.testAgentWait ? { agentWait: window.testAgentWait } : {}),
       ...(window.testConnectors ? { connectors: window.testConnectors } : {}),
       conversations: {
         get: () => null, subscribe: () => () => {}, list: async () => ({ current: null, sessions: [] }),
@@ -559,6 +558,40 @@ test('a saved background and what was put on the home by hand before stay off in
   assert.deepEqual(errors, []);
 });
 
+test('Tools shares its icon with Chat without navigating and remembers the choice', async t => {
+  const { page, errors } = await home(t);
+  const row = page.locator('[data-navigation-page="library"]');
+  const button = page.locator('[data-library-tools]');
+  const composer = page.locator('[data-home-tool-menu]');
+  const glyph = (entry) => entry.locator('svg').first().evaluate(svg => svg.innerHTML);
+  assert.equal(await glyph(row), await glyph(page.locator('[data-home-assets]')));
+  assert.equal(await button.getAttribute('data-tools-icon'), 'classic');
+  assert.equal(await button.locator('svg.lucide-square-slash').getAttribute('stroke-width'), '2');
+  const initial = await glyph(button);
+  assert.equal(await glyph(composer), initial);
+  await button.click({ button: 'right' });
+  const choices = page.getByRole('menuitem');
+  assert.deepEqual(await choices.allInnerTexts(), ['Default', 'Tool kit', 'Pencil and ruler', 'Aperture', 'Orbit', 'Briefcase', 'Layers', 'Shapes', 'Sliders', 'Magic wand']);
+  await page.getByRole('menuitem', { name: 'Aperture' }).click();
+  assert.equal(await button.getAttribute('data-tools-icon'), 'aperture');
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  const selected = await glyph(button);
+  assert.notEqual(selected, initial);
+  assert.equal(await glyph(composer), selected);
+  await page.reload();
+  assert.equal(await button.getAttribute('data-tools-icon'), 'aperture');
+  assert.equal(await glyph(composer), selected);
+  await button.press('Shift+F10');
+  await choices.first().waitFor();
+  await page.keyboard.press('Escape');
+  assert.ok(await button.evaluate(el => document.activeElement === el));
+  await button.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Default' }).click();
+  assert.equal(await glyph(button), initial);
+  assert.equal(await glyph(composer), initial);
+  assert.deepEqual(errors, []);
+});
+
 test('the composer has files, assets and tools at its left; the tools open a small card, and the one pointed at is seen beside it', async t => {
   const { page, errors } = await home(t);
   const menu = page.locator('[data-home-tool-list]'), button = page.locator('[data-home-tool-menu]'), side = page.locator('[data-tool-side]');
@@ -925,22 +958,14 @@ test('Local model install checks the device again and updates blocked, enabled a
   assert.deepEqual(errors, []);
 });
 
-test('General settings lets a desktop user change or disable the idle deadline (#888)', async (t) => {
-  const { page, errors } = await home(t, undefined, () => {
-    const listeners = new Set();
-    window.testAgentWait = {
-      get: async () => 15,
-      onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
-      set: async minutes => { window.minutes = minutes; listeners.forEach(listener => listener(minutes)); },
-    };
-  });
+test('General settings and search omit the external agent timers', async (t) => {
+  const { page, errors } = await home(t);
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:open-settings', { detail: 'general' })));
-  await page.getByRole('button', { name: 'Stop after inactivity: 15 minutes' }).click();
-  await page.getByRole('option', { name: 'Never', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.minutes), 0);
-  await page.getByRole('button', { name: 'Stop after inactivity: Never' }).click();
-  await page.getByRole('option', { name: '30 minutes', exact: true }).click();
-  assert.equal(await page.evaluate(() => window.minutes), 30);
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('heading', { name: 'Storage', exact: true }).waitFor();
+  assert.doesNotMatch(await dialog.innerText(), /External agents|Remind after inactivity|Stop after inactivity/);
+  await dialog.getByPlaceholder('Search', { exact: true }).fill('after inactivity');
+  await dialog.getByText('No settings match').waitFor();
   assert.deepEqual(errors, []);
 });
 
@@ -1471,6 +1496,46 @@ test('a model nobody can run yet leads to where its service is connected', async
   await toolCard(page, 'model:fal/kling-4.5-preview').click();
   await page.locator('[data-provider-makes], [data-settings], [data-settings-page]').first().waitFor();
   assert.equal(await page.locator('[data-home-using]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
+test('Creative picks stays on one line with every category reachable and More in place', async (t) => {
+  const { page, errors } = await home(t);
+  const examples = ['lyric', 'drama', 'essay', 'ads', 'logo', 'vlog', 'recap'].map(kind => ({
+    id: `test.${kind}`, title: kind, categories: [kind], styles: ['anime'], owner: 'test', shared: true,
+    description: '', poster: null, video: null, duration: 30, segments: [],
+  }));
+  await page.route('**/api/examples', route => route.fulfill({ json: { examples } }));
+  await page.setViewportSize({ width: 980, height: 920 });
+  await page.reload();
+  const feed = page.locator('[data-home-inspiration]');
+  const strip = feed.locator('[data-inspiration-scroll]');
+  const tabs = feed.locator('[data-inspiration-filter]');
+  const more = feed.locator('[data-inspiration-browse]');
+  await feed.locator('[data-inspiration-filter="category:fan"]').waitFor();
+  await more.scrollIntoViewIfNeeded();
+  await page.evaluate(() => document.fonts.ready);
+  assert.equal(await tabs.count(), 13);
+  assert.equal(await tabs.evaluateAll(items => new Set(items.map(item => item.getBoundingClientRect().y)).size), 1);
+  assert.ok(await strip.evaluate(el => el.scrollWidth > el.clientWidth));
+  const pinned = await more.boundingBox();
+  assert.ok(pinned.x + pinned.width <= 980);
+  await feed.locator('[data-inspiration-turn="next"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-inspiration-scroll]').scrollLeft > 0);
+  assert.equal((await more.boundingBox()).x, pinned.x);
+
+  await tabs.first().press('End');
+  await tabs.last().and(page.locator(':focus')).waitFor();
+  await page.waitForFunction(() => {
+    const strip = document.querySelector('[data-inspiration-scroll]');
+    return strip.scrollWidth - strip.clientWidth - strip.scrollLeft < 1;
+  });
+  await page.keyboard.press('Enter');
+  await feed.locator('[data-inspiration-benchmark]').waitFor();
+  await tabs.last().press('Home');
+  await tabs.first().and(page.locator(':focus')).waitFor();
+  await page.keyboard.press('Enter');
+  await more.waitFor();
   assert.deepEqual(errors, []);
 });
 

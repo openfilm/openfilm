@@ -3,6 +3,7 @@
  * Place keys drive the same tabs, file locations and deep links everywhere.
  */
 import * as React from 'react';
+import { openInAssets } from '@/lib/library-reveal';
 import {
   ArrowLeft, FolderX, Shapes, FileQuestion, Hash, Layers, Plus, Sparkles, Star, Trash2, Upload, X, PanelLeft, PanelRight, Info, FolderOpen, MoreHorizontal,
 } from 'lucide-react';
@@ -12,7 +13,7 @@ import { useCurrentAccount } from '@/lib/community-profiles';
 import { libraryMeta, matchesRule, useProjectAssets, useLibraryShelf, type LibraryRule } from '@/lib/library-meta';
 import { relOf, useLibraryPlaces } from '@/lib/library-places';
 import { inOwnPacks, inOwnPacksRel, OWN_KINDS, OWN_PACKS } from '@/lib/own-packs';
-import { openPlugins } from '@/lib/plugins-window';
+import { browseMaterials, browsePlugins, browseTools } from '@/lib/plugins-window';
 import { readResourceView, RESOURCE_VIEW_KEY, type ResourceView } from '@/lib/resource-center';
 import { importIntoSaved, pickFromComputer, refreshSaved, SAVED, savedActions, savedSources, starSaved, useSavedListing, useStarredSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
@@ -30,7 +31,6 @@ import { LibraryFileNav } from './library/LibraryFileNav';
 import { collectionItems, AutoOpen, LibraryInspector, takeIntoProject } from './library/LibraryInspector';
 import { byOpenFilm, makerName, nameOf, toggleFavorite, useLibraryFavorites, useLibraryIndex } from '@/lib/library';
 import { LibraryDrawer, type LibraryActions } from './library/LibraryDrawer';
-import { openInAssets } from './library/LibraryKind';
 import { LibraryTabs } from './library/LibraryTabs';
 import { PluginsPane } from './library/LazyPluginsPane';
 import { api } from '@/api';
@@ -607,7 +607,7 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
               /* Assets' kinds (every one but the voices): New asset pack the main thing, Get from the Community beside it */
               const makes = Boolean(kindSpot && (OWN_KINDS as readonly string[]).includes(kindSpot.cat));
               return <>
-                <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => openPlugins(!kindSpot || kindSpot.cat === 'voice' ? { line: 'assets' } : { line: `kind:${kindSpot.cat}` as `kind:${'sound'}` })}>
+                <button type="button" className={makes ? 'side-page-quiet' : 'side-page-primary'} onClick={() => browseMaterials(kindSpot && kindSpot.cat !== 'voice' ? kindSpot.cat : 'media')}>
                   <Shapes size={15} strokeWidth={1.8} aria-hidden />{t('assetDrawer.getMore')}
                 </button>
                 {makes ? <button type="button" className="side-page-primary" data-library-new-pack="" onClick={() => newPack.current?.()}><Plus size={15} strokeWidth={2} aria-hidden />{t('assetDrawer.newPack')}</button> : null}
@@ -620,7 +620,7 @@ export function LibraryPage({ projectId, docked, home }: LibraryProps) {
                   <Upload size={14} strokeWidth={2.2} aria-hidden />{t('assetDrawer.importAny')}
                 </button>
               ) : null}
-              <button type="button" className="side-page-primary" onClick={() => openPlugins(toolSort === 'skills' ? { line: 'skills' } : { line: 'plugins', sub: toolSort })}>
+              <button type="button" className="side-page-primary" onClick={() => toolSort === 'skills' ? browseTools('skills') : toolSort === 'connectors' ? browseTools('connectors') : browsePlugins()}>
                 <Shapes size={15} strokeWidth={1.8} aria-hidden />{t(toolSort === 'skills' ? 'libraryPage.communitySkills' : 'assetDrawer.getMore')}
               </button>
             </> : null} />}

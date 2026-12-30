@@ -704,7 +704,8 @@ export function StallLine({ stall, turnId, onRetry, onStop }: { stall: LocalStal
   const ms = stall.timeoutMs || 300_000;
   const clock = `${Math.floor(ms / 60_000)}m ${String(Math.round(ms / 1000) % 60).padStart(2, '0')}s`;
   const agent = stall.agentLabel || 'Codex';
-  const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m));
+  const waited = Math.max(1, Math.floor(stall.waitedMs / 60_000));
+  const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m)).replace('{waited}', String(waited));
   if (stall.phase === 'waiting') {
     const waitId = stall.waitId;
     return (

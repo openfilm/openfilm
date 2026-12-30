@@ -38,7 +38,7 @@ export function homeFirst<T>(fallback: readonly T[], key: (item: T) => string, i
  * The Community is where people show what they made and meet one another (River, 2026-12-24: a social place, with what is
  * social in it and nothing else): its first page has a shelf of films, of posts and of the people who make them, and only
  * names the model leaderboard, at its foot. The places over the shelves, Publish and what a search finds follow the same
- * order. What one works with is not here: its stores belong to the Library (lib/plugins-window isStore).
+ * order. What one works with is not here: tools open in the Home panel and materials in the Library.
  */
 export const HOME_MAIN = ['films', 'posts', 'creators'] as const;
 export const HOME_MORE = ['benchmark'] as const;

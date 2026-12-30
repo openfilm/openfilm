@@ -4,7 +4,7 @@
  * here meanwhile, and is back where it was when that window closes.
  */
 import * as React from 'react';
-import { Clapperboard, Plus, SquareArrowOutUpRight, X } from 'lucide-react';
+import { Plus, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
@@ -13,7 +13,7 @@ import { canOwnWindow, useAway } from '@/lib/workbench-windows';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { workbenchNow, type Plugin } from '@/lib/plugins';
 import { usePluginWords } from './PluginWords';
-import { PLUGIN_ICONS } from './WorkbenchMark';
+import { pluginIcon } from './WorkbenchMark';
 import tabStyles from './ProjectTabs.module.css';
 import styles from './DesktopWorkbenchTabs.module.css';
 
@@ -100,7 +100,7 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
   const away = useAway(projectId);
   const tabs = names.flatMap(name => {
     const plugin = available.get(name);
-    return plugin && !away.has(name) ? [{ name, title: words(plugin).title, Icon: PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard }] : [];
+    return plugin && !away.has(name) ? [{ name, title: words(plugin).title, Icon: pluginIcon(plugin) }] : [];
   });
   /* the one shown gone into a window of its own: the tab beside it comes forward; none left, the new tab, and the chat
      alone in the window. One back from its window while none is shown here: shown again */

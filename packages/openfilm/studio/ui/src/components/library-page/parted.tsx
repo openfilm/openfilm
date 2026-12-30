@@ -68,7 +68,9 @@ export interface Parted<T extends Thing> { order: readonly T[]; body: React.Reac
  * `shelves`: the kind's parts, each whole; `all`: everything of it, once. `part`: the one chosen ('' none).
  * What it answers is drawn by the page, and `order` is what is on it, one after the other.
  */
-export function useParted<T extends Thing>({ of, all, shelves, part, grid, draw, onPart }: {
+export function useParted<T extends Thing>({ of, all, shelves, part, grid, draw, onPart, flat = false }: {
+  /** The side column already lists the shelves. Show each item only once in the main list. */
+  flat?: boolean;
   of: string; all: readonly T[]; shelves: readonly Shelf<T>[]; part: string; grid: Grid;
   draw: (things: readonly T[]) => React.ReactNode; onPart: (id: string) => void;
 }): Parted<T> {
@@ -77,7 +79,7 @@ export function useParted<T extends Thing>({ of, all, shelves, part, grid, draw,
   const place = useLibraryPlace();
   const row = rowOf(columnsOf(grid, room, place), place);
   const chosen = part ? shelves.find((shelf) => shelf.id === part) : undefined;
-  const rows = React.useMemo(() => (chosen || all.length <= AT_A_GLANCE ? null : firstOfEach(shelves, row)), [chosen, all, shelves, row]);
+  const rows = React.useMemo(() => (flat || chosen || all.length <= AT_A_GLANCE ? null : firstOfEach(shelves, row)), [flat, chosen, all, shelves, row]);
   const order = React.useMemo(() => (chosen ? chosen.things : rows ? rows.flatMap((one) => one.shown) : all), [chosen, rows, all]);
   const sent = sentCell.use();
   const reach = React.useMemo(() => (sent ? order.findIndex(({ key }) => key === sent) + AT_A_GLANCE : 0), [sent, order]);

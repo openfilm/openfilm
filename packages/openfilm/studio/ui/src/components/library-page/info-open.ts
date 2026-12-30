@@ -1,18 +1,17 @@
-/**
- * What is known of things stands at the right of every kind of what one makes films with, always: of what is picked, else
- * of the page itself. On a page of tools it is there while something is picked.
- */
-import { useLibrarySpot, type LibraryKind } from '@/lib/library-kinds';
-import { useAnyPicked } from '@/lib/library-picked';
+/** The person's preference survives changing selections and pages, even when there is no panel to show. */
+import * as React from 'react';
+import { kept } from '@/lib/sidebar-state';
+import { communityPack, isToolKind, SITES, useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryWall } from '@/lib/library-wall';
 import { useDesk } from './desk';
 
-const TOOLS: ReadonlySet<LibraryKind> = new Set(['skill', 'voice', 'plugin', 'connector']);
+const folded = kept('openfilm.library.details.folded', raw => raw === '1', value => value ? '1' : '0');
 
-export function useInfo(): boolean {
+export function useInfo() {
   const { tools } = useDesk();
-  const { kind } = useLibrarySpot();
+  const { kind, at } = useLibrarySpot();
   const wall = useLibraryWall();
-  const picked = useAnyPicked();
-  return tools && (TOOLS.has(kind) ? picked : kind !== 'files' || !wall.away);
+  const available = tools && !isToolKind(kind) && (kind !== 'files' || (!wall.away && at !== SITES && communityPack(at) === null));
+  const hidden = React.useSyncExternalStore(folded.subscribe, folded.get);
+  return { available, open: available && !hidden, toggle: () => folded.set(!hidden) };
 }

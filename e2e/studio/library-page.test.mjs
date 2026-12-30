@@ -81,7 +81,9 @@ test('files chosen are kept in the library, a folder chosen stays where it is; w
     await thing('My files/Lake.svg').waitFor();
     assert.ok((await lstat(saved('My files', 'Lake.svg'))).isFile());
     assert.equal(await readFile(saved('My files', 'Lake.svg'), 'utf8'), LAKE);
-    assert.deepEqual(await names(saved()), ['My files', 'Trip', 'Urban']);
+    await page.locator('[data-library-part="boards"] [data-place]').first().waitFor();
+    assert.deepEqual(await names(saved()), ['My files', 'OpenFilm Boards', 'Trip', 'Urban']);
+    assert.equal(await page.locator('[data-library-folder-tile="OpenFilm Boards"]').count(), 0);
 
     chosen.folder = computer('Footage');
     await add('Import folder');

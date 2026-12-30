@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { languageOf, voiceAccess, voiceKey, voiceLook, voiceRef, type LibraryVoice, type VoiceService } from './library-voices.ts';
+import { privateVoiceAccess, type PrivateVoice } from './private-voices.ts';
+import { referenceOf } from './own-references.ts';
 
 const services: VoiceService[] = [
   { id: 'elevenlabs', name: 'ElevenLabs', models: [{ id: 'eleven_v4', name: 'Eleven v4' }, { id: 'eleven_v4_turbo', name: 'Eleven v4 Turbo' }] },
@@ -8,7 +10,7 @@ const services: VoiceService[] = [
   { id: 'cartesia', name: 'Cartesia', models: [{ id: 'sonic-3.6', name: 'Sonic 3.6' }] },
 ];
 const provider = (id: string, source: 'file' | null, tts: string[]) => ({
-  id, name: id, verbs: [], models: { tts: tts.map((m) => ({ id: m, name: m })) }, keysUrl: '', env: '', source, envKey: false, last4: null, signIn: false, account: null,
+  id, name: id, verbs: [], models: { tts: tts.map((m) => ({ id: m, name: m })) }, keysUrl: '', pricingUrl: '', env: '', source, envKey: false, last4: null, signIn: false, account: null,
 });
 
 test('a service is spoken with the person\'s own key for it first, else through OpenFilm when it offers that service\'s models', () => {
@@ -27,6 +29,36 @@ test('a service is spoken with the person\'s own key for it first, else through 
     cartesia: { via: 'openfilm', models: ['cartesia/sonic-3.6'] },
   });
   assert.deepEqual(voiceAccess(services, null), {});
+});
+
+test('a selected voice model is used in Chat, whether direct or through OpenFilm', () => {
+  const turbo = 'eleven_v4_turbo';
+  const direct = provider('elevenlabs', 'file', ['eleven_v4', turbo]);
+  const hosted = provider('openfilm', 'file', ['elevenlabs/eleven_v4', 'elevenlabs/' + turbo, 'elevenlabs/retired']);
+  const voice: LibraryVoice = { provider: 'elevenlabs', id: 'reader', name: 'Reader', description: null, language: 'en', gender: null, age: null, accent: null, tags: [], sample: null };
+  const how = (own: typeof direct) => voiceAccess(services, { providers: [own, hosted] }, turbo).elevenlabs;
+  assert.deepEqual(how(direct), { via: 'elevenlabs', models: [turbo] });
+  const via = how(provider('elevenlabs', 'file', ['eleven_v4']));
+  assert.deepEqual(via, { via: 'openfilm', models: ['elevenlabs/' + turbo] });
+  assert.match(referenceOf(voiceRef(voice, services[0]!, via)).facts, /--via openfilm --model elevenlabs\/eleven_v4_turbo --voice reader/);
+  assert.deepEqual(voiceAccess(services, { providers: [hosted] }, 'retired'), {});
+  assert.deepEqual(voiceAccess(services, { providers: [provider('elevenlabs', 'file', ['eleven_v4'])] }, turbo), {});
+});
+
+test('a private voice resolves the bare model id against its own models and keeps the service prefix', () => {
+  const v: PrivateVoice = {
+    uid: 'mine', id: 'reader', provider: 'openfilm', name: 'Reader', language: 'en', gender: null, age: null, accent: null, description: null, tags: [], sample: null,
+    mine: true, status: 'ready', available: true, kind: 'clone', models: ['inworld/inworld-tts-2', 'inworld/inworld-tts-2-flash'], previewUrl: null, problem: null, updated: 0,
+  };
+  const flash = 'inworld-tts-2-flash';
+  const selected = { via: 'openfilm', models: ['inworld/' + flash] };
+  assert.deepEqual(privateVoiceAccess(v), { via: v.provider, models: v.models });
+  assert.deepEqual(privateVoiceAccess(v, flash), selected);
+  assert.deepEqual(privateVoiceAccess({ ...v, engine: 'inworld' }, flash), selected);
+  assert.deepEqual(privateVoiceAccess({ ...v, provider: 'inworld', models: [flash] }, flash), { via: 'inworld', models: [flash] });
+  assert.equal(privateVoiceAccess(v, 'other'), undefined);
+  assert.equal(privateVoiceAccess({ ...v, available: false }, flash), undefined);
+  assert.equal(privateVoiceAccess({ ...v, status: 'training' }, flash), undefined);
 });
 
 test('a voice is starred by its service and id, sorted by its language, and referred to with how to speak in it', () => {

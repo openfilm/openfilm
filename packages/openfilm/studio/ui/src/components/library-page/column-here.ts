@@ -1,4 +1,4 @@
-import { useLibrarySpot } from '@/lib/library-kinds';
+import { isToolKind, useLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryWall } from '@/lib/library-wall';
 import { useDesk } from './desk';
 import { isMaterialKind } from './part-marks';
@@ -16,8 +16,8 @@ export function useColumn() {
   const { kind } = useLibrarySpot();
   const wall = useLibraryWall();
   const room = wideCell.use();
-  const of: 'files' | 'role' | 'brand' | 'material' | null = kind === 'files' ? (wall.away ? null : 'files') : kind === 'role' || kind === 'brand' ? kind : isMaterialKind(kind) ? 'material' : null;
+  const of: 'files' | 'role' | 'brand' | 'material' | 'tool' | null = kind === 'files' ? (wall.away ? null : 'files') : kind === 'role' || kind === 'brand' ? kind : isMaterialKind(kind) ? 'material' : isToolKind(kind) ? 'tool' : null;
   const belongs = Boolean(tools && of);
   const open = belongs && room >= THREE;
-  return { belongs, open, tiles: !open, of };
+  return { belongs, open, of, tool: isToolKind(kind) ? kind : null };
 }

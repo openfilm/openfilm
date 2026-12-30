@@ -137,7 +137,7 @@ export function FilmsPage({ examples, query = '', projectId }: {
         <StoreBar label={t('communityHome.films')} chosen={sort === COLLECTIONS ? sort : pick.group || ALL} onChip={(key) => choose({ sort: key })}
           chips={[ALL, ...groups, ...(collections.length ? [COLLECTIONS] : [])].map((key) => ({ key, data: { 'data-film-sort': key },
             label: key === ALL ? t('communityHome.profileAll') : key === COLLECTIONS ? t('collection.many') : kindName(key) }))}
-          search={<StoreSearch asked={find} onAsk={setFind} placeholder={t('stores.searchFilms')} kind="films" projectId={projectId} />}
+          search={<StoreSearch asked={find} onAsk={setFind} placeholder={t('stores.searchFilms')} kind="films" />}
           searchLabel={t('stores.searchFilms')}
           menus={<>
             {/* the latest or the most liked, in words on the page (River, 2026-12-27); the rest under the filter's mark, its

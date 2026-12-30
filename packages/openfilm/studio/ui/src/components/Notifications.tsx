@@ -66,8 +66,9 @@ function openWhat(n: Notice) {
   }
   if (n.kind === 'follow' || !n.entry) { showPluginsLine(`author:${n.actor.name}`); return; }
   const [kind, rest] = [n.entry.id.slice(0, n.entry.id.indexOf(':')), n.entry.id.slice(n.entry.id.indexOf(':') + 1)];
-  if (kind === 'skill') openPlugins({ line: 'skills', page: rest });
-  else if (kind === 'pack') openPlugins({ line: 'assets', page: `pack:${rest}` });
+  // Community entries use the same prefix for skills, plugins and connectors. Their detail page resolves the uid.
+  if (kind === 'skill') openPlugins({ page: rest });
+  else if (kind === 'pack') openPlugins({ page: `pack:${rest}` });
   else if (kind === 'example') { const [owner, name] = rest.split('/'); openExample(n.entry.hosted ? `${owner}.${name}` : name ?? rest); }
 }
 

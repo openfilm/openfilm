@@ -6,8 +6,9 @@
  */
 import * as React from 'react';
 import { Bot, Folder, FolderOpen, Github, Link2, Loader2, type LucideIcon } from 'lucide-react';
-import { useT } from '@/i18n';
-import { studioHost, type HostSkillElsewhere, type HostSkillLook } from '@/lib/host';
+import { useLanguage, useT } from '@/i18n';
+import { importWord } from '@/i18n/tool-import';
+import { studioHost, type HostSkillElsewhere, type HostSkillKept, type HostSkillLook } from '@/lib/host';
 import { connectorIdOf } from '@/lib/project-plugins';
 import { SKILLS_CHANGED, forgetSeenSkills } from '@/lib/project-sources';
 import { useAddConnector } from '../../library/ConnectorPanel';
@@ -27,21 +28,43 @@ const WRONGS = new Set(['no-skill', 'already', 'zip', 'url', 'host', 'network', 
 
 /** `onIn`: it is among one's own now (several at once: none in particular). `given`: only what comes with files of its own, which can be given on. */
 export function Bring({ kind, tools, given = false, onIn }: { kind: 'skills' | 'connectors'; tools: Tools; given?: boolean; onIn: (thing: Thing | undefined, many: number) => void }) {
-  const t = useT();
-  const host = studioHost?.skills, looks = Boolean(host?.preview && host.previewFolder && host.commit);
-  /* what was just brought in is come to as soon as it is listed */
+  /* The home panel opens one imported tool as soon as its refreshed list is ready. */
   const [fresh, setFresh] = React.useState<{ uid?: string; connector?: string } | null>(null);
-  const connector = useAddConnector((id) => { changed(); setFresh({ connector: id }); });
-  const ways: readonly Way[] = [...(kind === 'connectors' && connector.can && !given ? ['address' as const] : []), ...(looks ? ['files' as const, 'link' as const] : []), ...(looks && kind === 'skills' && host?.elsewhere ? ['agents' as const] : [])];
-  const [way, setWay] = React.useState<Way | undefined>(ways[0]);
-  const [state, setState] = React.useState<'reading' | 'adding' | null>(null), [read, setRead] = React.useState<Read | null>(null), [wrong, setWrong] = React.useState('');
-  const [address, setAddress] = React.useState(''), [over, setOver] = React.useState(false), [others, setOthers] = React.useState<readonly HostSkillElsewhere[] | null>(null);
-  const zip = React.useRef<HTMLInputElement>(null), waiting = React.useRef<string | null>(null), asked = React.useRef(0);
   const latest = React.useRef(onIn);
   latest.current = onIn;
 
   const came = fresh && [...tools.skills, ...tools.off, ...tools.connectors].find((thing) => (fresh.uid ? skillOf(thing)?.uid === fresh.uid : thing.kind === 'connector' && connectorIdOf(thing.plugin) === fresh.connector));
   React.useEffect(() => { if (came) latest.current(came, 1); }, [came]);
+  return <BringForm kind={kind} pending={Boolean(fresh)} onAddress={given ? undefined : id => setFresh({ connector: id })}
+    onAdded={skills => {
+      if (skills.length === 1) setFresh({ uid: skills[0]!.uid }); else latest.current(undefined, skills.length);
+    }} />;
+}
+
+export type ImportedTools = Extract<HostSkillKept, { ok: true }>['skills'];
+
+/** The library can take the result directly, including plugins with no corresponding Chat tool. */
+export function BringForm({ kind, onAdded, onAddress, pending = false }: {
+  kind: 'skills' | 'connectors' | 'plugins';
+  onAdded: (skills: ImportedTools) => void;
+  onAddress?: ((id: string) => void) | undefined;
+  pending?: boolean;
+}) {
+  const t = useT();
+  const lang = useLanguage();
+  const host = studioHost?.skills;
+  const connector = useAddConnector(id => { changed(); onAddress?.(id); });
+  const ways: Way[] = [];
+  if (kind === 'connectors' && connector.can && onAddress) ways.push('address');
+  if (host?.commit) {
+    if (host.previewFolder) ways.push('files');
+    if (host.preview) ways.push('link');
+    if (kind === 'skills' && host.previewFolder && host.elsewhere) ways.push('agents');
+  }
+  const [way, setWay] = React.useState<Way | undefined>(ways[0]);
+  const [state, setState] = React.useState<'reading' | 'adding' | null>(null), [read, setRead] = React.useState<Read | null>(null), [wrong, setWrong] = React.useState('');
+  const [address, setAddress] = React.useState(''), [over, setOver] = React.useState(false), [others, setOthers] = React.useState<readonly HostSkillElsewhere[] | null>(null);
+  const zip = React.useRef<HTMLInputElement>(null), waiting = React.useRef<string | null>(null), asked = React.useRef(0);
   const letGo = () => { asked.current++; if (waiting.current) void host?.discard?.(waiting.current); waiting.current = null; setRead(null); };
   React.useEffect(() => () => { asked.current++; if (waiting.current) void studioHost?.skills?.discard?.(waiting.current); }, []);
   React.useEffect(() => {
@@ -62,7 +85,7 @@ export function Bring({ kind, tools, given = false, onIn }: { kind: 'skills' | '
       if (is.ok) { waiting.current = is.id; setRead(is); } else if (!is.cancelled) setWrong(is.code && WRONGS.has(is.code) ? t(`homeTools.wrong_${is.code}`) : is.error || t('codePublish.readFailed'));
     }, (error: unknown) => { if (mine === asked.current) setWrong(said(error)); }).finally(() => { if (mine === asked.current) setState(null); });
   };
-  const folder = (path: string | null) => look(host?.previewFolder?.(path, { title: t('codePublish.pickFolderTitle'), button: t('codePublish.pickFolderButton') }));
+  const folder = (path: string | null) => look(host?.previewFolder?.(path, { title: t('homeTools.pickFolder'), button: t('codePublish.pickFolderButton') }));
   const file = (picked: File | undefined) => {
     const path = picked ? studioHost?.folders?.pathOf(picked) : '';
     if (path) folder(path);
@@ -74,11 +97,11 @@ export function Bring({ kind, tools, given = false, onIn }: { kind: 'skills' | '
       waiting.current = null; setRead(null);
       if (!added.ok) { setWrong(added.error); return; }
       changed();
-      if (added.skills.length === 1) setFresh({ uid: added.skills[0]!.uid }); else latest.current(undefined, added.skills.length);
+      onAdded(added.skills);
     }, (error: unknown) => setWrong(said(error))).finally(() => setState(null));
   };
   const turn = (next: Way) => { letGo(); setState(null); setWrong(''); setWay(next); };
-  const busy = Boolean(state) || Boolean(fresh);
+  const busy = Boolean(state) || pending;
   if (!way) return <p className={css.none}>{t('codePublish.desktopOnly')}</p>;
 
   const spin = <Loader2 className="animate-spin" aria-hidden />;
@@ -99,7 +122,8 @@ export function Bring({ kind, tools, given = false, onIn }: { kind: 'skills' | '
           onDragOver={(event) => { if (event.dataTransfer.types.includes('Files')) { event.preventDefault(); event.stopPropagation(); setOver(true); } }} onDragLeave={() => setOver(false)}
           onDrop={(event) => { event.preventDefault(); event.stopPropagation(); setOver(false); if (!busy) file(event.dataTransfer.files[0]); }}>
           {state === 'reading' ? spin : <FolderOpen strokeWidth={1.5} aria-hidden />}
-          <b>{t(`homeTools.drop_${kind}`)}</b><small>{t(`homeTools.dropNote_${kind}`)}</small>
+          <b>{kind === 'plugins' ? importWord(lang, 'drop') : t(`homeTools.drop_${kind}`)}</b>
+          <small>{t(kind === 'skills' ? 'homeTools.dropNote_skills' : 'homeTools.dropNote_connectors')}</small>
           <div><button type="button" className={bits.second} disabled={busy} data-bring-folder="" onClick={() => folder(null)}>{t('homeTools.pickFolder')}</button><button type="button" className={bits.second} disabled={busy} onClick={() => zip.current?.click()}>{t('homeTools.pickZip')}</button></div>
           <input ref={zip} type="file" accept=".zip,.skill" hidden aria-label={t('homeTools.pickZip')} onChange={({ target }) => { const picked = target.files?.[0]; target.value = ''; file(picked); }} />
         </div>
@@ -113,7 +137,7 @@ export function Bring({ kind, tools, given = false, onIn }: { kind: 'skills' | '
           <label><span>{t('assetDrawer.connectorAddUrl')}</span><input className={bits.field} value={connector.url} autoFocus inputMode="url" spellCheck={false} autoComplete="off" placeholder="https://example.com/mcp" onChange={({ target }) => connector.setUrl(target.value)} data-add-connector-url="" /><small>{t('homeTools.addressNote')}</small></label>
           <label><span>{t('assetDrawer.connectorAddName')}</span><input className={bits.field} value={connector.name} maxLength={60} onChange={({ target }) => connector.setName(target.value)} data-add-connector-name="" /></label>
           <label><span>{t('assetDrawer.connectorAddKey')}</span><input className={bits.field} type="password" spellCheck={false} autoComplete="off" value={connector.key} maxLength={4096} onChange={({ target }) => connector.setKey(target.value)} data-add-connector-key="" /><small>{t('assetDrawer.connectorAddKeyNote')}</small></label>
-          <button type="submit" className={bits.main} data-round="" disabled={!connector.url.trim() || connector.busy || busy} data-add-connector-go="">{connector.busy || fresh ? spin : null}{t('assetDrawer.connectorAddGo')}</button>
+          <button type="submit" className={bits.main} data-round="" disabled={!connector.url.trim() || connector.busy || busy} data-add-connector-go="">{connector.busy || pending ? spin : null}{t('assetDrawer.connectorAddGo')}</button>
         </form>
       ) : others?.length ? (
         <div className={css.others}>{others.map((one) => (

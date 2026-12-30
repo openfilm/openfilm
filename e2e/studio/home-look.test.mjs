@@ -156,9 +156,11 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       await column.evaluate((el, top) => { el.scrollTop = top; }, top);
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       const box = await heading.boundingBox();
-      assert.ok(Math.abs(box.y - (await column.boundingBox()).y) < 1, 'the heading stays at the top');
-      /* its words' part: the last 10 px are where the rows fade */
-      return strip(2, 19);
+      const tools = await page.locator('[data-library-tools]').boundingBox();
+      assert.ok(Math.abs(tools.y - (await column.boundingBox()).y - 2) < 1, 'Tools stays at the top');
+      assert.ok(Math.abs(box.y - tools.y - tools.height) < 1, 'the heading stays below Tools');
+      /* Both labels, excluding the last 10 px where the rows fade. */
+      return strip(-tools.height, tools.height + 21);
     };
     const far = async (a, b) => page.evaluate(async (two) => {
       const [one, other] = await Promise.all(two.map(async (data) => {
@@ -169,11 +171,11 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       }));
       return one.reduce((most, value, i) => Math.max(most, Math.abs(value - other[i])), 0);
     }, [a.toString('base64'), b.toString('base64')]);
-    /* against the same with no rows at all, taken there and then: nothing of them is to be seen behind the words */
-    const rows = (value) => list.evaluate((el, value) => { el.style.visibility = value; }, value);
+    /* Hide the entire list at once. Its covers animate inherited visibility for 160 ms. */
+    const rows = (opacity) => list.evaluate((el, opacity) => { el.style.opacity = opacity; }, opacity);
     for (const top of [120, 137, 400]) {
       const seen = await at(top), under = await strip(34, 60);
-      await rows('hidden');
+      await rows('0');
       const bare = await at(top), empty = await strip(34, 60);
       await rows('');
       assert.ok(await far(seen, bare) <= 6, `${theme}, ${top}: rows seen behind the heading, ${await far(seen, bare)} levels`);
@@ -188,10 +190,10 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       const box = document.querySelector('[data-projects-heading]').parentElement.getBoundingClientRect(), column = document.querySelector('[data-navigation-column]').getBoundingClientRect();
       return Math.abs(box.bottom - column.bottom) < 1 && !document.querySelector('[data-navigation-column]').firstElementChild.style.overflow;
     });
-    const foot = await strip(11, 19), over = await strip(-60, 58);
+    const foot = await strip(-21, 51), over = await strip(-94, 58);
     await page.locator('[data-navigation-column] > :first-child').evaluate((el) => { el.style.visibility = 'hidden'; });
-    assert.ok(await far(foot, await strip(11, 19)) <= 6, `${theme}: the Library's list seen behind the heading`);
-    assert.ok(await far(over, await strip(-60, 58)) > 60, `${theme}: the Library's list above it is seen`);
+    assert.ok(await far(foot, await strip(-21, 51)) <= 6, `${theme}: the Library's list seen behind Tools or Projects`);
+    assert.ok(await far(over, await strip(-94, 58)) > 60, `${theme}: the Library's list above Tools is seen`);
     assert.deepEqual(errors, []);
   }
 });

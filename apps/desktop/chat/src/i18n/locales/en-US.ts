@@ -125,7 +125,7 @@ export const enUS = {
     stillWorking: 'Still working',
     thinking: 'Thinking',
     stall: {
-      waiting: "No progress from {agent} for 5 minutes. This turn will stop after {m} minutes of inactivity.", ongoing: "Waiting for {agent}. This wait has no automatic cutoff.", keepWaiting: "Keep waiting",
+      waiting: "No progress from {agent} for {waited} minutes. This turn will stop after {m} minutes of inactivity.", ongoing: "Waiting for {agent}. This wait has no automatic cutoff.", keepWaiting: "Keep waiting",
       label: 'Timed out', details: 'Details', hideDetails: 'Hide details',
       stopped: '{agent} unresponsive for {m} min',
       stopping: 'Stopping this turn…',

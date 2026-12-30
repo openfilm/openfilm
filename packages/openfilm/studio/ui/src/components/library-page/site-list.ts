@@ -1,5 +1,5 @@
 /**
- * The websites of the Library (社区): one's own and those offered (site-offers), and those that are open, each in a tab.
+ * The websites of the Library (素材网站): one's own and those offered (site-offers), and those that are open, each in a tab.
  * Until the person changes them, their own are the first few of those offered.
  */
 import * as React from 'react';
@@ -34,9 +34,6 @@ export function useOffers() {
 const NO_TABS: HostSites = { active: null, tabs: [] };
 const tabsCell = cell<HostSites>(NO_TABS, true);
 export const useSiteTabs = () => tabsCell.use();
-const front = ({ active, tabs }: HostSites): HostSite | null => { const tab = tabs.find((one) => one.id === active); return tab && !tab.blank ? tab : null; };
-/** The website in front; none: a new tab. */
-export const useOpenSite = (): HostSite | null => front(useSiteTabs());
 const base = (host: string) => host.replace(/^www\./, '').split('.').slice(-2).join('.');
 /** Which of the websites known a page is of. */
 export function useSiteOf(open: HostSite | null): Website | null {

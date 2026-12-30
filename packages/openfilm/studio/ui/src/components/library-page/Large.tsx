@@ -131,14 +131,14 @@ function Acts({ thing }: { thing: Thing }) {
   const { target } = useTarget();
   const starred = useStarred(thing);
   const own = thing.kind === 'file' ? thing.file : null;
-  const part = useStretch(own?.path ?? null);
   /* what cannot be shown here is shown where it is, to be opened in its own app */
   const shut = own?.kind === 'other' && !isWords(own.name) ? own.path : null;
   const looks = own && looksLike(own) ? own : null;
   /* kept by its cover: the video is where it was found */
   const video = own ? videoAt(own) : '';
-  const into = desk.beside ? desk.beside.putWords([thing])
-    : target && !(thing.kind === 'item' && thing.item.cat === 'template') ? fillIn(putWords([thing], t, part), { film: target.name }) : null;
+  // File selections, including clip ranges, are added from the inspector after preview.
+  const into = own ? null : desk.beside ? desk.beside.putWords([thing])
+    : target && !(thing.kind === 'item' && thing.item.cat === 'template') ? fillIn(putWords([thing], t), { film: target.name }) : null;
   const like = t(looks?.kind === 'video' ? 'libraryPage.likeClip' : 'libraryPage.likePhoto');
   const round = 'grid h-9 w-9 place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white';
   return <>

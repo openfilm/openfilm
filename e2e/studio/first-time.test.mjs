@@ -186,7 +186,7 @@ test('whoever used the app before is not shown round', { skip, timeout: 120_000 
     await page.waitForTimeout(400);
     assert.equal(await scene.count() + await list.count(), 0);
     await page.locator('[data-sidebar-account]').click();
-    await page.locator('[data-account-row]').first().waitFor();
+    await page.locator('[data-app-menu]').waitFor();
     assert.equal(await page.locator('[data-account-row="first"]').count(), 0, 'nor offered it in the account\'s menu');
   });
 });

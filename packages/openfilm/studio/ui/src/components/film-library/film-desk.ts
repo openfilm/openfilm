@@ -11,7 +11,7 @@ import { BUILT_IN } from '@/lib/library';
 import type { Brand } from '@/lib/library-brands';
 import { clearPicked, isPicked, pickedNow, pressed, setPicked, usePicked } from '@/lib/library-picked';
 import { say, sayError } from '@/lib/library-undo';
-import { useLibraryVoices, useServices, voiceAccess, type LibraryVoice } from '@/lib/library-voices';
+import { useLibraryVoices, useServices } from '@/lib/library-voices';
 import { filmNow } from '@/lib/library-put';
 import { libraryWall, onLibraryWall, type OwnFile } from '@/lib/library-wall';
 import type { Reference } from '@/lib/references';
@@ -30,12 +30,12 @@ import { fillIn, seconds } from '../library-page/words';
 import { inHand, ofStock, ownCell, ownInHand, ownSeen, seenBeside, verbOf } from './in-hand';
 import { missed, sayWhere, sayWhy } from './say-where';
 import { paneCell, type Side } from './side';
-import { accessOf, canTell, saidOfAll, tellAi, type Voices } from './tell';
+import { accessOf, canTell, pickedReader, saidOfAll, tellAi, type Reader, type Voices } from './tell';
 
 /** Something is on its way into the film. */
 export const puttingCell = cell(false);
 /** Who is to read words out, which are asked for in a window (Foot). */
-export const speakingCell = cell<LibraryVoice | null>(null);
+export const speakingCell = cell<Reader | null>(null);
 
 /** A transition two shots make themselves, as the Library has it. */
 const crossingOf = (use: FilmUse, items: ReturnType<typeof useItems>) => (use.crossing ? items?.transition.find(({ item }) => item.fade === use.crossing || item.motion?.in?.name === use.crossing || item.motion?.out?.name === use.crossing)?.item : undefined);
@@ -109,7 +109,7 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
   const t = useT();
   const library = useLibraryVoices();
   const connected = useServices();
-  const voices = React.useMemo<Voices>(() => ({ services: library?.providers ?? [], access: voiceAccess(library?.providers ?? [], connected) }), [library, connected]);
+  const voices = React.useMemo<Voices>(() => ({ services: library?.providers ?? [], connected }), [library, connected]);
   const items = useItems();
   const waiting = useWordsToSpeak();
   const at = React.useRef({ side, t, voices, items, waiting });
@@ -212,7 +212,8 @@ export function useFilmDesk(side: Side): { over: DeskOver; voices: Voices } {
           /* in the film's editor a voice says a line at once; in Chat the AI has it say what the film needs */
           if ((thing.kind === 'voice' || thing.kind === 'own-voice') && here.speak) return { words: words(read ? 'voiceSpeak.read' : 'filmLibrary.speak'), run: () => {
             hush();
-            if (accessOf(thing.voice, at.current.voices)) speakingCell.set(thing.voice); else here.onServices();
+            const reader = pickedReader(thing);
+            if (accessOf(reader, at.current.voices)) speakingCell.set(reader); else here.onServices();
           } };
           return beside.tell ? { words: words('filmLibrary.tell'), run: () => beside.tell!(things), says: true } : null;
         },

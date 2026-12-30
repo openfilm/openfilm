@@ -1,11 +1,11 @@
 /** What is heard: songs in rows, sounds and voices in small boxes, one's own recordings as songs are. A press plays. */
 import * as React from 'react';
-import { Check, Heart, Pause, Play, Plus } from 'lucide-react';
+import { Check, Heart, Loader2, Mic, Pause, Play, Plus } from 'lucide-react';
 import { PlusMark } from './PlusAct';
 import { useLanguage, useT } from '@/i18n';
 import { useIsPicked } from '@/lib/library-picked';
 import { whenOf } from '@/lib/library-shoots';
-import { voiceLook } from '@/lib/library-voices';
+import { sampleUrl, voiceLook } from '@/lib/library-voices';
 import { useNearViewport } from '../MediaPreview';
 import { Cover } from './Cover';
 import { useDesk, useStarred } from './desk';
@@ -32,11 +32,11 @@ const Bars = ({ paused }: { paused?: boolean }) => <span className={css.bars} da
 /** What a press would do; of one that is heard, bars that move with it, and stand still while it comes or waits. */
 const Mark = ({ playing }: { playing: Playing }) => (playing === 'playing' ? <Bars /> : playing === 'loading' || playing === 'paused' ? <Bars paused /> : <Play size={16} fill="currentColor" strokeWidth={0} />);
 
-function StarAct({ thing, starred }: { thing: Thing; starred: boolean }) {
+function StarAct({ thing, starred, focusable = false }: { thing: Thing; starred: boolean; focusable?: boolean }) {
   const t = useT();
   const file = thing.kind === 'file';
   const words = t(file ? (starred ? 'assetDrawer.unstar' : 'assetDrawer.star') : starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt');
-  return <button type="button" className={css.act} data-act="star" data-thing-star={thing.key} data-starred={(file && starred) || undefined} data-had={(!file && starred) || undefined} aria-label={words} title={words} tabIndex={-1}>
+  return <button type="button" className={css.act} data-act="star" data-thing-star={thing.key} data-starred={(file && starred) || undefined} data-had={(!file && starred) || undefined} aria-label={words} title={words} tabIndex={focusable ? 0 : -1} aria-pressed={focusable ? starred : undefined}>
     {file ? <Heart size={15} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.7} /> : starred ? <Check size={15} strokeWidth={2.2} /> : <Plus size={16} strokeWidth={1.8} />}</button>;
 }
 /** Beside a film, to put it in at once. */
@@ -98,14 +98,31 @@ export const SoundBox = React.memo(function SoundBox({ thing }: { thing: ThingOf
 });
 export const Sounds = ({ things }: { things: readonly ThingOf<'item'>[] }) => <div className={css.boxes}>{things.map((thing) => <SoundBox key={thing.key} thing={thing} />)}</div>;
 
-/** Someone to read the words: who, how they sound. Under the pointer the round says that a press plays them. */
-export const VoiceBox = React.memo(function VoiceBox({ thing, small }: { thing: ThingOf<'voice'> | ThingOf<'own-voice'>; small: string }) {
+function VoiceMark({ playing, canPlay }: { playing: Playing; canPlay: boolean }) {
+  if (!canPlay) return <Mic size={14} aria-hidden />;
+  if (playing === 'loading') return <Loader2 className="animate-spin" size={14} aria-hidden />;
+  const Icon = playing === 'playing' ? Pause : Play;
+  return <Icon size={14} fill="currentColor" strokeWidth={0} aria-hidden />;
+}
+
+/** On the Tools page the row previews a sample. Use and Keep are independent actions. */
+export const VoiceBox = React.memo(function VoiceBox({ thing, small, detail, actions }: {
+  thing: ThingOf<'voice'> | ThingOf<'own-voice'>; small: string; detail?: React.ReactNode; actions?: React.ReactNode;
+}) {
   const { row, playing, starred } = useRow(thing);
+  const t = useT();
+  const canPlay = Boolean(actions && sampleUrl(thing.voice));
+  const playingNow = playing === 'playing' || playing === 'loading';
   return (
-    <div className={`${css.box} ${css.voice}`} {...row} aria-label={thing.name}>
-      <span className={css.orb} style={voiceLook(thing.voice)}><Mark playing={playing} /></span>
+    <div className={`${css.box} ${css.voice}`} data-voice-row={actions ? '' : undefined} {...row} aria-label={canPlay ? t(playingNow ? 'homePage.quiet' : 'homePage.hear').replace('{name}', thing.name) : thing.name}
+      aria-pressed={actions ? playingNow : row['aria-pressed']}>
+      <span className={css.orb} style={voiceLook(thing.voice)}>{actions ? <VoiceMark playing={playing} canPlay={canPlay} /> : <Mark playing={playing} />}</span>
       <span className={css.words}><b title={thing.name}>{thing.name}</b><small title={small}>{small}</small></span>
-      <Marks thing={thing} starred={starred} />
+      {detail}
+      {actions ? <span className={css.voiceActions}>
+        {thing.kind === 'voice' && <StarAct thing={thing} starred={starred} focusable />}
+        {actions}
+      </span> : <Marks thing={thing} starred={starred} />}
     </div>
   );
 });

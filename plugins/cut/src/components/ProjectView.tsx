@@ -5206,12 +5206,15 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const speakVoice = React.useCallback(async (voice: LibraryVoice, access: VoiceAccess, text: string, at?: number): Promise<VoiceSpeech | string> => {
     const folder = loaded?.project.path;
     if (!folder) return t('plugin.cut.timeline.editFail');
+    const model = access.models[0];
+    /* Separate takes made with different chosen models, preserving the usual name for automatic selection. */
+    const source = access.modelSelected && model ? `${access.via}\0${model}` : access.via;
     const res = await fetch('/api/get', {
       method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        folder, verb: 'tts', via: access.via, ...(access.models[0] ? { model: access.models[0] } : {}),
+        folder, verb: 'tts', via: access.via, ...(model ? { model } : {}),
         /* named by what it says and in whose voice: asked again after an interruption, the paid take is recovered */
-        args: { text, voice: voice.id, out: `vo-${stableName(`${access.via}\0${voice.id}\0${text}`)}` },
+        args: { text, voice: voice.id, out: `vo-${stableName(`${source}\0${voice.id}\0${text}`)}` },
       }),
     }).catch(() => null);
     const body = await res?.json().catch(() => null) as { ok?: boolean; text?: string } | null;

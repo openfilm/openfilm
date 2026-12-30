@@ -1284,7 +1284,10 @@ export const CLIENT_CAPABILITIES = {
 
 const CLIENT_INFO = { name: 'openfilm-desktop', title: 'OpenFilm', version: '0.1.0' };
 
-/** How long an agent may wait on its model with nothing coming before the turn is stopped. */
+/** Desktop chat measures both times from the last sign of progress. */
+const CHAT_REMINDER_MS = 5 * 60_000;
+const CHAT_STALL_MS = 15 * 60_000;
+/** How long a non-interactive request may wait on its model. */
 const MODEL_STALL_MS = 5 * 60_000;
 /** The wait for one agent. Claude Code's adapter says nothing while a model thinks without showing it
  *  (thinking.display 'omitted'), so a long thought looks like a blocked connection: it gets longer.
@@ -1574,7 +1577,7 @@ export class AgentSession {
    *           onUpdate?: (update: any) => void, onPermission?: (params: any) => Promise<string | null>,
    *           onQuestion?: (ask: { message: string, toolCallId: string | null, questions: any[] }) => Promise<Record<string, { label?: string, text?: string }> | null>,
    *           onExit?: (info: { code: number | null, stderr: string }) => void,
-   *           agentWaitMinutes?: () => number, remindMs?: number,
+   *           remindMs?: number,
    *           onWait?: (wait: { waitId: string, step: string, waitedMs: number, timeoutMs: number, agentLabel: string } | null) => void,
    *           onStall?: (info: { step: string, waitedMs: number, timeoutMs: number, agentLabel: string }) => void,
    *           onSend?: (sent: { prompt: any[], _meta?: any }) => void, stallMs?: number, answerOnly?: boolean, forget?: boolean }} opts
@@ -1582,7 +1585,7 @@ export class AgentSession {
    * told them there); `opened`, once started, says what it was started and opened with.
    * `skills`: the session has its maker's skills and MCP servers, OpenFilm's skills, and of the person's own only those
    * let in (`allowed`, `mcpAllowed`), each agent told by its own switch (agent-skills.mjs); `opened.skills` says how.
-   * Desktop chat warns before stopping a silent request. A zero limit leaves it to the user.
+   * Desktop chat warns before stopping a silent request and lets the user keep waiting for that request.
    * Headless and one-off calls retain their own stallLimit. Tests can shorten either timer.
    * `answerOnly`: it may only answer (Studio's own questions): Pi has no tools and ACP grants no permissions.
    * `forget`: a session only for the app's own use (a check, Studio's question), never the person's conversation: it
@@ -1955,10 +1958,9 @@ export class AgentSession {
     this.activeTools = this.opts.harness ? null : new Set();
     let stalled = false;
     let stallInfo = null;
-    /* Read the preference on every prompt, including a reused session. Pi has its own idle policy. */
     const interactive = !this.opts.harness && !!this.opts.onWait;
-    const stallMs = this.opts.stallMs ?? (interactive ? (this.opts.agentWaitMinutes?.() ?? 15) * 60_000 : stallLimit(this.spec));
-    const remindMs = this.opts.remindMs ?? MODEL_STALL_MS;
+    const stallMs = this.opts.stallMs ?? (interactive ? CHAT_STALL_MS : stallLimit(this.spec));
+    const remindMs = interactive ? this.opts.remindMs ?? CHAT_REMINDER_MS : 0;
     let giveUp = () => {};
     const gaveUp = new Promise((_, fail) => { giveUp = fail; });
     gaveUp.catch(() => {});
@@ -1975,12 +1977,12 @@ export class AgentSession {
       /* Trust an explicit phase. Without one, count only idle time outside tools, ignoring usage heartbeats. */
       if (this.phase === null ? this.activeTools.size > 0 : this.phase !== 'model_requesting') return;
       const waitedMs = Date.now() - (this.phase === null ? this.lastVisible : this.heard);
-      if (interactive && !this.modelWait && waitedMs >= remindMs && (!stallMs || remindMs < stallMs)) {
+      if (remindMs > 0 && !this.modelWait && waitedMs >= remindMs && waitedMs < stallMs) {
         this.modelWait = { waitId: randomUUID(), step: this.step ?? 'session/prompt', waitedMs, timeoutMs: stallMs, agentLabel: this.spec.label };
         this.opts.onWait?.(this.modelWait);
         return;
       }
-      if (!stallMs || this.modelWait?.timeoutMs === 0 || waitedMs < stallMs) return;
+      if (this.modelWait?.timeoutMs === 0 || waitedMs < stallMs) return;
       stalled = true;
       this.clearModelWait();
       stallInfo = { step: this.step ?? 'session/prompt', waitedMs, timeoutMs: stallMs, agentLabel: this.spec.label };
@@ -1989,7 +1991,7 @@ export class AgentSession {
       /* one that does not stop when asked is left: the chat is not kept waiting on it */
       graceTimer = setTimeout(() => giveUp(stallError(this.spec.label, stallMs, stallInfo)), 10_000);
       graceTimer.unref?.();
-    }, Math.min(15_000, Math.max(50, Math.min(stallMs || remindMs, remindMs) / 4)));
+    }, Math.min(15_000, Math.max(50, Math.min(stallMs, remindMs || stallMs) / 4)));
     watch?.unref?.();
     const asking = this.conn.agent.request(acpSdk().methods.agent.session.prompt, { sessionId: this.sessionId, prompt, ...meta })
       .catch(async (e) => {

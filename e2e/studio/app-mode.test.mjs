@@ -64,7 +64,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     });
     await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
     const places = () => page.locator('[data-project-sidebar] [data-navigation-page]').evaluateAll((all) => all.map((one) => one.dataset.navigationPage));
-    const PLACES = ['home', 'projects', 'library'];
+    const PLACES = ['home', 'projects', 'library', 'tools'];
     const to = (mode) => page.locator(`[data-app-mode-option="${mode}"]`).click();
 
     /* the window with no project: Home, the app's places docked beside it */
@@ -77,6 +77,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     assert.equal(await page.locator('[data-navigation-page="projects"]').innerText(), 'Projects');
     assert.equal(await page.locator('[data-navigation-page="library"]').innerText(), 'Assets');
     assert.equal(await page.locator('[data-navigation-page="library"]').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('[data-navigation-page="tools"][aria-expanded="false"]').innerText(), 'Tools');
     assert.equal(await page.locator('[data-asset-toggle]').count(), 0);
     assert.equal(await page.locator('[data-library-list], [data-asset-section]').count(), 0);
     const projectBrowser = page.locator('[data-projects-page] [data-project-browser]');

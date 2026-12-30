@@ -8,11 +8,12 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { hasMessages, navigationSessions } from '../../src/session-navigation.mjs';
-import { ArrowDown, ArrowUp, ChevronLeft, FolderOpen, Loader2, Play, Square, SquareSlash, Undo2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, FolderOpen, Loader2, Play, Square, Undo2, X } from 'lucide-react';
 import { buildPromptDisplay, type Turn } from '@openfilm/shared';
 import { translate, useT } from '@/i18n';
 import { ChatBoundary } from '@/components/ChatBoundary';
 import type { ConversationWords, OwnSkill, ToolsTyped } from 'openfilm/studio-ui/lib/conversation-tools.ts';
+import { ToolsIcon } from 'openfilm/studio-ui/components/ToolsIcon.tsx';
 import { LibraryIcon } from 'openfilm/studio-ui/components/LibraryIcon.tsx';
 import { ConversationManager, ConversationTitle } from '@/components/ConversationSessionBar';
 import { ProjectConversation, TurnUndoContext, primeStoredTranscript } from '@/components/ProjectConversation';
@@ -2072,7 +2073,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           {given.ConversationTools && <given.ConversationTools typed={toolsTyped} own={toolsOwn} onOwn={pickSkill} control={toolWords} button={(props) => (
             <Tooltip label={t('project.tools')}>
               <button {...props} type="button" aria-label={t('project.tools')} data-composer-tools="" className="openfilm-composer-tool">
-                <SquareSlash size={16} aria-hidden />
+                <ToolsIcon />
               </button>
             </Tooltip>
           )} />}

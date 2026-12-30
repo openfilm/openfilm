@@ -1,5 +1,5 @@
 /**
- * The desktop Assets branch: a tree under its row. A thin line goes from Assets to its three groups and from each group
+ * The desktop Assets and Tools branches, each a tree under its row. A thin line goes from Assets to its three groups and from each group
  * to what is in it, bent into the last row and the one shown; the way to that one is a little brighter. The groups'
  * headings disclose them without navigating. The groups, and the rows of each, are dragged into the order the person wants
  * (lib/asset-order; with the keyboard: ⌥ and the arrows).
@@ -10,7 +10,7 @@ import { useT } from '@/i18n';
 import { ASSET_SECTIONS, assetSection, type AssetSection } from '@/lib/asset-sections';
 import { placeAssets, placed, stepped, useAssetOrder, type AssetList } from '@/lib/asset-order';
 import { diskOf } from '@/lib/library-away';
-import { showLibrarySpot, useLibrarySpot, type LibraryRowKind } from '@/lib/library-kinds';
+import { showLibrarySpot, TOOL_KINDS, useLibrarySpot, type LibraryKind, type LibraryRowKind } from '@/lib/library-kinds';
 import { useLibraryAway } from '@/lib/library-wall';
 import { changeSpace, reloadSpaces, useFileSpaces } from '@/lib/file-spaces';
 import { useSubjectSections } from './library-page/subject-sections';
@@ -18,8 +18,10 @@ import { useSpaceText } from '@/i18n/library-files';
 import { NewFileLibrary } from './library-page/SpacePicker';
 import { useSpaceNaming } from './library-page/space-naming';
 import { AssetMark } from './library-page/asset-marks';
+import { ToolsButton } from './ToolsButton';
 import { InlineName } from './InlineName';
 import { LibraryIcon } from './LibraryIcon';
+import { KindMark } from './library-page/kind-mark';
 import { Unfold } from './Unfold';
 import { useSorting } from './use-sorting';
 import { LeftDrops } from './library-page/LeftDrops';
@@ -37,35 +39,78 @@ const GROUPS = ASSET_SECTIONS.map(({ id }) => id);
 /** Where what is dragged would land: over the row, or under it. */
 const Landing = ({ edge }: { edge: 'before' | 'after' | undefined }) => (edge ? <i className={styles.landing} data-edge={edge} aria-hidden /> : null);
 
-/** Open Assets or toggle its navigation while keeping the current page. */
-export function LibraryHub({ open, listId, shown, lit = false, onShow, setOpen }: Branch & {
+/** Enter a branch, or fold its navigation while keeping the current page. */
+export function LibraryHub({ page, open, listId, shown, lit = false, onShow, setOpen }: Branch & {
+  page: 'library' | 'tools';
   lit?: boolean;
   setOpen: (open: boolean) => void;
 }) {
   const t = useT();
   const hub = React.useRef<HTMLDivElement>(null);
-  const name = t('desktopNavigation.library');
+  const tools = page === 'tools';
+  const Button = tools ? ToolsButton : 'button';
+  const name = t(tools ? 'desktopNavigation.libToolsHead' : 'desktopNavigation.library');
   const current = lit || (shown && !open);
   return (
     <div ref={hub} className={styles.hub} data-lit={current || undefined} data-open={open || undefined} data-own-keys=""
       onKeyDown={(event) => {
+        if (event.altKey || event.metaKey || event.ctrlKey) return;
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();
-        if (event.key === 'ArrowRight' && open) {
-          document.getElementById(listId)?.querySelector<HTMLButtonElement>('button')?.focus();
-        } else setOpen(event.key === 'ArrowRight');
+        if (event.key === 'ArrowLeft') {
+          if (open) setOpen(false);
+        } else if (!open) setOpen(true);
+        else document.getElementById(listId)?.querySelector<HTMLButtonElement>('button')?.focus();
       }}>
-      <LeftDrops within={hub} onExpand={() => setOpen(true)} onShow={() => { if (!shown) onShow(); }} />
-      <button type="button" className={styles.hubName} data-navigation-page="library" aria-expanded={open} aria-controls={listId}
+      {!tools && <LeftDrops within={hub} onExpand={() => setOpen(true)} onShow={() => { if (!shown) onShow(); }} />}
+      <Button type="button" className={styles.hubName} data-navigation-page={page}
+        aria-expanded={open} aria-controls={listId}
         aria-current={current ? 'page' : undefined}
         onClick={() => { if (shown) setOpen(!open); else onShow(); }}>
-        <LibraryIcon /><span>{name}</span>
-      </button>
+        {!tools && <LibraryIcon />}<span>{name}</span>
+      </Button>
     </div>
   );
 }
 
-export function LibraryList({ open, listId, shown, onShow, column }: Branch & { column: React.RefObject<HTMLElement | null> }) {
+export function ToolsList({ open, listId, current, onSelect }: {
+  open: boolean;
+  listId: string;
+  current: LibraryKind | null;
+  onSelect: (tool: (typeof TOOL_KINDS)[number]) => void;
+}) {
+  const t = useT();
+  const at = TOOL_KINDS.findIndex(tool => tool === current);
+  return (
+    <Unfold id={listId} open={open} inert={!open}>
+      <nav className={styles.list} aria-label={t('desktopNavigation.libToolsHead')} data-tools-list="" data-own-keys=""
+        onKeyDown={event => {
+          if (event.altKey || event.metaKey || event.ctrlKey) return;
+          if (event.key === 'ArrowLeft') {
+            event.preventDefault();
+            event.currentTarget.closest('[data-project-navigator]')?.querySelector<HTMLButtonElement>('[data-library-tools]')?.focus();
+          } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+            event.preventDefault();
+            const rows = [...event.currentTarget.querySelectorAll('button')];
+            rows[rows.indexOf(event.target as HTMLButtonElement) + (event.key === 'ArrowUp' ? -1 : 1)]?.focus();
+          }
+        }}>
+        {TOOL_KINDS.map((tool, index) => (
+          <div key={tool} className={styles.group} data-way={index === at ? 'here' : index < at ? 'past' : undefined}>
+            <div className={styles.heading} data-lit={current === tool || undefined}>
+              <button type="button" className={styles.rowName} data-tool-kind={tool}
+                aria-current={current === tool ? 'page' : undefined} onClick={() => onSelect(tool)}>
+                <KindMark kind={tool} size={16} /><span>{t('libraryKinds.' + tool)}</span>
+              </button>
+            </div>
+          </div>
+        ))}
+      </nav>
+    </Unfold>
+  );
+}
+
+export function LibraryList({ open, listId, shown, onShow }: Branch) {
   const t = useT();
   const spaceText = useSpaceText();
   const labels = { files: spaceText('spaces'), subjects: t('libraryKinds.role'), materials: t('desktopNavigation.materials') };
@@ -76,12 +121,7 @@ export function LibraryList({ open, listId, shown, onShow, column }: Branch & { 
   const [collapsed, setCollapsed] = React.useState<Partial<Record<AssetSection, boolean>>>({});
   const fold = (id: AssetSection, value: boolean) => setCollapsed(previous => ({ ...previous, [id]: value }));
 
-  React.useLayoutEffect(() => {
-    if (open) {
-      setCollapsed({});
-      column.current?.scrollTo({ top: 0, behavior: 'instant' });
-    }
-  }, [open, column]);
+  React.useLayoutEffect(() => { if (open) setCollapsed({}); }, [open]);
 
   // History can select an item in a group the user put away. Leave its siblings untouched.
   React.useLayoutEffect(() => { if (current) fold(current, false); }, [current]);

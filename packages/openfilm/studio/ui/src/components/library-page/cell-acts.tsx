@@ -23,13 +23,14 @@ export function CellActs({ thing, starred, css, large = true, keeps = true }: {
   const { beside } = useDesk();
   /* a file of one's own is liked; what is ready-made is put among one's own */
   const file = thing.kind === 'file' || thing.kind === 'stock';
-  const star = t(file ? (starred ? 'assetDrawer.unstar' : 'assetDrawer.star') : starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt');
+  const heart = file || thing.kind === 'skill';
+  const star = t(heart ? (starred ? 'assetDrawer.unstar' : 'assetDrawer.star') : starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt');
   const plus = beside?.plus(thing) ?? null;
   const enlarge = t('libraryPage.enlarge');
   return (
     <span className={css.acts}>
-      {isKeptLook(thing) || !keeps || (plus && !file) ? null : <button type="button" className={css.act} data-act="star" data-starred={(file && starred) || undefined} data-had={(!file && starred) || undefined} aria-label={star} title={star} tabIndex={-1}>
-        {file ? <Heart size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /> : starred ? <Check size={14} strokeWidth={2.2} /> : <Plus size={15} strokeWidth={1.9} />}</button>}
+      {isKeptLook(thing) || !keeps || (plus && !file) ? null : <button type="button" className={css.act} data-act="star" data-starred={(heart && starred) || undefined} data-had={(!heart && starred) || undefined} aria-label={star} title={star} tabIndex={-1}>
+        {heart ? <Heart size={14} fill={starred ? 'currentColor' : 'none'} strokeWidth={starred ? 0 : 1.8} /> : starred ? <Check size={14} strokeWidth={2.2} /> : <Plus size={15} strokeWidth={1.9} />}</button>}
       {plus ? <button type="button" className={css.act} data-act="put" aria-label={plus.words} title={plus.words} tabIndex={-1}><PlusMark says={plus.says} /></button>
         : large ? <button type="button" className={css.act} data-act="enlarge" aria-label={enlarge} title={enlarge} tabIndex={-1}><Maximize2 size={13} strokeWidth={1.9} /></button> : null}
     </span>

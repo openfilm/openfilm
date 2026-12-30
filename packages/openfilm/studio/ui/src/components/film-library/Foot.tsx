@@ -19,7 +19,7 @@ import { accessOf, serviceOf, type Voices } from './tell';
 /** `sought`: something is looked for: the page in front is of what was found. */
 export function Foot({ voices, sought }: { voices: Voices; sought: boolean }) {
   const t = useT();
-  const { speak } = useSide();
+  const { speak, onServices } = useSide();
   const waiting = useWordsToSpeak();
   const toRead = speak ? waiting : null;
   const speaking = speakingCell.use();
@@ -33,8 +33,12 @@ export function Foot({ voices, sought }: { voices: Voices; sought: boolean }) {
         <button type="button" className={css.quiet} onClick={wordsSpoken}>{t('voiceSpeak.putAway')}</button>
       </div>
     ) : null}
-    {speaking && speak ? <SpeakDialog voice={speaking} service={serviceOf(speaking, voices).name} onClose={() => speakingCell.set(null)}
-      {...(toRead ? { words: toRead.text, onAdded: wordsSpoken } : {})} onSpeak={(text) => speak(speaking, accessOf(speaking, voices)!, text, toRead?.atMs)} /> : null}
+    {speaking && speak ? <SpeakDialog voice={speaking.voice} service={serviceOf(speaking.voice, voices).name} onClose={() => speakingCell.set(null)}
+      {...(toRead ? { words: toRead.text, onAdded: wordsSpoken } : {})} onSpeak={async (text) => {
+        const access = accessOf(speaking, voices);
+        if (!access) { onServices(); return null; }
+        return speak(speaking.voice, speaking.voiceModel ? { ...access, modelSelected: true } : access, text, toRead?.atMs);
+      }} /> : null}
   </>;
 }
 

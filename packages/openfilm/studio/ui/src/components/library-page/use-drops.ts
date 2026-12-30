@@ -29,7 +29,7 @@ export function useDrops(rows: React.RefObject<HTMLElement | null>, folders: Fol
   React.useEffect(() => { window.addEventListener('dragend', done, true); return () => { window.removeEventListener('dragend', done, true); clearTimeout(timer.current); }; }, []);
   return {
     onDragOver: (event: React.DragEvent<HTMLElement>) => {
-      const row = (event.target as Element).closest<HTMLElement>('[data-place]');
+      const row = (event.target as Element).closest<HTMLElement>('[data-place], [data-library-board-tile]');
       hold(row);
       const found = dropOver(event, { folders, t });
       light(found?.row ?? null, found?.drop.side);
@@ -40,7 +40,7 @@ export function useDrops(rows: React.RefObject<HTMLElement | null>, folders: Fol
       event.stopPropagation();
       event.dataTransfer.dropEffect = !found ? 'none' : found.drop.move ? 'move' : 'copy';
     },
-    onDragLeave: (event: React.DragEvent<HTMLElement>) => { if (!rows.current?.contains(event.relatedTarget as Node | null)) done(); },
+    onDragLeave: (event: React.DragEvent<HTMLElement>) => { if (!(over.current ?? rows.current)?.contains(event.relatedTarget as Node | null)) done(); },
     onDrop: (event: React.DragEvent<HTMLElement>) => {
       const found = dropOver(event, { folders, t });
       done();

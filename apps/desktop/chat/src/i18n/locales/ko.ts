@@ -121,7 +121,7 @@ export const ko: Words = {
     stillWorking: '아직 작업 중',
     thinking: '생각하는 중',
     stall: {
-      waiting: "{agent}의 진행이 5분 동안 없습니다. {m}분 동안 진행이 없으면 자동으로 중지됩니다.", ongoing: "{agent}의 응답을 기다리는 중입니다. 이번에는 자동으로 중지되지 않습니다.", keepWaiting: "계속 기다리기",
+      waiting: "{agent}의 작업이 {waited}분 동안 진행되지 않았습니다. 총 {m}분 동안 진행이 없으면 자동으로 중지됩니다.", ongoing: "{agent}의 응답을 기다리는 중입니다. 이번에는 자동으로 중지되지 않습니다.", keepWaiting: "계속 기다리기",
       label: '시간 초과로 중단됨', details: '상세 보기', hideDetails: '상세 접기',
       stopped: '{agent} {m}분간 응답 없음',
       stopping: '이번 턴 중지 중…',

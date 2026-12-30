@@ -4,10 +4,11 @@
    (FilmPage BESIDE_MIN). In the window's own shades; the film and the pictures carry the colour. */
 
 .page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: size; }
-.layout { width: 100%; }
-.layout[data-beside] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 30cqw, 400px); align-items: start; min-height: 100cqh; }
+.layout { width: 100%; --main-max: calc(max(640px, (100cqh - 168px) * 16 / 9) + 48px); }
+/* Keep the 24px gap even when the window height limits the player's width. */
+.layout[data-beside] { display: grid; grid-template-columns: minmax(0, var(--main-max)) clamp(320px, 30cqw, 400px); justify-content: center; align-items: start; min-height: 100cqh; }
 .main { min-width: 0; }
-.body { width: 100%; max-width: calc(max(640px, (100cqh - 168px) * 16 / 9) + 48px); margin-inline: auto; padding: 24px 24px 80px; }
+.body { width: 100%; max-width: var(--main-max); margin-inline: auto; padding: 24px 24px 80px; }
 @container (max-width: 640px) { .body { padding-inline: 16px; } }
 
 .back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 14px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
@@ -108,7 +109,7 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 
 /* ---- the right side: as tall as the page and staying, whose it is, then what people said (WorkComments `side`), or its
    chapters while they are open */
-.side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100cqh; padding: 24px 24px 0; }
+.side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100cqh; padding: 24px 24px 0 0; }
 .talk { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 24px; }
 .talk[hidden], .talk:empty { display: none; }
 

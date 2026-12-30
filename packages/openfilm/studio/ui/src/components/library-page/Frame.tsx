@@ -27,6 +27,7 @@ import { menuCell } from './menu';
 import css from './page.module.css';
 import { useArrivals } from './reveal';
 import { roomCell } from './room';
+import { ToolColumn } from './ToolColumn';
 import { SmallHead } from './SmallHead';
 import type { Thing } from './things';
 
@@ -106,13 +107,17 @@ export function Frame({ title: whole, onTitle, say, count, mark, more, back, con
     const holder = (target as Element | null)?.closest?.<HTMLElement>('[data-thing]');
     return holder ? desk.find(holder.dataset.thing!) : undefined;
   };
-  const beside = useColumn().open && listed;
-  const title = beside ? chips?.find((one) => one.id === chip)?.label ?? whole : whole;
+  const column = useColumn();
+  const toolColumn = column.open && column.tool && chips && onChip
+    ? <ToolColumn kind={column.tool} chips={chips} chip={chip} onChip={onChip} /> : null;
+  const beside = column.open && (listed || toolColumn);
+  const title = beside && (!toolColumn || (chip && !back)) ? chips?.find((one) => one.id === chip)?.label ?? whole : whole;
   const parted = chips && chips.length > (lone ? 0 : 1) && !beside;
   const line = Boolean(parted || tools);
   const name = onTitle ? <Named name={title} onName={onTitle} /> : title;
   return (
     <>
+      {toolColumn}
       {place === 'film' ? <SmallHead title={name} back={back} more={more} conditions={conditions} chips={parted ? chips : undefined} chip={chip} onChip={onChip} tools={tools} /> : <header className={css.head}>
         <div className={css.title}>
           {back ? <Tooltip label={back.label} side="bottom"><button type="button" className={css.back} data-library-back="" data-listed={back.listed || undefined} data-words={back.words ? '' : undefined} aria-label={back.label} onClick={back.onBack}><ChevronLeft size={16} strokeWidth={1.8} />{back.words ? <span>{back.words}</span> : null}</button></Tooltip> : null}
@@ -127,7 +132,7 @@ export function Frame({ title: whole, onTitle, say, count, mark, more, back, con
                 <button key={one.id} type="button" className={css.cond} title={t('libraryPage.dropCondition')} onClick={one.onDrop}>{one.label}<X size={12} strokeWidth={2} /></button>
               ))}</span> : null}
             </div>
-            {say ? <p className={css.say} title={say}>{say}</p> : null}
+            {say && !column.tool ? <p className={css.say} title={say}>{say}</p> : null}
           </div>
         </div>
         {line ? (

@@ -5,6 +5,8 @@
  * without a box behind it.
  */
 import React from 'react';
+import { isToolKind } from '../../lib/library-kinds';
+import { TOOL_ICONS } from '../tool-kind-icons';
 
 /** `fill`: the main shape's; `ink`: the marks inside it; `cut`: a solid mark inside it */
 type Paint = { fill: React.SVGProps<SVGPathElement>; ink: React.SVGProps<SVGPathElement>; cut: React.SVGProps<SVGPathElement> };
@@ -17,13 +19,6 @@ const DRAWN: Record<string, Draw> = {
       <path d="M7 3.6h11.4A2.6 2.6 0 0 1 21 6.2v8.4" />
       <path d="M5.6 6.8h10.8a2.6 2.6 0 0 1 2.6 2.6v8.2a2.6 2.6 0 0 1-2.6 2.6H5.6A2.6 2.6 0 0 1 3 17.6V9.4a2.6 2.6 0 0 1 2.6-2.6Z" {...fill} />
       <path d="M9.4 10.6v5.2l4.3-2.6Z" {...cut} />
-    </>
-  ),
-  /* a voice: a speech bubble, a voice's wave in it */
-  voice: ({ fill, ink }) => (
-    <>
-      <path d="M6.6 4h10.8A2.6 2.6 0 0 1 20 6.6v7.8a2.6 2.6 0 0 1-2.6 2.6H10.6L6.4 20.4V17h0.2A2.6 2.6 0 0 1 4 14.4V6.6A2.6 2.6 0 0 1 6.6 4Z" {...fill} />
-      <path d="M8.4 9.4v2.2M10.8 7.8v5.4M13.2 8.8v3.4M15.6 9.8v1.4" {...ink} />
     </>
   ),
   /* a sound: a short burst, struck once */
@@ -124,22 +119,6 @@ const DRAWN: Record<string, Draw> = {
       <path d="M17 9.6l-1.6 4.8" />
     </>
   ),
-  /* a skill: a bolt, what it adds at once */
-  skill: ({ fill }) => (
-    <path d="M13.4 3 5.6 13.2h5.6L10.4 21l8-10.4h-5.6Z" {...fill} />
-  ),
-  /* a plugin: a piece that fits into the rest */
-  plugin: ({ fill }) => (
-    <path d="M9.2 4.6h2a2 2 0 1 1 3.6 0h3.4a1.6 1.6 0 0 1 1.6 1.6v3.4a2 2 0 1 0 0 3.6v5.2a1.6 1.6 0 0 1-1.6 1.6h-4a2 2 0 1 0-3.6 0H5.8a1.6 1.6 0 0 1-1.6-1.6v-4a2 2 0 1 1 0-3.6V6.2a1.6 1.6 0 0 1 1.6-1.6Z" {...fill} />
-  ),
-  /* a connector: a plug, on its lead */
-  connector: ({ fill }) => (
-    <>
-      <path d="M9 3.4v4M15 3.4v4" />
-      <path d="M6.4 7.4h11.2v3.4a5.6 5.6 0 0 1-11.2 0Z" {...fill} />
-      <path d="M12 16.4v4.2" />
-    </>
-  ),
   /* a template: a picture laid out, one big place and two small */
   template: ({ fill, ink }) => (
     <>
@@ -154,6 +133,10 @@ const SOLID: Paint = { fill: { fill: 'currentColor' }, ink: { stroke: 'var(--bg-
 const LINE: Paint = { fill: {}, ink: {}, cut: { fill: 'currentColor' } };
 
 export function CategoryIcon({ id, on, size = 22 }: { id: string; on: boolean; size?: number }) {
+  if (isToolKind(id)) {
+    const Icon = TOOL_ICONS[id];
+    return <Icon size={size} strokeWidth={on ? 2 : 1.7} aria-hidden />;
+  }
   const draw = DRAWN[id];
   if (!draw) return null;
   return (

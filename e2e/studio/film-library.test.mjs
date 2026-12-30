@@ -793,3 +793,50 @@ test('what has to come first is said to be coming, and is not shown once it was 
     await until(async () => (await thing('Morning').getAttribute('data-plays')) === 'playing', 'one that comes is heard with the film');
   });
 });
+
+const sendVoice = (page, project, one) => page.evaluate(({ project, one }) => {
+  const key = 'openfilm.library.reveal';
+  const newValue = JSON.stringify({ project, revealed: { category: 'voice', one }, at: Date.now() });
+  localStorage.setItem(key, newValue);
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue }));
+}, { project: project.id, one });
+
+test('a cloned voice sent from All models is selected in the project', { skip, timeout: 110_000 }, async () => {
+  await withFilm({}, async ({ page, room, open, project }) => {
+    await page.route('**/api/library/voices', route => route.fulfill({ json: { version: 1, providers: [], voices: [] } }));
+    await page.route('**/api/voices', route => route.fulfill({ json: {
+      services: [{ id: 'openfilm', name: 'OpenFilm', connected: true, models: [] }],
+      voices: [{
+        provider: 'openfilm', id: 'my:ready', uid: 'ready', name: 'ready', mine: true, kind: 'clone', available: true,
+        status: 'ready', language: 'en', models: ['inworld/inworld-tts-2'], tags: [], sample: null, previewUrl: null,
+      }],
+    } }));
+    await open();
+    // The Tools page sends the voice key without a model under the default filter.
+    await sendVoice(page, project, 'o:ready');
+    const voice = room.locator('[data-thing="o:ready"]').first();
+    await voice.waitFor();
+    await until(() => voice.evaluate(el => el.hasAttribute('data-picked')), 'the project selects the requested clone', 5000);
+  });
+});
+
+test('a voice in another language opens under All models and a search replaces the recorder', { skip, timeout: 110_000 }, async () => {
+  await withFilm({}, async ({ page, room, open, project }) => {
+    const voice = (id, language) => ({ provider: 'example', id, name: id, gender: 'f', language, tags: [], sample: null });
+    await page.route('**/api/library/voices', route => route.fulfill({ json: {
+      version: 1, providers: [{ id: 'example', name: 'Example', models: [] }],
+      voices: [voice('Rose', 'en'), voice('Sol', 'es')],
+    } }));
+    await page.reload();
+    await open();
+    await sendVoice(page, project, 'voice:example/Sol');
+    await room.locator('[data-thing="voice:example/Sol"][data-picked]').waitFor();
+    await room.locator('[data-film-record]').click();
+    const recorder = room.locator('[data-film-pane="record"]');
+    await recorder.waitFor();
+    await room.locator('input[data-library-search]').fill('Rose');
+    await recorder.waitFor({ state: 'detached' });
+    await room.locator('[data-thing="voice:example/Rose"]').waitFor();
+    assert.equal(await room.locator('[data-thing="voice:example/Sol"]').count(), 0);
+  });
+});

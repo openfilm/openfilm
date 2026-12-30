@@ -72,7 +72,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "When an agent has shown no progress for five minutes, you are told and can keep waiting. Settings → General sets when it stops by itself."
+        "text": "If an external agent makes no progress for 5 minutes, OpenFilm alerts you. The turn stops after 15 minutes of inactivity unless you choose “Keep waiting”."
       },
       {
         "kind": "improved",
@@ -170,7 +170,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "智能体连续 5 分钟没有进展时会提醒你，可以选择继续等。多久后自动停止，在「设置 → 通用」里定。"
+        "text": "外部智能体连续 5 分钟没有进展时，OpenFilm 会提醒你。如果没有选择「继续等待」，连续 15 分钟没有进展时会自动停止本轮对话。"
       },
       {
         "kind": "improved",
@@ -268,7 +268,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "エージェントに 5 分間進展がないと通知し、そのまま待つこともできます。自動停止までの時間は「設定 → 一般」で決められます。"
+        "text": "外部エージェントに 5 分間進展がないと、OpenFilm が通知します。「待ち続ける」を選ばない限り、進展がないまま 15 分経つとそのターンは自動的に停止します。"
       },
       {
         "kind": "improved",
@@ -366,7 +366,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "에이전트가 5분 동안 진행이 없으면 알려 주며, 계속 기다릴 수 있습니다. 자동으로 멈출 시간은 설정 → 일반에서 정합니다."
+        "text": "외부 에이전트가 5분 동안 작업을 진행하지 않으면 OpenFilm이 알려 줍니다. ‘계속 기다리기’를 선택하지 않으면 진행이 없는 시간이 15분에 이르렀을 때 이번 요청이 자동으로 중지됩니다."
       },
       {
         "kind": "improved",
@@ -464,7 +464,7 @@ export const RELEASE: ReleaseNotes = {
       },
       {
         "kind": "improved",
-        "text": "Si un agente no avanza durante cinco minutos, te avisa y puedes seguir esperando. En Ajustes → General decides cuándo se detiene solo."
+        "text": "Si un agente externo no avanza durante 5 minutos, OpenFilm te avisa. El turno se detiene tras 15 minutos de inactividad, salvo que elijas «Seguir esperando»."
       },
       {
         "kind": "improved",

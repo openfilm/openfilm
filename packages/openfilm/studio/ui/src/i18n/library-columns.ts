@@ -2,6 +2,20 @@
 import { useLanguage, type Language } from './index';
 
 const words = {
+  all_connector: ['All connectors', '全部连接器', 'すべてのコネクター', '모든 커넥터', 'Todos los conectores'],
+  all_plugin: ['All plugins', '全部插件', 'すべてのプラグイン', '모든 플러그인', 'Todos los plugins'],
+  all_models: ['All models', '全部模型', 'すべてのモデル', '모든 모델', 'Todos los modelos'],
+  clear_filters: ['Reset filters', '重置筛选', '絞り込みを解除', '필터 초기화', 'Borrar filtros'],
+  by_gender: ['Gender', '性别', '性別', '성별', 'Género'],
+  by_source: ['Source', '来源', '提供元', '출처', 'Origen'],
+  search_voice: ['Search voices', '搜索配音', '音声を検索', '음성 검색', 'Buscar voces'],
+  all_voice: ['All voices', '全部配音', 'すべての音声', '모든 음성', 'Todas las voces'],
+  enabled: ['Enabled', '已启用', '有効', '사용 중', 'Activadas'],
+  disabled: ['Disabled', '已停用', '無効', '사용 안 함', 'Desactivadas'],
+  enable: ['Enable', '启用', '有効にする', '사용', 'Activar'],
+  disable: ['Disable', '停用', '無効にする', '사용 중지', 'Desactivar'],
+  added: ['My skills', '我的技能', '自分のスキル', '내 스킬', 'Mis habilidades'],
+  other_plugin: ['Other plugins', '其他插件', 'その他のプラグイン', '기타 플러그인', 'Otros plugins'],
   /* what the parts of each material are parts by */
   by_template: ['Occasion', '场合', '場面', '상황', 'Ocasión'],
   by_text: ['Use', '用途', '用途', '용도', 'Uso'],

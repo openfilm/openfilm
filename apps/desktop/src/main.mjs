@@ -2151,7 +2151,6 @@ async function start() {
       ...(env.OPENFILM_SHARED_HOME ? { OPENFILM_SHARED_HOME: env.OPENFILM_SHARED_HOME } : {}),
     },
     harness: async (id) => roster?.harness(id) ?? null,
-    agentWaitMinutes: () => readPreferences(DATA).agentWaitMinutes,
     /* Developer mode: an agent whose own record lacks what its model got logs it here (agent-logs.mjs) */
     logDir: () => (readPreferences(DATA).developer ? join(DATA, 'agent-logs') : null),
     /* each session's skills: its maker's, OpenFilm's, and of the person's own those let in (agent-skills.mjs) */

@@ -125,7 +125,7 @@ export const ja: Words = {
     stillWorking: 'まだ作業中',
     thinking: '考え中',
     stall: {
-      waiting: "{agent} から 5 分間応答がありません。{m} 分間応答がないと自動停止します。", ongoing: "{agent} の応答を待っています。今回は自動停止しません。", keepWaiting: "待ち続ける",
+      waiting: "{agent} に {waited} 分間進展がありません。進展がない状態が {m} 分続くと自動停止します。", ongoing: "{agent} の応答を待っています。今回は自動停止しません。", keepWaiting: "待ち続ける",
       label: 'タイムアウトで中断', details: '詳細を表示', hideDetails: '詳細を閉じる',
       stopped: '{agent} が {m} 分間応答なし',
       stopping: 'ターンを停止しています…',

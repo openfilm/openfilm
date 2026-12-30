@@ -6,9 +6,6 @@
 .hubName { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 32px; padding: 0 10px; border-radius: 8px; text-align: start; }
 .hubName span, .rowName span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hub[data-open] .hubName { font-weight: 500; }
-@container (width < 220px) {
-  .hubName:lang(es) { padding-inline-end: 0; gap: 5px; font-size: 12px; }
-}
 
 /* A tree of three levels, each stepped in under the mark of the one above, all measured from the list's own edge. The
    marks' middles: Assets 18 px in (the places' marks), a group 42, what is in it 67. The line of a level hangs from the
@@ -35,12 +32,15 @@
 .heading:hover { background: var(--nav-hover); color: var(--text); }
 .heading[data-lit] { background: var(--nav-selected); color: var(--nav-current); }
 .heading[data-lit]:hover { background: var(--nav-selected-hover); }
-.heading h3 { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; }
-.rowName { display: flex; align-items: center; gap: 8px; width: 100%; height: var(--heading); padding: 0 6px; text-align: start; border-radius: 8px; }
+.heading h3 { flex: 1; min-width: 0; }
+.rowName { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; height: var(--heading); padding: 0 6px; font-size: 13px; font-weight: 500; text-align: start; border-radius: 8px; }
+.rowName svg { width: 16px; }
 .rowName small { overflow: hidden; min-width: 0; margin-left: auto; color: var(--text-muted); font-size: 12px; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The lines: down along a level, and a bend into each group; of what is in a group, into the last and the one shown alone. */
-.group:not(:last-child)::after, .heading::before, .items > :is(:last-child, [aria-current], :has(> [aria-current]))::before, .items > :not(:last-child)::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid var(--wire); pointer-events: none; }
+/* Every Assets group has a bend. Tools and the contents of a group only branch at the current and final rows. */
+.group:not(:last-child)::after,
+:where(.group[data-library-row], .group[data-way='here'], .group:last-child) > .heading::before,
+.items > :is(:last-child, [aria-current], :has(> [aria-current]))::before, .items > :not(:last-child)::after { content: ''; position: absolute; box-sizing: border-box; border: 0 solid var(--wire); pointer-events: none; }
 .group:not(:last-child)::after { left: var(--hub-line); top: calc(var(--above) * -1); bottom: calc(var(--gap) * -1); border-left-width: 1px; }
 .heading::before { left: calc(var(--hub-line) - var(--group)); top: calc(var(--above) * -1); width: 8px; height: calc(var(--heading) / 2 + var(--above)); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }
 .items > :is(:last-child, [aria-current], :has(> [aria-current]))::before { left: calc(var(--group-line) - var(--thing)); top: calc(var(--apart) * -1); width: 9px; height: calc(50% + var(--apart)); border-width: 0 0 1px 1px; border-bottom-left-radius: var(--bend); }

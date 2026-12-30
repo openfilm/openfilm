@@ -1,6 +1,6 @@
-/* The folders in the one in front (FolderRow): a line over them, and each a card with the edges of what is in it behind. */
-.part { margin-bottom: 26px; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 24px; margin: 10px 0 14px; color: var(--text-muted); font-size: 12.5px; }
+/* The folders in the one in front (FolderRow): a line over them, and matching tiles for folders and boards. */
+.part { margin-bottom: 20px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 16px; height: 24px; margin: 6px 0 9px; color: var(--text-muted); font-size: 12.5px; }
 .head button { display: flex; align-items: center; gap: 6px; height: 24px; margin-left: 3px; border-radius: 5px; cursor: default; }
 .head button:hover { color: var(--text); }
 .head button svg { color: var(--text); transition: transform .14s; }
@@ -12,20 +12,19 @@
 .head input:checked + i { background: var(--text); box-shadow: none; color: var(--bg-panel); }
 .head input:focus-visible + i { outline: 2px solid color-mix(in srgb, var(--text) 46%, transparent); outline-offset: 2px; }
 
-.folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 16px; margin: 0 2px; }
-.folder { display: block; justify-self: start; width: 100%; max-width: 166px; min-width: 0; outline: none; text-align: center; cursor: default; }
-.card { position: relative; display: grid; place-items: center; aspect-ratio: 4 / 3; margin-top: 8px; border-radius: 7px; background: radial-gradient(120% 100% at 50% 0, color-mix(in srgb, var(--text) 16%, var(--bg-panel)), color-mix(in srgb, var(--text) 8.5%, var(--bg-panel))); color: var(--text-muted); }
-.card::before, .card::after { content: ''; position: absolute; height: 1px; border-radius: 1px; pointer-events: none; }
-.card::before { top: -4px; right: 5.5%; left: 5.5%; background: color-mix(in srgb, var(--text) 26%, var(--bg-panel)); }
-.card::after { top: -8px; right: 12%; left: 12%; background: color-mix(in srgb, var(--text) 16%, var(--bg-panel)); }
-.card > :is(img, span) { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: inherit; object-fit: cover; }
-.card[data-plain] { background: none; box-shadow: inset 0 0 0 1px var(--frame-line); }
-.folder[data-away] .card { background: color-mix(in srgb, var(--text) 5%, var(--bg-panel)); }
+.folders { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px 16px; }
+.folder {
+  display: flex; align-items: center; gap: 11px; min-width: 0; height: 60px; padding: 0 11px;
+  border-radius: 8px; background: color-mix(in srgb, var(--text) 5%, transparent);
+  text-align: start; cursor: default;
+}
+.folder:is(:hover, [data-asked]) { background: var(--bg-pressed); }
+.folder .board, .card { flex: none; width: 44px; height: 34px; border-radius: 5px; color: var(--text-muted); background: var(--bg-hover); }
+.folder:is(:focus-visible, [data-over], [data-drop]) { outline: 1.5px solid var(--text); outline-offset: 2px; }
+.card { display: grid; place-items: center; }
+[data-library-folder-tile]:not([data-away]) .card svg { stroke-width: 1; fill: color-mix(in srgb, currentColor 9%, transparent); }
 .folder[data-away] b { color: var(--text-muted); }
-.folder:is(:hover, [data-asked]) .card { filter: brightness(1.1); }
-.folder:focus-visible .card { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px var(--text); }
-.folder[data-over] .card { box-shadow: 0 0 0 2px var(--text); }
-.words { display: block; min-width: 0; margin-top: 11px; }
+.words { display: block; min-width: 0; flex: 1; }
 .words b { display: block; overflow: hidden; color: color-mix(in srgb, var(--text) 93%, transparent); font-weight: 400; line-height: 18px; text-overflow: ellipsis; white-space: nowrap; }
 .words .naming { line-height: 18px; }
 .words small { display: block; overflow: hidden; color: var(--text-muted); font-size: 11.5px; font-variant-numeric: tabular-nums; line-height: 17px; text-overflow: ellipsis; white-space: nowrap; }

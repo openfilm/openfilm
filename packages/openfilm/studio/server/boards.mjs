@@ -10,18 +10,23 @@
  * those, and a page that knows an older one is told so instead of writing over the newer.
  *
  *   GET    /api/library/boards                  → { boards: [Told] }, the one changed last first
- *   POST   /api/library/boards { name, things? }           → { board }
+ *   POST   /api/library/boards { name, things?, ifEmpty? } → { board } (null when an initial board isn't needed)
  *   GET    /api/library/boards/:id              → { board }
  *   PUT    /api/library/boards/:id { rev, name?, things?, cover? } → { board }; 409 { board }: it was changed meanwhile
  *   POST   /api/library/boards/:id/copy { name } → { board }: another with the same things on it
+ *   POST   /api/library/boards/:id/pictures { paths, shapes? } → { added, ids }: append pictures and videos once, in order
  *   DELETE /api/library/boards/:id              → {}: put aside; it goes to the system's trash later
  *   POST   /api/library/boards/:id/back         → { board }: as it was
  */
 import { randomBytes } from 'node:crypto';
-import { mkdir, readFile, readdir } from 'node:fs/promises';
+import { mkdir, open, readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { assetFolder } from '../../src/locations.mjs';
-import { identitiesOf, placesOf } from './asset-library.mjs';
+import { placeNew } from '../../src/board-rows.mjs';
+import { assetCatalog, identitiesOf, placesOf } from './asset-library.mjs';
+import { kindOf, readable } from './files.mjs';
+import { libraryRel, libraryRoot } from './saved.mjs';
+import { imageSize } from './providers/common.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError, json, readJson } from './http.mjs';
 import { cleanText, keptThings, slug } from './kept-things.mjs';
@@ -199,6 +204,55 @@ export async function copyBoard(id, body) {
   return make({ name, things: kept.things, ...(kept.cover ? { cover: kept.cover } : {}) });
 }
 
+/** Append to the latest revision, including when two browser tabs save to the same board.
+ * @param {string} id @param {unknown} body */
+export const addBoardPictures = (id, body) => inTurn(id, async () => {
+  const { paths, shapes: ratios } = /** @type {{ paths?: unknown, shapes?: unknown }} */ (body ?? {});
+  if (!Array.isArray(paths) || !paths.length || paths.length > THINGS_MAX) throw wrong('expected picture paths');
+  const kept = await theBoard(id);
+  const { items } = await assetCatalog();
+  const known = new Set(filesOf(kept));
+  // Two windows can have saved separate copies of the same pack item.
+  const community = new Set();
+  if (known.size && paths.some(path => typeof path === 'string' && items[path]?.communityItem)) {
+    for (const item of Object.values(items)) {
+      if (item.communityItem && known.has(item.id) && !item.path.includes('/.openfilm-bin/')) community.add(item.communityItem);
+    }
+  }
+  const added = [];
+  for (const [i, path] of paths.entries()) {
+    if (typeof path !== 'string' || !path.startsWith('saved/') || !items[path] || !['image', 'video'].includes(kindOf(path))) throw wrong('expected a library picture');
+    const { id: file, communityItem } = items[path];
+    if (known.has(file) || (communityItem && community.has(communityItem))) continue;
+    known.add(file);
+    if (communityItem) community.add(communityItem);
+    const shape = Array.isArray(ratios) ? ratios[i] : undefined;
+    added.push({ path, file, shape });
+  }
+  if (!added.length) return { added: 0, ids: [] };
+  if (kept.things.length + added.length > THINGS_MAX) throw wrong('too many things');
+  const root = await libraryRoot();
+  const header = Buffer.alloc(128 << 10);
+  const shapes = [];
+  for (const { path, shape } of added) {
+    const handle = await open(readable(root, libraryRel(path)), 'r');
+    try {
+      if (Number.isFinite(shape) && shape > 0) { shapes.push(Math.max(0.01, Math.min(100, shape))); continue; }
+      if (kindOf(path) === 'video') { shapes.push(16 / 9); continue; }
+      const { bytesRead } = await handle.read(header);
+      const size = imageSize(header.subarray(0, bytesRead));
+      shapes.push(size?.w && size.h ? Math.max(0.01, Math.min(100, size.w / size.h)) : 1);
+    } finally { await handle.close(); }
+  }
+  const heights = kept.things.flatMap(one => one.kind === 'picture' ? [one.h] : []);
+  const boxes = placeNew(shapes, kept.things, { heights });
+  const pictures = added.map(({ path, file }, i) => ({
+    ...thingOf({ ...boxes[i], kind: 'picture', id: randomBytes(8).toString('hex'), path }), file,
+  }));
+  await write(id, { ...kept, rev: kept.rev + 1, edited: Date.now(), things: [...kept.things, ...pictures] });
+  return { added: pictures.length, ids: pictures.map(one => one.id) };
+});
+
 /** Another name, other things, another cover (null: the largest again). `rev`: the one it is a change of. @param {string} id @param {unknown} body */
 export const changeBoard = (id, body) => inTurn(id, async () => {
   const kept = await theBoard(id);
@@ -227,7 +281,18 @@ export async function boardsRoute(req, res, parts) {
   if (more !== undefined) throw none();
   if (id === undefined) {
     if (req.method === 'GET') return json(res, 200, { boards: await listBoards() });
-    if (req.method === 'POST') return json(res, 200, { board: await newBoard(await readJson(req)) });
+    if (req.method === 'POST') {
+      const body = await readJson(req);
+      // Two windows may have seen the same empty list. Check on disk inside the creation queue.
+      const board = await inTurn('create', async () => {
+        if (/** @type {{ ifEmpty?: boolean } | null} */ (body)?.ifEmpty === true) {
+          await mkdir(boardsDir(), { recursive: true });
+          if ((await readdir(boardsDir())).some(name => ID.test(name))) return null;
+        }
+        return newBoard(body);
+      });
+      return json(res, 200, { board });
+    }
     throw none();
   }
   if (!ID.test(id)) throw none();
@@ -238,6 +303,7 @@ export async function boardsRoute(req, res, parts) {
     throw none();
   }
   if (req.method !== 'POST') throw none();
+  if (what === 'pictures') return json(res, 200, await addBoardPictures(id, await readJson(req)));
   if (what === 'copy') return json(res, 200, { board: await copyBoard(id, await readJson(req)) });
   if (what === 'back') return json(res, 200, { board: await bringBoardBack(id) });
   throw none();

@@ -125,7 +125,7 @@ export const zhCN: Words = {
     stillWorking: '仍在处理',
     thinking: '正在思考',
     stall: {
-      waiting: "{agent} 已有 5 分钟没有进展。若持续 {m} 分钟，将自动停止。", ongoing: "正在等待 {agent} 回复，本次等待不会自动停止。", keepWaiting: "继续等待",
+      waiting: "{agent} 已有 {waited} 分钟没有进展。连续 {m} 分钟无进展时将自动停止。", ongoing: "正在等待 {agent} 回复，本次等待不会自动停止。", keepWaiting: "继续等待",
       label: '已超时中断', details: '查看详情', hideDetails: '收起详情',
       stopped: '{agent} {m} 分钟未回应',
       stopping: '正在停止本轮…',

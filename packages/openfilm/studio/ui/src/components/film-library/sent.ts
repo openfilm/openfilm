@@ -11,12 +11,13 @@ import { OTHERS, partsOf } from '@/lib/library-parts';
 import { setPicked } from '@/lib/library-picked';
 import { onRevealInLibrary, takeSent, type Revealed } from '@/lib/library-reveal';
 import { useLibraryVoices } from '@/lib/library-voices';
+import { usePrivateVoice } from '@/lib/private-voices';
 import { sideHistory } from '@/lib/side-history';
 import { queryCell } from '../library-page/desk';
 import { kindOf } from '../library-page/items';
 import { keptLook } from '../library-page/kept-look';
 import { packPart, sentCell, showPart } from '../library-page/parted';
-import { itemThing, voiceThing, type Thing } from '../library-page/things';
+import { itemThing, ownVoiceThing, voiceThing, type Thing } from '../library-page/things';
 import { paneCell } from './side';
 
 export function openWhole(): void {
@@ -35,6 +36,7 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
   const index = useLibraryIndex();
   /* what of its kind is asked for, a thing or a pack: shown once the list that has it is here */
   const [sought, setSought] = React.useState<Revealed | null>(null);
+  const own = usePrivateVoice(sought?.one?.startsWith('o:') ? sought.one.slice(2) : undefined);
   React.useEffect(() => {
     if (!front) return undefined;
     const show = (asked: Revealed | null) => {
@@ -52,7 +54,7 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
   }, [front]);
   React.useEffect(() => {
     if (!sought) return;
-    const { one, group } = sought;
+    const { one, group, voiceModel } = sought;
     /* the part of its kind it is in: some of each is all the page of a kind shows of thousands */
     const to = (item: LibraryItem, part: string) => {
       const kind = kindOf(item);
@@ -69,18 +71,20 @@ export function useSentHere(projectId: string, front: boolean, file: number | un
       return;
     }
     const voice = one.startsWith('voice:') ? voices?.find((each) => `voice:${each.provider}/${each.id}` === one) : undefined;
-    const item = one.startsWith('voice:') ? null : builtInItem(`${BUILT_IN}/${one}`);
-    const thing: Thing | null = voice ? voiceThing(voice) : item ? itemThing(item, lang) : keptLook(one, lang);
+    const item = one.startsWith('voice:') || one.startsWith('o:') ? null : builtInItem(`${BUILT_IN}/${one}`);
+    const reader = voice ? voiceThing(voice) : own ? ownVoiceThing(own) : null;
+    const thing: Thing | null = reader ? (voiceModel ? { ...reader, voiceModel } : reader) : item ? itemThing(item, lang) : keptLook(one, lang);
     if (!thing) return;
     setSought(null);
     sentCell.set(thing.key, 'film');
+    if (reader) showPart('voice', own ? 'mine' : '', 'film');
     if (thing.kind === 'item') to(thing.item, item ? partsOf(item)[0]?.id ?? OTHERS : 'mine');
     /* picked, and so tried, once its page is there: going to it lets go of what was picked before */
     requestAnimationFrame(() => {
       setPicked<Thing>({ list: [thing], anchor: thing.key }, 'film');
       requestAnimationFrame(() => document.querySelector(`[data-film-library] [data-thing="${CSS.escape(thing.key)}"]`)?.scrollIntoView({ block: 'center' }));
     });
-  }, [sought, index, voices, lang]);
+  }, [sought, index, voices, own, lang]);
   /* a file of the project's: among them, where its pane finds it (MediaPool `reveal`) */
   const last = React.useRef<number | undefined>(undefined);
   React.useLayoutEffect(() => {

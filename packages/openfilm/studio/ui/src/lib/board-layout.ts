@@ -5,78 +5,10 @@
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Point { x: number; y: number }
 
-/** What is between two things that stand side by side; everything that is laid out keeps to it. */
-export const GAP = 12;
-/** How high a row of pictures is on a board with nothing on it yet. */
-export const ROW = 240;
-/** How wide what is laid out is for its height, about: as a screen is. */
-const SHAPE = 1.6;
+import { boundsOf, GAP, inRows, PART, ROW, SHAPE, widthFor } from '../../../../src/board-rows.mjs';
+export { boundsOf, GAP, inRows, middleOf, placeNew, ROW, widthFor } from '../../../../src/board-rows.mjs';
 
-export function boundsOf(boxes: readonly Box[]): Box | null {
-  if (!boxes.length) return null;
-  const x = Math.min(...boxes.map((box) => box.x)), y = Math.min(...boxes.map((box) => box.y));
-  return { x, y, w: Math.max(...boxes.map((box) => box.x + box.w)) - x, h: Math.max(...boxes.map((box) => box.y + box.h)) - y };
-}
 export const meet = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
-export const middleOf = (values: readonly number[]): number => { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.floor(sorted.length / 2)] ?? 0; };
-
-/* ── rows, flush at the left and at the right ── */
-
-/** Which go into which row, so that every row is about `height` high when it fills `width`: the best there is of all ways to break them. */
-function broken(shapes: readonly number[], width: number, height: number): { ends: number[]; cost: number } {
-  const best: { cost: number; from: number }[] = [{ cost: 0, from: 0 }];
-  for (let end = 1; end <= shapes.length; end++) {
-    let sum = 0;
-    let found = { cost: Infinity, from: end - 1 };
-    for (let from = end - 1; from >= 0; from--) {
-      sum += shapes[from]!;
-      const high = (width - GAP * (end - from - 1)) / sum;
-      if (high < height * 0.35 && from < end - 1) break;
-      const off = Math.log(Math.max(high, 1) / height);
-      const cost = best[from]!.cost + off * off;
-      if (cost < found.cost) found = { cost, from };
-    }
-    best.push(found);
-  }
-  const ends: number[] = [];
-  for (let end = shapes.length; end > 0; end = best[end]!.from) ends.unshift(end);
-  return { ends, cost: best[shapes.length]!.cost };
-}
-
-/** How wide rows of these should be, about `height` high, so that all of them together are as wide for their height as a screen; a few are one row. */
-export function widthFor(shapes: readonly number[], height: number): number {
-  const all = shapes.reduce((sum, shape) => sum + shape, 0);
-  const one = all * height + GAP * (shapes.length - 1);
-  if (shapes.length <= 3) return one;
-  const about = Math.min(one, Math.sqrt(all * height * height * SHAPE));
-  /* a little wider or narrower where the rows come out more alike */
-  let found = { width: about, cost: Infinity };
-  for (const k of [1, 0.95, 1.05, 0.9, 1.1]) {
-    const { ends, cost } = broken(shapes, about * k, height);
-    const each = cost / ends.length + Math.abs(k - 1) * 0.02;
-    if (each < found.cost) found = { width: about * k, cost: each };
-  }
-  return found.width;
-}
-
-/** Side by side from the left, row under row from `at`, every row as wide as `width`: things of these shapes (width over height), in this order. */
-export function inRows(shapes: readonly number[], { at = { x: 0, y: 0 }, height = ROW, width = widthFor(shapes, height), under }: { at?: Point; height?: number; width?: number; /** what stands under one, as high as this when it is so wide */ under?: (index: number, width: number) => number } = {}): Box[] {
-  const boxes: Box[] = [];
-  let y = at.y;
-  let from = 0;
-  for (const end of broken(shapes, width, height).ends) {
-    const row = shapes.slice(from, end);
-    const fills = (width - GAP * (row.length - 1)) / row.reduce((sum, shape) => sum + shape, 0);
-    /* one or two alone in a wide row are not blown up to fill it */
-    const high = fills > height * 1.7 ? height : fills;
-    let x = at.x;
-    let below = 0;
-    row.forEach((shape, i) => { const w = shape * high; boxes.push({ x, y, w, h: high }); below = Math.max(below, under?.(from + i, w) ?? 0); x += w + GAP; });
-    y += high + below + GAP;
-    from = end;
-  }
-  return boxes;
-}
 
 /** The rows they stand in, about: from the top down, each from the left. Answers their places in the list. */
 function rowsOf(boxes: readonly Box[]): number[][] {
@@ -114,8 +46,6 @@ function strips(cards: readonly Tidied[]): { box: Box; cards: Tidied[] }[] {
 }
 /** What is written right under a picture, and no wider than it, is said of that picture (how far under it at the most). */
 const SAID = 36;
-/** Between a heading with its pictures and the next one. */
-const PART = 40;
 /** Between a heading and its pictures, and a picture and what is said of it. */
 const NEAR = 8;
 
@@ -273,17 +203,6 @@ export const endsOf = ({ x, y, w, h, turn }: Pointing): Ends => {
   const [left, right] = turn.endsWith('w') ? [x + w, x] : [x, x + w], [top, foot] = turn.startsWith('n') ? [y + h, y] : [y, y + h];
   return { from: { x: left, y: top }, to: { x: right, y: foot } };
 };
-
-/** Where new things go when nobody says where: under all there is, in line with it; on an empty board, about its middle. */
-export function placeNew(shapes: readonly number[], there: readonly Box[], { heights, over }: { heights?: readonly number[]; /** let go of here: about this point */ over?: Point } = {}): Box[] {
-  const height = middleOf(heights ?? []) || ROW;
-  const boxes = inRows(shapes, { height });
-  const all = boundsOf(boxes);
-  if (!all) return [];
-  const around = boundsOf(there);
-  const at = over ? { x: over.x - all.w / 2, y: over.y - all.h / 2 } : around ? { x: around.x, y: around.y + around.h + PART } : { x: -all.w / 2, y: -all.h / 2 };
-  return boxes.map((box) => ({ ...box, x: box.x + at.x, y: box.y + at.y }));
-}
 
 /* ── moved and scaled, held to what is near ── */
 

@@ -68,27 +68,23 @@ test('export completion reminders are a separate explicit choice in the Mac pref
   assert.equal(readPreferences(dir).notify, false);
 });
 
-test('the agent wait preference survives restart and ignores unknown or non-numeric choices', async t => {
-  const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+test('desktop preferences ignore old agent timers on disk and from the renderer', async t => {
+  const { mkdtempSync, readFileSync, rmSync, writeFileSync } = await import('node:fs');
   const { tmpdir } = await import('node:os');
   const { join } = await import('node:path');
   const { readPreferences, registerChatIpc } = await import('./chat-ipc.mjs');
   const dataDir = mkdtempSync(join(tmpdir(), 'of-wait-'));
   t.after(() => rmSync(dataDir, { recursive: true, force: true }));
-  const handlers = new Map(), seen = [];
+  const file = join(dataDir, 'preferences.json');
+  const defaults = readPreferences(dataDir);
+  writeFileSync(file, JSON.stringify({ agentWaitMinutes: 0, agentReminderMinutes: 2, notify: true }));
+  assert.deepEqual(readPreferences(dataDir), { ...defaults, notify: true });
+
+  const handlers = new Map();
   registerChatIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
-    trusted: () => true, dataDir, tell: (_, prefs) => seen.push(prefs), log: () => {},
+    trusted: () => true, dataDir, tell: () => {}, log: () => {},
   });
-  const set = next => handlers.get('desktop:prefs:set')({}, next);
-  assert.equal(readPreferences(dataDir).agentWaitMinutes, 15);
-  for (const agentWaitMinutes of [30, 60, 10, 15, 0]) {
-    await set({ agentWaitMinutes });
-    assert.equal(seen.at(-1).agentWaitMinutes, agentWaitMinutes);
-    assert.equal(readPreferences(dataDir).agentWaitMinutes, agentWaitMinutes);
-  }
-  for (const agentWaitMinutes of [-1, '10', 1, null, false]) await set({ agentWaitMinutes });
-  await set({ notify: true });
-  assert.equal(readPreferences(dataDir).agentWaitMinutes, 0);
-  writeFileSync(join(dataDir, 'preferences.json'), JSON.stringify({ agentWaitMinutes: 'never' }));
-  assert.equal(readPreferences(dataDir).agentWaitMinutes, 15);
+  const prefs = await handlers.get('desktop:prefs:set')({}, { agentWaitMinutes: 30, agentReminderMinutes: 10, changes: false });
+  assert.deepEqual(prefs, { ...defaults, notify: true, changes: false });
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), prefs);
 });

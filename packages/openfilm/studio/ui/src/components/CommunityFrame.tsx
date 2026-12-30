@@ -1,11 +1,11 @@
 /** Each community category has its own tools and a breadcrumb in the desktop title bar. */
 import * as React from 'react';
-import { BookOpen, ChevronDown, ChevronRight, LayoutDashboard, Upload } from 'lucide-react';
+import { BookOpen, ChevronDown, ChevronRight, LayoutDashboard, Menu, Upload, X } from 'lucide-react';
 import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from './feature-kinds';
 import { useT } from '@/i18n';
 import { askPublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
-import { InSidePage, SidePageActions, SidePageBar, SidePageSearch, useSidePageActions } from './SidePage';
+import { InSidePage, SidePageActions, SidePageBar, SidePageMenuButton, SidePageSearch, useSidePageActions } from './SidePage';
 import styles from './CommunityFrame.module.css';
 import { usePart } from '@/studio/parts';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -16,7 +16,7 @@ import { Tooltip } from './Tooltip';
 /** A line of a chip's menu: a sub-level to go to (its mark and a line under it, in Publish's), or a rule between groups (a group's name is drawn as a rule too). */
 export type CommunityMenuItem = { id: string; label: string; badge?: string; icon?: React.ReactNode; note?: string; onPick: () => void; /** its own kinds, a menu beside it */ submenu?: readonly CommunityMenuItem[] } | { heading: string } | { rule: true };
 
-export function CommunityFrame({ home, onHome, fromHome, crumbs, trailing, bare = false, children }: {
+export function CommunityFrame({ home, onHome, fromHome, crumbs, trailing, dialog, bare = false, children }: {
   home: string;
   onHome: () => void;
   fromHome: boolean;
@@ -24,14 +24,18 @@ export function CommunityFrame({ home, onHome, fromHome, crumbs, trailing, bare 
   crumbs: readonly { label: string; onPick?: () => void }[];
   /** what the place shown adds at its head's right (Saved: adding from a folder or a link) */
   trailing?: React.ReactNode;
+  /** In a window without desktop navigation the menu and close button sit on this same bar. */
+  dialog?: { places: readonly ContextMenuEntry[]; onClose: () => void } | undefined;
   /** a page of the person's own shown here (their profile, their creator studio): the bar has its title alone, as the
       projects' and the library's bars */
   bare?: boolean;
   children: React.ReactNode;
 }) {
+  const t = useT();
   return (
     <div className={styles.frame} data-side-page-frame="community" data-community-page="">
       <SidePageBar data-community-bar="">
+        {dialog && <SidePageMenuButton icon={<Menu size={16} aria-hidden />} iconOnly align="start" label={t('assetDrawer.pluginsWindow')} items={dialog.places} />}
         <nav className="side-page-way" aria-label={home}>
           {bare && !crumbs.length ? <span aria-current="page">{home}</span> : <>
             <button type="button" data-community-back={fromHome ? '' : undefined} aria-current={crumbs.length ? undefined : 'page'}
@@ -44,6 +48,7 @@ export function CommunityFrame({ home, onHome, fromHome, crumbs, trailing, bare 
           </>}
         </nav>
         <span className="side-page-fill" />
+        {dialog && <button type="button" className="side-page-tool" aria-label={t('assetDrawer.closePlugins')} onClick={dialog.onClose}><X size={16} aria-hidden /></button>}
       </SidePageBar>
       <InSidePage.Provider value={true}>
         <SidePageActions.Provider value={trailing ?? null}>

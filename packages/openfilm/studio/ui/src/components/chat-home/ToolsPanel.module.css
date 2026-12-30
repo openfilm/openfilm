@@ -2,9 +2,14 @@
    `--deep` where its picture is not come yet; the rest as in tools/bits */
 .shade { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; background: var(--dialog-shade); animation: dim .16s ease-out; -webkit-app-region: no-drag; app-region: no-drag; }
 @keyframes dim { from { opacity: 0; } }
-.panel {
+:is(.panel, .library, .libraryActions) {
   --icon-corner: 37%; --icon-shape: squircle; --hair: color-mix(in srgb, var(--text) 9%, transparent); --over: color-mix(in srgb, var(--text) 7%, transparent); --ground: color-mix(in srgb, var(--text) 3.6%, transparent); --deep: color-mix(in srgb, var(--text) 7%, var(--dialog-bg));
   --soft: var(--text-muted); --faint: var(--text-faint);
+}
+.library { container: tools / inline-size; margin: 4px auto 0; max-width: 1240px; }
+.libraryActions { display: inline-flex; min-width: 0; }
+.libraryActions > button { height: 28px; font-size: 12px; }
+.panel {
   display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); overflow: hidden; width: min(1040px, calc(100% - 64px)); height: min(784px, calc(100% - 128px)); border-radius: 18px; background: var(--dialog-bg); box-shadow: 0 0 0 1px var(--dialog-line, var(--border)), var(--dialog-shadow); color: var(--text); font-size: 13px; line-height: 20px; user-select: none; animation: comes .18s cubic-bezier(.2, .8, .2, 1);
 }
 @keyframes comes { from { opacity: 0; scale: .985; } }
@@ -52,7 +57,7 @@
 .clone { max-width: 460px; margin: 0 auto; }
 .clone > p { margin: 4px 0 0; color: var(--soft); }
 .heading { display: flex; align-items: center; min-height: 24px; margin: 28px 0 12px; font-size: 15px; line-height: 22px; }
-.body > section:first-child > .heading { margin-top: 6px; }
+:is(.body, .library) > section:first-child > .heading { margin-top: 6px; }
 .heading > b { font-weight: 600; }
 .up { display: flex; align-items: center; gap: 2px; height: 28px; margin: 0 0 0 -6px; padding: 0 9px 0 2px; border-radius: 8px; }
 .up:hover { background: var(--over); }

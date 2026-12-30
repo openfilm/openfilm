@@ -4,6 +4,8 @@
  */
 import { ArrowUpRight, AudioLines, ExternalLink, FolderInput, FolderOpen, Heart, HeartOff, Images, Maximize2, MessageCircle, Minus, Package, PanelsTopLeft, Pencil, Plus, Sparkles, Trash2, Undo2, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { useSpaceText } from '@/i18n/library-files';
+import css from './info.module.css';
 import { BUILT_IN, useLibraryIndex } from '@/lib/library';
 import { useBoards } from '@/lib/library-boards';
 import type { Stretch } from '@/lib/clip-stretch';
@@ -44,7 +46,7 @@ import { materialOf, opens, type Thing, type ThingOf } from './things';
 import { fillIn, seconds } from './words';
 
 /** `of`: the card, row or column it was opened from, where a name is written over; `end`: it hangs from a button, its right edge under that one's; `top`: where it ends when it has to go up from there. */
-interface Menu { x: number; y: number; things: readonly Thing[]; of: Element | null; end?: boolean; top?: number }
+interface Menu { x: number; y: number; things: readonly Thing[]; of: Element | null; end?: boolean; top?: number; trigger?: React.RefObject<HTMLButtonElement | null>; filePanel?: boolean }
 export const menuCell = cell<Menu | null>(null);
 
 export function ThingMenu() {
@@ -68,8 +70,21 @@ async function takeBack(work: string, t: (key: string) => string): Promise<void>
   void worksAgain();
 }
 
-function Opened({ open: { x, y, things, of, end, top } }: { open: Menu }) {
+/** Preview and similar files, file management, then trash. The inspector already has dedicated
+ * controls for favorites, boards, export, Finder and choosing a project. */
+function inspectorItems(items: ContextMenuEntry[], words: ReturnType<typeof useSpaceText>): ContextMenuEntry[] {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const labels: Record<string, string> = { large: words('preview'), seen: words('similar'), folder: words('openFolder') };
+  return ['large', 'seen', 'files', 'name', 'move', 'folder', 'gone', 'trash'].flatMap(id => {
+    const item = byId.get(id);
+    if (!item) return [];
+    return [labels[id] ? { ...item, label: labels[id] } : item];
+  });
+}
+
+function Opened({ open: { x, y, things, of, end, top, trigger, filePanel } }: { open: Menu }) {
   const t = useT();
+  const words = useSpaceText();
   const lang = useLanguage();
   const desk = useDesk();
   const { target } = useTarget();
@@ -105,7 +120,7 @@ function Opened({ open: { x, y, things, of, end, top } }: { open: Menu }) {
   const out = one ? beside?.takeOut(one) : null;
   const template = first.kind === 'item' && first.item.cat === 'template';
   /* what can be made of one's files: the skills they are enough for, the likeliest first */
-  const made = own && !beside && desk.tools ? skillsFor(skills.map((thing) => thing.skill), heldAs(files.map(({ file }) => ({ kind: file.kind === 'image' || file.kind === 'video' || file.kind === 'audio' ? file.kind : 'file' }))), new Date()).slice(0, 8) : [];
+  const made = own && !filePanel && !beside && desk.tools ? skillsFor(skills.map((thing) => thing.skill), heldAs(files.map(({ file }) => ({ kind: file.kind === 'image' || file.kind === 'video' || file.kind === 'audio' ? file.kind : 'file' }))), new Date()).slice(0, 8) : [];
   const items: ContextMenuEntry[] = [
     ...(one && opens(one) && desk.order.current.length ? [{ id: 'open', icon: <PanelsTopLeft size={14} />, label: t('libraryPage.openIt'), onSelect: () => desk.open(one) }] : []),
     ...(beside && into ? [{ id: 'put', icon: <ArrowUpRight size={14} />, label: into, onSelect: () => void desk.put(things) }] : []),
@@ -153,5 +168,8 @@ function Opened({ open: { x, y, things, of, end, top } }: { open: Menu }) {
       { id: 'pack', icon: <Package size={14} />, label: fillIn(t('libraryPage.putAwayPack'), { name: pack.name[lang] ?? pack.name.en ?? pack.id }), onSelect: () => void putAway(pack.id, pack.name[lang] ?? pack.name.en ?? pack.id) },
     ] : []),
   ];
-  return <ContextMenu x={x} y={y} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })} items={items} onClose={() => menuCell.set(null)} />;
+  return <ContextMenu x={x} y={y} {...(end ? { align: 'end' as const } : {})} {...(top === undefined ? {} : { flipTo: top })}
+    {...(trigger ? { trigger } : {})} {...(filePanel ? { className: css.actionsMenu } : {})}
+    items={filePanel ? inspectorItems(items, words) : items}
+    onClose={(escape) => { menuCell.set(null); if (escape) trigger?.current?.focus(); }} />;
 }

@@ -93,5 +93,7 @@ test('what the person chose stays, and nothing else is taken from the file', asy
     assert.deepEqual(keepSettings(file).get(), {});
     settings.set({ into: undefined, marks: undefined });
     assert.deepEqual(settings.get(), { into: 'saved/My files/Kyoto', marks: false });
+    settings.set({ into: 'board:coast-3', late: ['board:coast-3', 'board:../other', 'saved/My files/Kyoto'] });
+    assert.deepEqual(keepSettings(file).get(), { into: 'board:coast-3', late: ['board:coast-3', 'saved/My files/Kyoto'], marks: false });
   } finally { await rm(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }); }
 });

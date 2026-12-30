@@ -8,9 +8,7 @@ import { voiceLook } from '@/lib/library-voices';
 import { useLookOf } from '@/lib/own-look';
 import { isOwnPage } from '@/lib/own-page';
 import { PLAIN } from '@/lib/plain-picture';
-import { pickedFirst } from '@/lib/scenes';
 import { usePart } from '@/studio/parts';
-import { Shown } from '../chat-home/Shown';
 import { Cover } from './Cover';
 import css from './parts.module.css';
 import { isLine, Small, WaveOf } from './FileCell';
@@ -65,6 +63,6 @@ export function Picture({ thing, square, large }: { thing: Thing; square?: boole
     case 'voice': case 'own-voice': return box(<span style={{ position: 'absolute', inset: 0, ...voiceLook(thing.voice) }} />, { square: true, round: true });
     case 'role': return box(thing.role.pictures[0] ? <ImgOr src={thing.role.pictures[0].url} or={<KindMark kind="role" />} /> : null, { square: true });
     case 'stock': return box(<ImgOr src={thing.stock.thumb} referrerPolicy="no-referrer" or={<ImageIcon size={18} strokeWidth={1.6} />} />);
-    case 'skill': return box(<Shown scene={thing.skill.scene} look={thing.skill.look ?? (thing.skill.scene.look && pickedFirst(thing.skill.scene, lang)[thing.skill.scene.look])} picks={pickedFirst(thing.skill.scene, lang)} />);
+    case 'skill': return box(<KindMark kind="skill" />);
   }
 }
