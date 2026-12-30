@@ -57,6 +57,15 @@ test('film look --check validates the current timeline in place without opening 
   writeFileSync(file, '<section><audio id="x" src="a.wav#t=0,1"></audio><audio id="y" src="a.wav#t=1,2" at="2"></audio>' +
     '<audio id="z" src="a.wav#t=2,3" at="4" volume="0"></audio></section>');
   assert.match(check().stdout, /Recurring sound sources .*"a.wav" × 2/);
+  const dissolve = `<section><iframe id="head" data-link="b" src="b.html#t=0,0.46" at="3.24" overrides='[{"fade":[0,0.46]}]'></iframe></section>
+    <section><iframe id="a" src="a.html#t=0,3.7"></iframe><iframe id="rest" data-link="b" src="b.html#t=0,3.7" at="3.7"></iframe></section>`;
+  writeFileSync(file, dissolve);
+  const advice = check();
+  assert.equal(advice.status, 0);
+  assert.match(advice.stdout, /3\.7s .head → rest.*fades out.*replays/);
+  assert.equal(readFileSync(file, 'utf8'), dissolve);
+  writeFileSync(file, dissolve.replace('[0,0.46]', '[0.46,0]').replace('b.html#t=0,3.7', 'b.html#t=0.46,4.16'));
+  assert.doesNotMatch(check().stdout, /Check the cut/);
   const good = '<section><img src="still.png#t=0,2"></img></section>';
   writeFileSync(file, good);
   const checked = check();

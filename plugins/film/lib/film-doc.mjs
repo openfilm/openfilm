@@ -804,6 +804,62 @@ export function clipFade(clip) {
 }
 
 /**
+ * A dissolve splits one shot across two tracks. Its CSS push and its component's exit still
+ * belong to the whole shot. Match only a linked, fully fading-in head followed by a unique
+ * continuation of the same source. Two uses of a photo or two ordinary cuts stay independent.
+ * Computed once per edit, never in the frame loop.
+ */
+export function dissolveClocks(tracks, keyframes = {}) {
+  const groups = new Map();
+  for (const [index, track] of tracks.entries()) for (const clip of track.clips) {
+    const link = clip.attrs?.['data-link'];
+    if (!link || clip.time?.length !== 2 || clip.disabled || clip.speedCurve || clip.reverse) continue;
+    const kind = kindOf(clip);
+    if (!kind || kind === 'sound') continue;
+    const speed = clipSpeed(clip);
+    const length = (clip.time[1] - clip.time[0]) / speed;
+    if (!(length > 0)) continue;
+    const group = groups.get(link) ?? [];
+    group.push({ clip, index, kind, speed, length });
+    groups.set(link, group);
+  }
+  const clocks = new Map();
+  const close = (a, b) => Math.abs(a - b) < 0.000501;
+  for (const group of groups.values()) {
+    if (group.length < 2) continue;
+    const pairs = new Map();
+    for (const head of group) {
+      const fade = clipFade(head.clip);
+      if (!fade || fade[1] || !close(fade[0], head.length)) continue;
+      const cut = (head.clip.at ?? 0) + head.length;
+      const matches = group.filter(r => r.index > head.index && r.clip.src === head.clip.src
+        && r.speed === head.speed && close(r.clip.at ?? 0, cut)
+        && (head.kind === 'still' || close(head.clip.time[1], r.clip.time[0])));
+      for (const rest of matches) pairs.set(rest, matches.length === 1 && !pairs.has(rest) ? head : null);
+    }
+    for (const [rest, head] of pairs) {
+      if (!head || pairs.has(head)) continue;
+      const offset = rest.clip.at - (head.clip.at ?? 0);
+      const length = offset + rest.length;
+      const pageEnd = rest.clip.time[1];
+      clocks.set(head.clip.id, { length, offset: 0, pageEnd });
+      // Old projects copied an entire Studio motion to the continuation. Only compensate
+      // for identical curves with the identical duration. New edits already shift those keys.
+      const copies = [];
+      if (rest.clip.style?.includes(rest.clip.id + '--')) {
+        for (const [entry, name] of rest.clip.style.matchAll(/([\w-]+--[\w-]+)\s+[\d.]+s linear both/g)) {
+          if (!name.startsWith(rest.clip.id + '--') || !keyframes[name]) continue;
+          const original = head.clip.id + name.slice(rest.clip.id.length);
+          if (head.clip.style?.includes(original + entry.slice(name.length)) && keyframes[original] === keyframes[name]) copies.push(name);
+        }
+      }
+      clocks.set(rest.clip.id, { length, offset, pageEnd, copies });
+    }
+  }
+  return clocks;
+}
+
+/**
  * How much of a clip shows and is heard `local` seconds into its `length` on the film, 0 to 1: a straight ramp up
  * over its first `fade[0]` seconds and down over its last `fade[1]` (SPEC §1). Fades longer together than the clip
  * (its length not written in the file) are shortened alike to fit.

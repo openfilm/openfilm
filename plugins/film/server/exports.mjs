@@ -203,7 +203,7 @@ export { diskFull, exportsRoot };
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
  *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
- *   at: number, startedAt: number | null, finishedAt: number | null, inDrafts?: boolean, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: { clip: string, source: string }, rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
+ *   at: number, startedAt: number | null, finishedAt: number | null, inDrafts?: boolean, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: ClipPageReadyError['detail'], rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
  */
 /** @typedef {{ from: number, to: number, route: string, reason: string, state: string, at: number }} ChunkRouteEvent */
@@ -324,7 +324,7 @@ class NleRendererClipError extends ExportError {
 }
 
 class ClipPageReadyError extends ExportError {
-  /** @param {string} message @param {{ clip: string, source: string }} detail */
+  /** @param {string} message @param {{ clip: string, source: string, reason?: FrameError['pageReadyReason'] }} detail */
   constructor(message, detail) {
     super(message);
     this.detail = detail;
@@ -1126,11 +1126,17 @@ function clipPath(root, src, clip) {
 }
 
 /** Keep observed request failures when a render worker passes its result back to the queue.
- * @param {{ error: string, code?: string, failure: import('../lib/render-retry.mjs').Failure, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, missingFiles?: string[] }} message */
-function renderFailure({ error, code, failure, pageFrameFailure, missingFiles }) {
+ * @param {{ error: string, code?: string, failure: import('../lib/render-retry.mjs').Failure, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, missingFiles?: string[], pageReadyClip?: string, pageReadyReason?: FrameError['pageReadyReason'] }} message */
+function renderFailure({ error, code, failure, pageFrameFailure, missingFiles, pageReadyClip, pageReadyReason }) {
   const made = pageFrameFailure ? Object.assign(new PageFrameError(error), { pageFrameFailure })
-    : missingFiles?.length ? Object.assign(new FrameError(error), { missingFiles }) : new Error(error);
+    : pageReadyClip !== undefined || missingFiles?.length
+      ? Object.assign(new FrameError(error), { missingFiles: missingFiles ?? [], pageReadyClip, pageReadyReason }) : new Error(error);
   return Object.assign(made, { failure }, code === undefined ? {} : { code });
+}
+
+/** @param {FilmClip} clip @param {FrameError} error */
+function pageReadyDetail(clip, error) {
+  return { clip: clip.id, source: clip.src, ...(error.pageReadyReason ? { reason: error.pageReadyReason } : {}) };
 }
 
 /** A real missing request for a single timeline source that the person linked from outside this project.
@@ -3029,7 +3035,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           }
           if (error.pageReadyClip !== undefined) {
             const failed = doc.tracks.flatMap((t) => t.clips).find((row) => row.id === error.pageReadyClip);
-            if (failed && kindOf(failed) === 'page') throw new ClipPageReadyError(error.message, { clip: failed.id, source: failed.src });
+            if (failed && kindOf(failed) === 'page') throw new ClipPageReadyError(error.message, pageReadyDetail(failed, error));
             // Resolve the original project name by clip id. The temporary film uses a different relative path.
             if (failed && kindOf(failed) === 'still' && macHeic(failed.src)) {
               const source = clipFile(failed.src);
@@ -4435,6 +4441,12 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         : lowMemory ? 'this computer is out of memory: close some apps, or lower the resolution, then export again'
         : graphicsStuck ? 'the graphics stopped answering as the export got ready: update the graphics driver, then export again' : said;
       const probeFailure = e instanceof UnavailableMediaError ? e.probeFailure : undefined;
+      // Resolve the worker's clip ID against the queued snapshot, never a changed project or an error string.
+      let pageReadyFailure = e instanceof ClipPageReadyError ? e.detail : undefined;
+      if (e instanceof FrameError && e.pageReadyClip !== undefined && timeline && job.ask.kind === 'video' && !job.ask.clip) {
+        const clip = readFilmFile(timeline).doc?.tracks.flatMap(track => track.clips).find(row => row.id === e.pageReadyClip);
+        if (clip && kindOf(clip) === 'page') pageReadyFailure = pageReadyDetail(clip, e);
+      }
       update(job, abort.signal.aborted ? { ...ended, status: 'cancelled' } : { ...ended, status: 'failed', error,
         ...(e instanceof OutputFolderError ? { destinationAccess: e.reason } : {}),
         ...(full ? { diskFull: true } : {}), ...(lowMemory ? { lowMemory } : {}), ...(graphicsStuck ? { graphicsStuck } : {}),
@@ -4444,7 +4456,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         ...(e instanceof CaptionSourceError ? { captionSourceFailure: e.detail } : {}),
         ...(e instanceof MissingProjectFilesError ? { missingProjectFiles: e.files } : {}),
         ...(e instanceof TimelineContentError ? { timelineFailure: e.reason } : {}),
-        ...(e instanceof ClipPageReadyError ? { pageReadyFailure: e.detail } : {}),
+        ...(pageReadyFailure ? { pageReadyFailure } : {}),
         ...(e instanceof NleRendererClipError ? { rendererClipFailure: e.detail } : {}),
         ...(job.ask.kind === 'video' && !job.ask.clip && e instanceof PageFrameError && e.pageFrameFailure
           ? { pageFrameFailure: e.pageFrameFailure } : {}) });

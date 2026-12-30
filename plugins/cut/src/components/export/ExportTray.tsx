@@ -482,7 +482,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
       (_, key: 'clip' | 'source' | 'time') => String(key === 'time' ? Number(interrupted.renderTime?.toFixed(3)) : interrupted[key])), job.error].filter(Boolean).join('\n')
     : interrupted ? [t('plugin.cut.exportTray.rendererClipFailure').replace(/\{(clip|source)\}/g,
       (_, key: 'clip' | 'source') => interrupted[key]), job.error].filter(Boolean).join('\n')
-    : page ? [t('plugin.cut.exportTray.pageReadyFailure').replace(/\{(clip|source)\}/g,
+    : page ? [t(page.reason ? `plugin.cut.exportTray.pageLoad.${page.reason}` : 'plugin.cut.exportTray.pageReadyFailure').replace(/\{(clip|source)\}/g,
       (_, key: 'clip' | 'source') => page[key]), job.error].filter(Boolean).join('\n')
     : frame ? [t('plugin.cut.exportTray.pageFrameFailure').replace(/\{(clip|source|time)\}/g,
       (_, key: keyof typeof frame) => String(key === 'time' ? Number(frame.time.toFixed(3)) : frame[key])), job.error].filter(Boolean).join('\n')

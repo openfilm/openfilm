@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -8,6 +8,7 @@ import { filmHtml } from '../lib/film-doc.mjs';
 import { clipsNote, cueCss, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote } from '../lib/captions.mjs';
 import { captionTrackRoutes, subtitleStyleVtt, subtitlesVtt } from './caption-tracks.mjs';
 import { FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_LOOKS } from './film-subtitle.mjs';
+import { addLinkedPlaces, changeMediaReferences } from 'openfilm/kernel/media-links';
 import { HttpError, json } from 'openfilm/kernel/server/http';
 import { noteFor, noteSaid } from './person-edits.mjs';
 import { settleProjectFilm } from './film.mjs';
@@ -100,6 +101,35 @@ test('the routes: a caption track\'s file read and written whole, inside the pro
     assert.equal((await call('GET', 'caption-tracks/file?src=captions%2Fnone.vtt')).status, 404);
     for (const src of ['../out.vtt', '.openfilm/x.vtt', 'captions/a.txt']) assert.equal((await call('PUT', 'caption-tracks/file', { src, text: 'WEBVTT' })).status, 400, src);
   } finally { close(); }
+});
+
+test('the timeline reads approved linked WebVTT files without granting write access (#934)', async t => {
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'of-caption-linked-')));
+  const home = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = join(dir, 'Home');
+  t.after(() => {
+    if (home === undefined) delete process.env.OPENFILM_HOME;
+    else process.env.OPENFILM_HOME = home;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const root = join(dir, 'Project'), external = join(dir, '字幕.vtt');
+  const src = 'assets/字幕.vtt', text = 'WEBVTT\n\n00:00:00.000 --> 00:00:03.700\n一碗面条\n';
+  mkdirSync(root);
+  writeFileSync(external, text);
+  changeMediaReferences(root, () => [{ name: src, to: external, directory: false, added: 1 }]);
+  const { base, close } = await serve(root);
+  t.after(close);
+  const endpoint = base + '/caption-tracks/file';
+  const read = (path = src) => fetch(endpoint + '?src=' + encodeURIComponent(path));
+  assert.equal((await read()).status, 404, 'a project cannot grant itself access');
+  addLinkedPlaces([external]);
+  assert.equal((await (await read()).json()).text, text);
+  for (const path of ['../字幕.vtt', '.openfilm/字幕.vtt', 'assets/字幕.html']) assert.equal((await read(path)).status, 400);
+  assert.equal((await fetch(endpoint, { method: 'PUT', body: JSON.stringify({ src, text: 'WEBVTT' }) })).status, 400);
+  assert.equal(readFileSync(external, 'utf8'), text);
+  assert.equal(existsSync(join(root, src)), false);
+  rmSync(external);
+  assert.equal((await read()).status, 404, 'the linked file went offline');
 });
 
 test('only one of two caption edits based on the same file wins, and a stale edit cannot undo it', async () => {

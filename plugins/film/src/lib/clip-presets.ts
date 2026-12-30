@@ -5,7 +5,7 @@
  *
  * Pure: no React, no DOM, so `node --test` runs it.
  */
-import { animationsOf, withAnimations } from '../../lib/clip-motion.mjs';
+import { animationsOf, KEYED_PROPS, withAnimations } from '../../lib/clip-motion.mjs';
 import { braceBlocks } from '../../lib/text-scan.mjs';
 
 export type PresetSlot = 'in' | 'out' | 'loop';
@@ -155,7 +155,13 @@ export function restStyle(style: string | undefined): string {
 }
 
 /** A shot whole again from its head and its rest: the head's own way in, the rest's ways out and all else. */
-export function joinedStyle(head: string | undefined, rest: string | undefined): string {
-  const ins = animationsOf(head).filter((e) => /^motion-in-/.test(entryName(e)));
-  return withAnimations(rest, [...ins, ...animationsOf(rest).filter((e) => !/^motion-(cut-)?in-/.test(entryName(e)))]);
+export function joinedStyle(head: string | undefined, rest: string | undefined, headId?: string, restId?: string): string {
+  const first = animationsOf(head);
+  const ins = first.filter((e) => /^motion-in-/.test(entryName(e)));
+  const after = animationsOf(rest).filter((e) => !/^motion-(cut-)?in-/.test(entryName(e)));
+  /* The head keeps the whole animation. Its rest's duration starts partway through it. */
+  if (!headId || !restId) return withAnimations(rest, [...ins, ...after]);
+  const own = new Set(KEYED_PROPS.map(p => headId + '--' + p));
+  const whole = new Map(first.filter(e => own.has(entryName(e))).map(e => [restId + entryName(e).slice(headId.length), e]));
+  return withAnimations(rest, [...ins, ...after.map(e => whole.get(entryName(e)) ?? e)]);
 }

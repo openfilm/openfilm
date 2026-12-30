@@ -805,6 +805,11 @@
     "pageFrameFailure": "El clip de página «{clip}» ({source}) no pudo dibujar el fotograma en el segundo {time} de la línea de tiempo. Revisa la función frame() de la página y sus recursos y vuelve a exportar.",
     "clipFrameFailure": "Error en el clip «{clip}» ({source}) al renderizar sus medios en {time} s. Comprueba el código de dibujo de la página y vuelve a exportar.",
     "rendererClipFailure": "El renderizador se detuvo mientras procesaba «{clip}» ({source}). Vuelve a exportar. Si se detiene de nuevo, comprueba el clip y sus archivos.",
+    "pageLoad": {
+      "script": "El script del clip «{clip}» ({source}) falló al iniciarse. Revisa la sintaxis y las dependencias para que la página pueda definir window.film.frame().",
+      "missingScript": "Falta un script del clip «{clip}» ({source}). Restaura el archivo o corrige la ruta y vuelve a intentarlo.",
+      "timeout": "Se agotó el tiempo de espera del clip «{clip}» ({source}). Comprueba que la página defina window.film.frame() al iniciarse y pueda cargar sus recursos."
+    },
     "pageReadyFailure": "No se ha podido cargar el clip de página «{clip}» ({source}). Revisa el script de la página y sus recursos y vuelve a exportar.",
     "missingAudioTrack": "El clip «{clip}» usa la pista de audio {requested} de «{source}». Pistas disponibles: {available}. Selecciona una pista disponible en este clip y vuelve a exportar.",
     "destinationAccess": {

@@ -7,7 +7,7 @@
  *
  * Pure: read off what each piece plays and when.
  */
-import { averageSpeed, KEYED_PROPS, levelAt, partEndMs, samePace, shiftMotion, type Motion, type SpeedCurve } from '@openfilm/film/page';
+import { averageSpeed, KEYED_PROPS, levelAt, partEndMs, sameMotionKeys, samePace, shiftMotion, type Motion, type SpeedCurve } from '@openfilm/film/page';
 import type { VolumeKey } from './clip-volume.ts';
 import { keyedBox, type Box } from './motion-keys.ts';
 
@@ -108,14 +108,6 @@ export function stretchOf<B extends ShotPiece>({ first, last, main }: WholeShot<
 
 /* ── its keyframes ── */
 
-const TIME_OFF = 0.0021;
-/** Two keyframes' values that say the same, as film.html rounds them. */
-const alike = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.0011, Math.abs(a) * 1.1e-4) || (Math.abs(a) >= 1 && Math.abs(a - b) <= 0.0051);
-const sameKeys = (a: Motion[keyof Motion] = [], b: Motion[keyof Motion] = []) => a.length === b.length && a.every((k, i) => {
-  const o = b[i]!, v = [k.v].flat(), w = [o.v].flat();
-  return Math.abs(k.t - o.t) <= TIME_OFF && (k.ease ?? 'linear') === (o.ease ?? 'linear') && v.length === w.length && v.every((n, x) => alike(n, w[x]!));
-});
-
 /** A shot's keyframes for the piece of it that starts `from` s into it: as a cut leaves them. */
 export const pieceMotion = (whole: Motion, from: number): Motion => (from > 0 ? shiftMotion(whole, -from) : whole);
 
@@ -128,7 +120,7 @@ export function wholeMotion(motions: readonly Motion[], from: readonly number[])
   const first = motions[0] ?? {}, cut = from.map((at) => pieceMotion(first, at));
   const whole: Motion = {};
   for (const prop of KEYED_PROPS) {
-    const keys = motions.every((m, i) => sameKeys(m[prop], cut[i]![prop])) ? first[prop]
+    const keys = motions.every((m, i) => sameMotionKeys(m[prop], cut[i]![prop])) ? first[prop]
       : motions.flatMap((m, i) => (m[prop] ?? []).map((k) => ({ ...k, t: Math.round((k.t + from[i]!) * 1000) / 1000 })).filter((k) => k.t < (from[i + 1] ?? Infinity)));
     if (keys?.length) whole[prop] = keys;
   }

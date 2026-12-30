@@ -660,11 +660,19 @@ function inspectOwnPageReveals() {
   return count;
 }
 
+const registrationReason = (reason) => ['script', 'missingScript', 'timeout'].includes(reason) ? reason : undefined;
+function requestLabel(message, origin, registration) {
+  const name = message.replace(`${origin}/`, '');
+  return registration ? name.split(/[?#]/, 1)[0] : name;
+}
+
 export class FrameError extends Error {
   /** @type {string[]} Project-relative files the local server returned 404 for. */
   missingFiles = [];
   /** @type {string | undefined} The timeline clip that rejected film.ready while loading its own source. */
   pageReadyClip;
+  /** @type {'missingScript' | 'script' | 'timeout' | undefined} */
+  pageReadyReason;
   /** @type {string | undefined} The clip whose trim exceeds its measured source duration. */
   trimPastEndClip;
 }
@@ -891,6 +899,13 @@ export class FilmPage {
        that size allows, where an editor's preview keeps them as it always did */
     await film.context.addInitScript((pictureOnly) => {
       Object.defineProperty(window, '__filmExact', { value: true });
+      // A page's first script can throw before the timeline can observe its document.
+      // Remember only that document's failure, never a stack or a signed request URL.
+      if (window !== window.top) {
+        const failed = () => { window.__filmInitScriptError = true; };
+        window.addEventListener('error', failed, { once: true });
+        window.addEventListener('unhandledrejection', failed, { once: true });
+      }
       // Apply to nested timelines as well as the film being previewed.
       if (pictureOnly) Object.defineProperty(window, '__filmPictureOnly', { value: true });
     }, pictureOnly);
@@ -1003,11 +1018,11 @@ export class FilmPage {
       });
     }
     /* what else the page said, once (not what `said` already says), and failed files by their path in the folder */
-    const failed = (said = '') => {
-      const req = [...new Set(problems.filter((p) => p.kind === 'request').map((p) => p.message.replace(`${origin}/`, '')))]
+    const failed = (said = '', registration = false) => {
+      const req = [...new Set(problems.filter((p) => p.kind === 'request').map((p) => requestLabel(p.message, origin, registration)))]
         .filter((m) => !said.includes(m.slice(m.indexOf(' ') + 1)));
       /* by its first line: what is said is cut there */
-      const err = problems.filter((p) => p.kind === 'error').map((p) => p.message.replace(/^Error: /, '')).filter((m) => !said.includes(m.split('\n')[0]));
+      const err = registration ? [] : problems.filter((p) => p.kind === 'error').map((p) => p.message.replace(/^Error: /, '')).filter((m) => !said.includes(m.split('\n')[0]));
       return `${err.length ? `; the page threw: ${err.join(' | ')}` : ''}${req.length ? `; failed to load: ${req.join(', ')}` : ''}`;
     };
     /* Windows can briefly run out of network buffers while loading either the page or a module it needs to
@@ -1050,7 +1065,7 @@ export class FilmPage {
       } catch (error) {
         if (typeof error?.filmTrimPastEndClip === 'string') return { trimPastEndClip: error.filmTrimPastEndClip, reason: error.message };
         if (typeof error?.filmPageReadyClip !== 'string') throw error;
-        return { pageReadyClip: error.filmPageReadyClip, reason: error.message };
+        return { pageReadyClip: error.filmPageReadyClip, pageReadyReason: error.filmPageReadyReason, reason: error.message };
       }
       await document.fonts?.ready;
       /* a page without a size of its own, opened on its own, is 1920 × 1080, or its clip's `size` (inside a film it
@@ -1063,7 +1078,10 @@ export class FilmPage {
       if (!('pageReadyClip' in result || 'trimPastEndClip' in result)) return result;
       const error = new Error(result.reason);
       if ('trimPastEndClip' in result) error.trimPastEndClip = result.trimPastEndClip;
-      else error.pageReadyClip = result.pageReadyClip;
+      else {
+        error.pageReadyClip = result.pageReadyClip;
+        error.pageReadyReason = result.pageReadyReason;
+      }
       throw error;
     }).catch(async (e) => {
       const late = e instanceof FrameError ? await stuck(film.page) : '';
@@ -1074,10 +1092,11 @@ export class FilmPage {
       } else {
         const why = String(e.message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
         /* the built-in timeline says what failed in its own words; a page's own ready is named as such */
-        message = `${entry.startsWith('__film/') ? why : `film.ready failed: ${why}`}${failed(why)}`;
+        message = `${entry.startsWith('__film/') ? why : `film.ready failed: ${why}`}${failed(why, e.pageReadyReason)}`;
       }
       const error = new FrameError(message);
       if (e.pageReadyClip !== undefined) error.pageReadyClip = e.pageReadyClip;
+      error.pageReadyReason = registrationReason(e.pageReadyReason);
       if (e.trimPastEndClip !== undefined) error.trimPastEndClip = e.trimPastEndClip;
       error.missingFiles = problems.flatMap((p) => p.missingPath ? [p.missingPath] : []);
       throw error;
@@ -1109,10 +1128,10 @@ export class FilmPage {
   async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false, captureNext = false, surface = null } = {}) {
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
-    const describe = (message) => {
+    const describe = (message, registration = false) => {
       const why = String(message).replace(/^page\.evaluate: /, '').split('\n')[0].replace(/^Error: /, '');
       const origin = new URL(this.page.url()).origin;
-      const failed = [...new Set(this.problems.filter((p) => p.kind === 'request').map((p) => p.message.replace(`${origin}/`, '')))]
+      const failed = [...new Set(this.problems.filter((p) => p.kind === 'request').map((p) => requestLabel(p.message, origin, registration)))]
         .filter((m) => !/^net::ERR_ABORTED /.test(m) && !why.includes(m.slice(m.indexOf(' ') + 1)));
       const said = /^clip "/.test(why) ? why : `${frame} threw: ${why}`;
       return `${said}${failed.length ? ` (failed to load: ${failed.join(', ')})` : ''}`;
@@ -1135,6 +1154,7 @@ export class FilmPage {
           ? window.__filmFailedPage(error) : null;
         return { frameError: String(error?.message ?? error),
           image: typeof page?.image === 'string' ? page.image : '',
+          ready: page?.ready === true, readyReason: page?.readyReason,
           localVideoTimedOut: location.pathname.endsWith('/film.html') && typeof window.__filmLocalVideoTimeout === 'function' && window.__filmLocalVideoTimeout(error) === true,
           page: typeof page?.clip === 'string' && typeof page?.source === 'string' ? { clip: page.clip, source: page.source } : null };
       }
@@ -1263,11 +1283,14 @@ export class FilmPage {
     const result = await whileMoving(this.page, drawn, timeoutMs, why, { progress: drawingProgress, stopped })
       .catch(async (e) => { throw e.message === why || e.message === stopped ? new FrameError(`${e.message}${await stuck(this.page)}`) : e; });
     if (typeof result?.frameError === 'string') {
-      const message = describe(result.frameError);
+      const message = describe(result.frameError, result.ready);
       const image = result.image;
       const error = new PageFrameError(image && !message.includes(image) ? `${message} (visible image: ${image})` : message);
       error.localVideoTimedOut = result.localVideoTimedOut === true;
-      if (result.page) error.pageFrameFailure = { ...result.page, time: t };
+      if (result.page && result.ready) {
+        error.pageReadyClip = result.page.clip;
+        error.pageReadyReason = registrationReason(result.readyReason);
+      } else if (result.page) error.pageFrameFailure = { ...result.page, time: t };
       throw error;
     }
     this.pageReveals = result?.pageReveals === true;

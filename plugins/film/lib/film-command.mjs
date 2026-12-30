@@ -14,8 +14,47 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
 import { outerProject } from 'openfilm/kernel/project-folder';
-import { clipEnd, clipSpan, FILM_FILE, kindOf, readFilmUtf8 } from './film-doc.mjs';
+import { clipEnd, clipFade, clipSpan, FILM_FILE, kindOf, readFilmUtf8 } from './film-doc.mjs';
 import { overlapWarning, UsageError } from './shared.mjs';
+
+/**
+ * An incoming shot may be split over the previous shot's tail. Flag a likely flash or
+ * replay at that join. A deliberate overlay is legal, so this is advice, never an edit.
+ * @param {import('./film-doc.mjs').FilmDoc} doc
+ */
+function checkDissolves(doc) {
+  const starts = new Map();
+  const notes = [];
+  for (let ti = doc.tracks.length - 1; ti >= 0; ti--) {
+    const row = doc.tracks[ti];
+    if (row.hidden) continue;
+    for (const c of row.clips) {
+      const fade = clipFade(c);
+      if (c.disabled || !fade || kindOf(c) === 'sound' || c.time?.length !== 2 || c.reverse || c.speedCurve) continue;
+      const { length } = clipSpan(c, undefined);
+      if (Math.abs(Math.max(...fade) - length) > 0.001) continue;
+      const cut = Math.round(clipEnd(c, length) * 1000);
+      const rest = starts.get(c.src)?.get(cut);
+      if (!rest || rest.reverse || rest.speedCurve) continue;
+      const issues = [];
+      if (!fade[0] && fade[1]) issues.push('the incoming picture fades out instead of in');
+      if (kindOf(c) !== 'still' && (rest.time?.[0] ?? 0) < c.time[1] - 0.001) issues.push('the next piece replays part of the source');
+      if ((!c.attrs?.['data-link'] || c.attrs['data-link'] !== rest.attrs?.['data-link'])
+        && c.style?.includes('animation') && c.style === rest.style) issues.push('the unlinked animation starts over');
+      if (!issues.length) continue;
+      notes.push(`Check the cut at ${cut / 1000}s (${c.id} → ${rest.id}). If this is a dissolve, ${issues.join(' and ')}. Use a linked fade-in and continue the shot from its source out point.`);
+      if (notes.length === 4) return notes;
+    }
+    for (const c of row.clips) {
+      if (c.disabled || kindOf(c) === 'sound') continue;
+      const at = Math.round((c.at ?? 0) * 1000);
+      const times = starts.get(c.src) ?? new Map();
+      times.set(at, c);
+      starts.set(c.src, times);
+    }
+  }
+  return notes;
+}
 
 const FFMPEG_HELP = 'macOS: brew install ffmpeg · Debian/Ubuntu: sudo apt install ffmpeg · Windows: winget install ffmpeg';
 const noFfmpeg = () => ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore', windowsHide: true }).error);
@@ -77,6 +116,7 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
         const reused = [...cues].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4);
         return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`,
           spans.length ? `Enabled clips: ${counts.join(', ')} · ${timing}` : 'No enabled clips.',
+          ...checkDissolves(doc),
           ...(reused.length ? ['Recurring sound sources (including different trims): ' +
             reused.map(([src, n]) => `${JSON.stringify(src)} × ${n}`).join(', ')] : [])] };
       } catch (error) { return { ok: false, lines: [/** @type {Error} */ (error).message] }; }

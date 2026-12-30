@@ -806,6 +806,11 @@
     "pageFrameFailure": "Page clip “{clip}” ({source}) could not draw the frame at {time} s on the timeline. Check the page’s frame() function and its resources, then export again.",
     "clipFrameFailure": "Clip “{clip}” ({source}) failed at {time}s while rendering its media. Check the page frame callback and export again.",
     "rendererClipFailure": "The renderer stopped while processing “{clip}” ({source}). Retry the export. If it stops again, check this clip and its media.",
+    "pageLoad": {
+      "script": "The script for clip “{clip}” ({source}) failed during startup. Check its syntax and dependencies so the page can define window.film.frame().",
+      "missingScript": "Clip “{clip}” ({source}) is missing a script. Restore the file or correct its path and try again.",
+      "timeout": "Clip “{clip}” ({source}) timed out. Check that the page defines window.film.frame() during startup and can load its resources."
+    },
     "pageReadyFailure": "Page clip “{clip}” ({source}) failed to load. Check the page script and its resources, then export again.",
     "missingAudioTrack": "Clip “{clip}” uses audio track {requested} from {source}. Available tracks: {available}. Select an available track in this clip and export again.",
     "destinationAccess": {
