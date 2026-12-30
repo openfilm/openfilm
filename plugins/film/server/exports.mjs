@@ -4155,7 +4155,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            project each, the ones only played by others compound clips) */
         for (const t of timelines.filter((x) => x.chosen)) {
           const srt = filmSubtitleSrt(t.cues);
-          if (srt) await writeFile(join(staging, `${title} - ${safeName(t.name)}.srt`), srt, 'utf8');
+          if (srt) await writeFile(freeFile(staging, `${title} - ${safeName(t.name)}`, '.srt'), srt, 'utf8');
         }
         const xml = fcp ? fcpxmlDocument(timelines.map((t) => ({ timeline: t.plan, cues: t.cues, project: t.chosen })), { name: job.name, mediaBase: final })
           : xmemlDocument(timelines.map((t) => t.plan), { name: job.name });
