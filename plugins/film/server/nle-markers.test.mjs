@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { nleRate, planNleTimeline } from './nle.mjs';
 import { markerColorRgb, otioMarkerColor, placeMarkers, xmemlMarkerColor } from './nle-markers.mjs';
+import { otioDocument } from './otio.mjs';
 
 const facts = (fps) => ({ w: 320, h: 180, duration: 12, fps, hasVideo: true, hasAudio: true, channels: 2, sampleRate: 48000 });
 const picture = { id: 'shot', kind: 'video', src: 'shot.mp4', path: '/p/shot.mp4', at: 1, end: 4, from: 2, speed: 1, track: 0, hidden: false, facts: facts(30) };
@@ -53,15 +54,25 @@ test("a baked render places its clip markers as sequence frames from the clip's 
   assert.deepEqual([placed.clips[0].frame, placed.clips[0].domain], [45, 'sequence']);
 });
 
-test('a sound baked to a segment counts sequence frames; at 2× the offset is halved', () => {
-  const timeline = plan({ footage: 'render' }, [], [{ ...sound, speed: 2, from: 1, to: 5 }]);
-  const clip = timeline.audio[0].clips[0];
-  assert.equal(timeline.files.find((f) => f.id === clip.fileId).job.kind, 'transcode');
-  assert.ok(timeline.files.find((f) => f.id === clip.fileId).job.segment, 'cut to its part: a baked file');
-  const placed = placeMarkers([{ id: 'm', t: 1.5, clip: 'voice', color: 'blue' }], timeline);
-  /* one and a half seconds on the film are forty-five sequence frames in — thirty of the baked file's own, which
-     lasts only one second: the plan plays it at 2× */
-  assert.deepEqual([placed.clips[0].frame, placed.clips[0].domain], [45, 'sequence']);
+test('a baked sound places markers from the source trim at the speed and direction it played', () => {
+  const markers = [0.5, 1.5, 3, 4, 5.5].map(t => ({ id: String(t), t, clip: 'voice', color: 'blue' }));
+  for (const reverse of [false, true]) {
+    const timeline = plan({ footage: 'render' }, [], [{ ...sound, speed: 2, from: 1, to: 5, reverse }]);
+    assert.ok(timeline.files[0].job.segment);
+    const placed = placeMarkers(markers, timeline);
+    assert.equal(placed.dropped, 2, 'only the two trimmed-away markers');
+    const clip = otioDocument(timeline, { markers }).tracks.children[0].children[0];
+    assert.deepEqual(clip.markers.map(m => [m.name, m.marked_range.start_time.value]),
+      reverse ? [['1.5', 53], ['3', 30], ['4', 15]] : [['1.5', 8], ['3', 30], ['4', 45]]);
+  }
+});
+
+test('a baked sound with a speed curve places markers along the curve', () => {
+  /* The first source second takes one second, the next three together take one more. */
+  const curve = [[1, 1], [2, 1], [5, 5]];
+  const timeline = plan({ footage: 'auto' }, [], [{ ...sound, speed: 2, from: 1, to: 5, curve }]);
+  const placed = placeMarkers([{ id: 'm', t: 2, clip: 'voice', color: 'blue' }], timeline);
+  assert.deepEqual(placed.clips.map(m => [m.frame, m.domain]), [[30, 'sequence']]);
 });
 
 test('one marker lands on every instance of its clip: the drawing and the original plate under it', () => {
