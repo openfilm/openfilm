@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, s
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { filmHead, filmHtml, readFilmFile } from '../lib/film-doc.mjs';
-import { ensurePreviews, isPreviewKey, previewDir, previewKey, projectPrint } from './preview-cache.mjs';
+import { ensurePreviews, retryPreviews, cancelPreviews, isPreviewKey, previewDir, previewKey, projectPrint } from './preview-cache.mjs';
 import { startPages } from 'openfilm/kernel/server/pages';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 
@@ -77,6 +77,30 @@ test('Windows 不使用修复前渲染的预览片段', { skip: process.platform
     assert.equal(read().state, 'ready');
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('an unavailable preview directory fails the job and a retry publishes the finished movie', async () => {
+  const root = project();
+  const obstacle = join(root, '.openfilm');
+  writeFileSync(obstacle, 'not a directory');
+  const ask = () => ensurePreviews(root, [[0, 1]], 24, 180, async (_root, _a, _b, _fps, _h, part) => {
+    writeFileSync(part, 'finished');
+  })[0];
+  try {
+    ask();
+    await new Promise((resolve) => setImmediate(resolve));
+    const bad = ask();
+    assert.equal(bad.state, 'failed');
+    assert.ok(bad.reason);
+    rmSync(obstacle);
+    retryPreviews(root);
+    ask();
+    await until(() => ask().state === 'ready');
+    assert.equal(readFileSync(join(previewDir(root), `${bad.key}.mp4`), 'utf8'), 'finished');
+  } finally {
+    cancelPreviews(root);
+    rmSync(root, { recursive: true, force: true });
   }
 });
 

@@ -74,7 +74,7 @@ import { motionShown, type MotionShown } from '../lib/motion-shown';
 import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { transitionEverywhere, transitionOps, type TransitionRefusal, type TransitionState } from '../lib/transition-ops';
 import { hasSoundToDetach, volumeKeysOf, type VolumeKeys } from '../lib/clip-volume';
-import { loudnessOf, soundsAlike, soundsWith } from '../lib/clip-sound';
+import { loudnessOf, soundsAlike, soundsWith, soundVersions } from '../lib/clip-sound';
 import type { ClipSoundHost } from './ClipSoundSections';
 import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
@@ -946,7 +946,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (event.type !== 'files' || (event.paths?.length && event.paths.every(isCoverPath))) return;
     setPageFilesTick((n) => n + 1);
   }), [projectId]);
-  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: rendersOn && !previewPaused && !trialShown, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
+  const [renderInTab, setRenderInTab] = React.useState(true);
+  const allowRenders = rendersOn && !previewPaused && !trialShown;
+  const previewRenders = usePreviewRenders({ projectId, folder, fps: exactRate(projectFps), playing: playing || preparingPlayback, on: inFront && renderInTab && allowRenders, film: film.film, files: pageFilesTick, preview, duration: totalMs / 1000 });
   /* Settings → Developer: how playing goes, in the viewer's corner, said about once a second */
   const showingStats = statsOn && playing;
   const [played, setPlayed] = React.useState<PlayedReport | null>(null);
@@ -967,7 +969,34 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      one let go, never sets it under the one shown) */
   React.useEffect(() => { if (inFront) setTimecodeFps(projectFps); }, [projectFps, inFront]);
   /* gone behind (another conversation's Cut in front, or another page): it stops playing, as nothing of it is seen */
-  React.useEffect(() => { if (!inFront && (player.current.playing || playPending.current)) pause(); }, [inFront, pause]);
+  const tabShown = React.useRef(true);
+  const hasPreviewWork = allowRenders && previewRenders.total > 0;
+  const syncForeground = React.useEffectEvent(() => {
+    const foreground = inFront && tabShown.current;
+    if (!foreground && (player.current.playing || playPending.current || shuttleFrame.current || playSoon.current)) pause();
+    player.current.setForeground(foreground);
+    // A tab change alone need not redraw the timeline. Follow it in React only while there are previews to manage.
+    if (hasPreviewWork) setRenderInTab(tabShown.current);
+  });
+  React.useEffect(() => { syncForeground(); }, [inFront, hasPreviewWork]);
+  React.useEffect(() => {
+    const tabs = studioHost?.tabs;
+    if (!tabs || studioHost?.windows?.self) return;
+    let live = true;
+    let latest: { id: string; active: boolean }[] | undefined;
+    let self: string | null = null;
+    const update = (list: { id: string; active: boolean }[]) => {
+      latest = list;
+      if (!live || !self) return;
+      const shown = list.some((tab) => tab.id === self && tab.active);
+      if (shown === tabShown.current) return;
+      tabShown.current = shown;
+      syncForeground();
+    };
+    const off = tabs.onChange(update);
+    void tabs.list().then((state) => { self = state.self; update(latest ?? state.tabs); }, () => {});
+    return () => { live = false; off(); };
+  }, []);
   React.useEffect(() => () => { if (inFrontRef.current) setTimecodeFps(30); }, []);
   const frameRate = React.useMemo(() => ({ fps: projectFps, fromFootage: settings?.fps == null, onChange: (fps: number) => patchSettings({ fps }) }), [projectFps, settings, patchSettings]);
 
@@ -3151,7 +3180,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (!plan) return null;
     return editOps(plan.ops, clipStep('plugin.cut.history.stepReselected', [clipId]));
   }, [editModel, editOps, t]);
-  const mtimeOf = React.useMemo(() => new Map([...(rawListing?.files ?? []), ...(rawListing?.pages ?? [])].map((f) => [f.path, f.mtime])), [rawListing]);
+  const mtimeOf = React.useMemo(() => new Map([...(rawListing?.files ?? []), ...(rawListing?.pages ?? []), ...(rawListing?.others ?? [])].map((f) => [f.path, f.mtime])), [rawListing]);
   const waveEpoch = React.useRef(Date.now());
   const waveUrl = React.useCallback((src: string, stream?: number) => {
     const mtime = mtimeOf.get(src) ?? 0;
@@ -4698,7 +4727,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const [timelineView, setThumbView] = React.useState<{ fromMs: number; toMs: number; pxPerMs: number } | null>(null);
   const thumbView = previewPaused ? null : timelineView;
   /* a sound made again in place is heard as it is now, not as it was decoded */
-  React.useEffect(() => { player.current.setVersions((src) => mtimeOf.get(src)); }, [mtimeOf]);
+  const soundVersion = React.useMemo(() => soundVersions(folder, mtimeOf, rawListing?.assets), [folder, mtimeOf, rawListing?.assets]);
+  React.useEffect(() => { player.current.setVersions(soundVersion); }, [soundVersion]);
   /* the preview heard at the loudness the film is delivered at (lib/delivery-loudness): as mixed (each sound as loud
      as its file at its clip's volume, as the library plays it) until the person picks a target at export; then the
      mix measured as it is (again once its sounds, or a file of theirs, change; a moment after the last change), turned
@@ -4706,8 +4736,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const [deliveryLufs, setDeliveryLufs] = React.useState(deliveryLoudness);
   React.useEffect(() => onDeliveryLoudness(setDeliveryLufs), []);
   const mixKey = React.useMemo(() => (info?.sounds.length
-    ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.stream, s.at, s.from, s.to, s.volume, s.speed, s.curve, s.reverse, s.fade, s.levels, s.chain, s.preservesPitch, mtimeOf.get(s.src)])])
-    : ''), [info, mtimeOf]);
+    ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.stream, s.at, s.from, s.to, s.volume, s.speed, s.curve, s.reverse, s.fade, s.levels, s.chain, s.preservesPitch, soundVersion(s.src)])])
+    : ''), [info, soundVersion]);
   const [mixLufs, setMixLufs] = React.useState<{ key: string; lufs: number | null } | null>(null);
   const toTarget = deliveryLufs != null;
   React.useEffect(() => {

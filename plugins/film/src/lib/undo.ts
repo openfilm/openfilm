@@ -30,9 +30,9 @@ function trackNow(
   const anchored = (t: number) => {
     if (destinations.has(t)) return destinations.get(t)!;
     const src = before.tracks[t]?.captions?.src;
-    const anchors = (before.tracks[t]?.clips.map((c) => c.id) ?? []).filter((id) => !moved.has(id));
-    if (!src && !anchors.length) return null;
-    const i = after.tracks.findIndex((tr) => src ? tr.captions?.src === src : tr.clips.some((c) => anchors.includes(c.id)));
+    const anchors = new Set(before.tracks[t]?.clips.map((c) => c.id).filter((id) => !moved.has(id)));
+    if (!src && !anchors.size) return null;
+    const i = after.tracks.findIndex((tr) => src ? tr.captions?.src === src : tr.clips.some((c) => anchors.has(c.id)));
     return i < 0 ? null : i;
   };
   const findBy = (t: number) => {
@@ -40,7 +40,7 @@ function trackNow(
     if (fixed != null) return fixed;
     /* every clip of it was touched: it is a track holding only its clips (no other track's joined them there), still
        between the same tracks; of several, the one holding most of them (else it went, and any of those is new) */
-    const own = before.tracks[t]?.clips.map((c) => c.id) ?? [];
+    const own = new Set(before.tracks[t]?.clips.map((c) => c.id));
     const others = new Set(before.tracks.flatMap((tr, k) => (k === t ? [] : tr.clips.map((c) => c.id))));
     const fits = (i: number) => {
       if (after.tracks[i].clips.some((c) => others.has(c.id))) return false;
@@ -51,7 +51,7 @@ function trackNow(
       return true;
     };
     const homes = after.tracks
-      .map((tr, i) => ({ i, mine: tr.clips.filter((c) => own.includes(c.id)).length }))
+      .map((tr, i) => ({ i, mine: tr.clips.filter((c) => own.has(c.id)).length }))
       .filter((h) => h.mine > 0 && fits(h.i))
       .sort((a, b) => b.mine - a.mine || a.i - b.i);
     return homes.length ? homes[0].i : null;
@@ -150,12 +150,18 @@ export function inverse(before: Film, after: Film, ops: Op[]): Op[] {
   /* the ops that make a track the edit left empty again, by the track it was in `before` */
   const gone = new Map<Op, number>();
   const goneTrack = (op: Op, track: number): Op => { gone.set(op, track); return op; };
+  /* All clips from one track have the same destination for this undo. */
+  const homes = new Map<number, ReturnType<typeof trackNow>>();
   for (const id of ids) {
     const old = was.get(id);
     const cur = now.get(id);
     if (!old && cur) { undo.push({ op: 'remove', clip: id }); continue; }
     if (!old) continue;
-    const home = trackNow(before, after, old.track, ids, destinations);
+    let home = homes.get(old.track);
+    if (!home) {
+      home = trackNow(before, after, old.track, ids, destinations);
+      homes.set(old.track, home);
+    }
     if (!cur) {
       flagsBack(home, old.track);
       const op: Op = { op: 'insert', clip: copy(old.row), ...home };
@@ -192,7 +198,10 @@ function reopenTracks(ops: Op[], gone: ReadonlyMap<Op, number>): Op[] {
   const byTrack = new Map<number, Op[]>();
   for (const op of ops) {
     const was = gone.get(op);
-    if (was != null) byTrack.set(was, [...(byTrack.get(was) ?? []), op]);
+    if (was == null) continue;
+    const batch = byTrack.get(was);
+    if (batch) batch.push(op);
+    else byTrack.set(was, [op]);
   }
   let above = 0;
   for (const was of [...byTrack.keys()].sort((a, b) => a - b)) {

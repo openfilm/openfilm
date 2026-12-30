@@ -4358,9 +4358,13 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
     if (outdated(c) || (!c.pictured && !v.error && (v.seeking || v.readyState < 2))) return false;
     c.pictured = true;
   }
+  // A returning player still holds its last picture. Revealing it as the seek starts can leave that picture
+  // on the compositor long after Chromium has reported the new one. Let the current draw reveal it on decode.
+  const revealOnSeek = live && !play && appears && c.kind === 'video' && surfaceTime === undefined &&
+    (c.el.readyState >= 2 || c.glancing);
   if (live && appears && c.kind === 'page') { c.coming = turn; coming.push(c); }
   else if (live && !on && c.seen) going.push(c);
-  else show(c, on);
+  else if (!revealOnSeek) show(c, on);
   /* its animations at its own time, its fade: while it is on (off, nothing of them shows; see hold) */
   if (on) { hold(c, t, appears); lookAt(c, t); }
   /* a frame drawn exactly shows a page's or a still's grade: its filter made first */
@@ -4446,6 +4450,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
         if (turn !== watched) return false;
       }
       if ((prepared !== want && !await glance(c, want, scrub)) || turn !== watched || c.lastWant !== want) return false;
+      if (revealOnSeek) show(c, true);
       dragCopies.drop(c);
       await liveEffects(c, want, false, scrub);
       if (turn !== watched || c.lastWant !== want) return false;

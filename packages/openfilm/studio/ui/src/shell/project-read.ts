@@ -41,8 +41,20 @@ export function useProjectRead(projectId: string, navigation: { current: { front
   /* snapshots taken from elsewhere (adoptFilm): a first read answered after one of them is of an older film */
   const filmReads = React.useRef(0);
 
-  /** List the project's files again. */
-  const listFiles = React.useCallback(() => api.files(projectId).then(setRawListing, () => {}), [projectId]);
+  /* A focus check must not displace a full read. An older answer can still arrive during cancellation. */
+  const listing = React.useRef<AbortController | null>(null);
+  const listFiles = React.useCallback(async (linksOnly = false) => {
+    if (linksOnly && listing.current) return;
+    listing.current?.abort();
+    const request = new AbortController();
+    listing.current = request;
+    try {
+      const next = await api.files(projectId, request.signal);
+      if (request.signal.aborted) return;
+      setRawListing((now) => linksOnly && JSON.stringify(now?.links ?? {}) === JSON.stringify(next.links ?? {}) ? now : next);
+    } catch { /* keep the last listing until the next file event */ }
+    finally { if (listing.current === request) listing.current = null; }
+  }, [projectId]);
   /** Read the project and its film again (a version put back), and take what is read. */
   const readFilm = React.useCallback(() => {
     void api.read(projectId).then((f) => { setLoaded(f); }, () => {});
@@ -103,8 +115,8 @@ export function useProjectRead(projectId: string, navigation: { current: { front
          (the server answers an unchanged one in a word) */
       setFilesTick((n) => n + 1);
     });
-    return () => { live = false; stop(); };
+    return () => { live = false; listing.current?.abort(); listing.current = null; stop(); };
   }, [projectId, listFiles, attempt, navigation]);
 
-  return { loaded, setLoaded, failure, slow, stuck, readAgain, filesTick, rawListing, setRawListing, firstRead, listFiles, readFilm, adoptFilm };
+  return { loaded, setLoaded, failure, slow, stuck, readAgain, filesTick, rawListing, firstRead, listFiles, readFilm, adoptFilm };
 }

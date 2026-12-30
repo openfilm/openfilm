@@ -11,7 +11,7 @@ import { readVtt, writeVtt } from '../../lib/captions.mjs';
 import { withIds, type Vtt } from './caption-edits.ts';
 import type { OutsideStep } from './undo.ts';
 
-type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: symbol | null };
+type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: AbortController | null };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -38,13 +38,14 @@ const base = (projectId: string) => `/api/plugins/film/projects/${encodeURICompo
 
 async function load(projectId: string, src: string): Promise<void> {
   const key = keyOf(projectId, src);
-  const entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
+  const entry: Entry = entries.get(key) ?? { vtt: null, text: null, error: null, loading: null };
   entries.set(key, entry);
-  const reading = Symbol();
-  entry.loading = reading;
-  const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`).catch(() => null);
+  entry.loading?.abort();
+  const request = new AbortController();
+  entry.loading = request;
+  const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`, { signal: request.signal }).catch(() => null);
   const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
-  if (entry.loading !== reading) return; // a later refresh or a successful save superseded this read
+  if (entry.loading !== request) return;
   if (res?.ok && typeof body.text === 'string') {
     entry.text = body.text;
     entry.vtt = withIds(readVtt(body.text));
@@ -77,7 +78,11 @@ async function put(projectId: string, src: string, text: string, expected?: stri
   }
   if (!res?.ok) return ((await res?.json().catch(() => ({})))?.error as string | undefined) ?? 'could not write the captions';
   const entry = entries.get(keyOf(projectId, src));
-  if (entry) { entry.loading = null; entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null; }
+  if (entry) {
+    entry.loading?.abort();
+    entry.loading = null;
+    entry.text = text; entry.vtt = withIds(readVtt(text)); entry.error = null;
+  }
   tell();
   editors.get(projectId)?.written();
   for (const listener of [...writes]) listener(projectId);
@@ -147,7 +152,7 @@ export function useCaptionTrack(projectId: string, src: string): { vtt: Vtt | nu
   const entry = entries.get(key);
   React.useEffect(() => {
     const e = entries.get(key);
-    if (!e) { const fresh: Entry = { vtt: null, text: null, error: null, loading: null }; entries.set(key, fresh); void load(projectId, src); }
+    if (!e) void load(projectId, src);
   }, [key, projectId, src]);
   const write = React.useCallback((next: CaptionEdit, label: string) => writeCaptionTrack(projectId, src, next, label), [projectId, src]);
   return { vtt: entry?.vtt ?? null, write };
@@ -166,8 +171,6 @@ export function useCaptionTracksOf(projectId: string, srcs: readonly string[]): 
     for (const src of key ? key.split('\0') : []) {
       const k = keyOf(projectId, src);
       if (entries.has(k)) continue;
-      const fresh: Entry = { vtt: null, text: null, error: null, loading: null };
-      entries.set(k, fresh);
       void load(projectId, src);
     }
   }, [projectId, key]);

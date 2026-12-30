@@ -305,7 +305,7 @@ export const api = {
   },
   /** the person opened it here: the one `openfilm open` alone comes back to */
   opened: (id: string) => call<{ project: Project }>(`${p(id)}/opened`, { method: 'POST' }),
-  files: (id: string) => call<Listing>(`${p(id)}/files`),
+  files: (id: string, signal?: AbortSignal) => call<Listing>(`${p(id)}/files`, { signal }),
   /** another project's media, with where its files are served (the drawer's Other projects, the Library's Projects) */
   filesWithFolder: (id: string) => call<Listing & { folder: string }>(`${p(id)}/files?folder=1`),
   /** a file of another project's media copied into this one's assets: its path here */

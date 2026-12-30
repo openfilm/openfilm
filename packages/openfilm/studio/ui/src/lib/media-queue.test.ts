@@ -28,6 +28,26 @@ const { LIBRARY_PICTURES_IN_FLIGHT, MEDIA_IN_FLIGHT, holdMediaQueue, mediaFetch,
 const tick = () => new Promise((done) => setTimeout(done, 0));
 const answer = async (url: string) => { answers.get(url)!(); await tick(); await tick(); };
 
+test('aborting a held probe settles it before playback stops without taking a slot', async () => {
+  const release = holdMediaQueue();
+  const controller = new AbortController();
+  const url = '/cancelled-probe';
+  let failure: unknown;
+  const done = mediaFetch(url, { signal: controller.signal }, 'background').catch((error) => { failure = error; });
+  controller.abort();
+  await tick();
+  release();
+  assert.equal(failure, controller.signal.reason);
+  await done;
+  assert.ok(!asked.includes(url));
+  await assert.rejects(mediaFetch(url, { signal: controller.signal }), { name: 'AbortError' });
+  const next = ['slot-a', 'slot-b', 'slot-c'].map((path) => mediaFetch(path));
+  assert.equal(out, MEDIA_IN_FLIGHT);
+  for (const path of ['slot-a', 'slot-b', 'slot-c']) await answer(path);
+  await Promise.all(next);
+  asked.length = 0;
+});
+
 test('a few at a time; what a file is goes before its pictures; a picture no longer wanted is never asked for', async () => {
   let wanted = true;
   const got = [

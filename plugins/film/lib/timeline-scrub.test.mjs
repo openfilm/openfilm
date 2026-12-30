@@ -225,6 +225,30 @@ test('a pending scrub opens at most two cold layers, discards an obsolete target
   assert.deepEqual(result.shown, ['v3']);
 });
 
+test('a warm cut keeps its previous visit hidden while a scrub and its release seek the new picture', options, async () => {
+  const result = await preview(async () => {
+    const { watch, stage } = window.__filmEditor;
+    const [old, next] = ['v', 'n0'].map(id => stage.clips().find(c => c.id === id));
+    await watch(2.4);
+    await watch(1.6);
+    const how = { scrub: true, moving: true };
+    const drag = watch(2.1, null, how);
+    const release = watch(2.1);
+    const pending = [old.seen, next.seen, next.el.style.visibility];
+    const ready = await Promise.all([drag, release]);
+    const frame = new VideoFrame(next.el);
+    const presented = [old.seen, next.seen, Math.round(frame.timestamp * 24 / 1e6)];
+    frame.close();
+    await watch(1.6);
+    const stale = watch(2.3, null, how);
+    const back = watch(1.7);
+    await Promise.all([stale, back]);
+    await window.later();
+    return { pending, ready, presented, after: [old.seen, next.seen] };
+  }, { cuts: [2] });
+  assert.deepEqual(result, { pending: [true, false, 'hidden'], ready: [false, true], presented: [false, true, 14], after: [true, false] });
+});
+
 test('a pending UHD cut keeps the old layer visible until the native seek completes', options, async () => {
   const result = await preview(async () => {
     const { watch, stage } = window.__filmEditor;
