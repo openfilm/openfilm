@@ -94,6 +94,10 @@
               "apply": {
                 "description": "With --loudness: set those volumes in film.html at once (each sound's volume; its fades and volume over time go with it) and say where the mix lands.",
                 "type": "boolean"
+              },
+              "noStudio": {
+                "description": "Run without opening the project in Studio, starting Studio, or querying it for edits.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -193,6 +197,10 @@
                 "type": "number",
                 "minimum": -70,
                 "maximum": -5
+              },
+              "noStudio": {
+                "description": "Run without opening the project in Studio, starting Studio, or querying it for edits.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false

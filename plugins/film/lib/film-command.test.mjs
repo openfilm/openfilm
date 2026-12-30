@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
 import { execFile, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -116,7 +117,67 @@ test('desktop agent checks never register scratch films, while a terminal still 
       rmSync(scratch, { recursive: true, force: true });
     }
     assert.deepEqual(await listProjects({ listedOnly: true }), []);
+    const noStudioLook = await run('quiet-look', '', ['look', '--no-studio', '0']);
+    const noStudioRender = await run('quiet-render', '', ['render', '--no-studio', '--workers', '1', '--out', 'result.mp4']);
+    assert.ok(statSync(join(noStudioRender, 'result.mp4')).size > 0);
+    for (const scratch of [noStudioLook, noStudioRender]) {
+      assert.equal(existsSync(join(scratch, '.openfilm', 'opened')), false);
+      assert.equal(existsSync(join(scratch, '.openfilm', 'id')), false);
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    assert.deepEqual(await listProjects({ listedOnly: true }), []);
     await run('My Film', '', ['look', '0']);
     assert.deepEqual((await listProjects({ listedOnly: true })).map((p) => p.name), ['My Film']);
   } finally { await studio.close(); }
+});
+
+test('film look/render with noStudio skip Studio /api/health, /api/open, and /api/kept in CLI and MCP (#952)', {
+  timeout: 120000,
+  skip: ['ffmpeg', 'ffprobe'].some((bin) => spawnSync(bin, ['-version'], { stdio: 'ignore' }).status !== 0),
+}, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-no-studio-'));
+  const hit = [];
+  const server = createServer((req, res) => {
+    hit.push(`${req.method} ${req.url}`);
+    res.setHeader('content-type', 'application/json');
+    if (req.url === '/api/health') res.end(JSON.stringify({ product: 'openfilm-studio', version: '0.0.0', home: '', pagesOrigin: 'http://127.0.0.1:1' }));
+    else res.end(JSON.stringify({}));
+  });
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const port = /** @type {import('node:net').AddressInfo} */ (server.address()).port;
+  const home = join(dir, 'home');
+  const project = join(dir, 'film');
+  mkdirSync(home, { recursive: true });
+  mkdirSync(project, { recursive: true });
+  writeFileSync(join(home, 'run.json'), JSON.stringify({ origin: `http://127.0.0.1:${port}`, pagesOrigin: 'http://127.0.0.1:1', key: 'k' }));
+  writeFileSync(join(project, 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/></svg>');
+  writeFileSync(join(project, 'film.html'), filmHtml({ stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'card', src: 'card.svg', time: [0, 1] }] }] }));
+  const savedHome = process.env.OPENFILM_HOME;
+  const savedPort = process.env.OPENFILM_STUDIO_PORT;
+  const savedAgent = process.env.OPENFILM_AGENT;
+  const savedHostNotes = process.env.OPENFILM_HOST_NOTES;
+  t.after(() => {
+    server.close();
+    if (savedHome === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = savedHome;
+    if (savedPort === undefined) delete process.env.OPENFILM_STUDIO_PORT; else process.env.OPENFILM_STUDIO_PORT = savedPort;
+    if (savedAgent === undefined) delete process.env.OPENFILM_AGENT; else process.env.OPENFILM_AGENT = savedAgent;
+    if (savedHostNotes === undefined) delete process.env.OPENFILM_HOST_NOTES; else process.env.OPENFILM_HOST_NOTES = savedHostNotes;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
+  });
+  process.env.OPENFILM_HOME = home;
+  process.env.OPENFILM_STUDIO_PORT = String(port);
+  delete process.env.OPENFILM_AGENT;
+  delete process.env.OPENFILM_HOST_NOTES;
+  const { answerMcp } = await import(new URL('src/mcp-server.mjs', import.meta.resolve('openfilm/package.json')).href);
+  const mcpReply = /** @type {any} */ (await answerMcp(
+    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'film_look', arguments: { target: ['0'], noStudio: true } } },
+    { cwd: project, home, run: 'openfilm', say: () => {} },
+  ));
+  assert.ok(mcpReply);
+  assert.equal(mcpReply.error, undefined);
+  assert.equal(mcpReply.result?.isError, false);
+  assert.doesNotMatch(mcpReply.result.content[0].text, /^Still going:/);
+  assert.equal(existsSync(join(project, '.openfilm', 'opened')), false);
+  assert.deepEqual(hit, []);
 });
