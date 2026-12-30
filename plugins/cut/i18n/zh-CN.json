@@ -806,6 +806,11 @@
     "pageFrameFailure": "时间线 {time} 秒处的网页片段「{clip}」（{source}）未能生成画面。请检查该页面的 frame() 脚本和引用资源，然后重新导出。",
     "clipFrameFailure": "片段「{clip}」（{source}）的素材渲染到 {time} 秒时出错。请检查页面的逐帧绘制代码，再次导出。",
     "rendererClipFailure": "渲染进程在处理片段「{clip}」（{source}）时已停止。请重新导出。如果再次中断，请检查此片段及其素材。",
+    "pageLoad": {
+      "script": "片段「{clip}」（{source}）的脚本启动时报错。请检查脚本语法和依赖，确保页面能定义 window.film.frame()。",
+      "missingScript": "片段「{clip}」（{source}）缺少脚本。请恢复引用的文件或修正路径后重试。",
+      "timeout": "片段「{clip}」（{source}）加载超时。请检查页面是否及时定义了 window.film.frame()，以及所需资源能否加载。"
+    },
     "pageReadyFailure": "页面片段「{clip}」（{source}）加载失败。请检查该页面的脚本和引用的资源，再重新导出。",
     "missingAudioTrack": "片段「{clip}」选择了素材「{source}」的第 {requested} 条音轨，素材实际有 {available} 条音轨。请在该片段选择可用音轨后重新导出。",
     "destinationAccess": {

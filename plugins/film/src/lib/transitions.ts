@@ -33,6 +33,7 @@
  *
  * Pure: every plan is film.html's operations, one write and one undo step.
  */
+import { shiftMotion, type Motion } from '../../lib/clip-motion.mjs';
 import type { Op, PropValue } from './records.ts';
 import { filmTrackBadges } from './film.ts';
 import {
@@ -57,10 +58,42 @@ export interface ClipFacts {
   white?: boolean;
   /** Its file (`src` without its fragment): the head of a shot and its rest are one file. */
   src?: string;
+  /** Read the clip's keyframes only for a shot split by an overlap. */
+  motion?: () => Motion;
   /** The move it comes in by on a cut (its name, how long, ms): the incoming clip of a move. */
   moveIn?: { slug: string; ms: number };
 }
 export type FactsOf = (id: string) => ClipFacts | undefined;
+
+const TIME_OFF = 0.0021;
+/** Two keyframes' values that say the same, as film.html rounds them. */
+const alike = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.0011, Math.abs(a) * 1.1e-4) || (Math.abs(a) >= 1 && Math.abs(a - b) <= 0.0051);
+export const sameMotionKeys = (a: Motion[keyof Motion] = [], b: Motion[keyof Motion] = []) => a.length === b.length && a.every((k, i) => {
+  const o = b[i]!, v = [k.v].flat(), w = [o.v].flat();
+  return Math.abs(k.t - o.t) <= TIME_OFF && (k.ease ?? 'linear') === (o.ease ?? 'linear') && v.length === w.length && v.every((n, x) => alike(n, w[x]!));
+});
+
+/**
+ * The rest starts at the old cut, but the first part has already played over the outgoing shot.
+ * On resize, keep properties edited separately and only retime ones still following the head.
+ * Older transitions copied the entire motion to the rest, restarting it at the join.
+ */
+function continueMotion(facts: FactsOf, head: string, rest: string, ms: number, previousMs?: number): Op[] {
+  const whole = facts(head)?.motion?.();
+  if (!whole || !Object.keys(whole).length) return [];
+  const next = shiftMotion(whole, -ms / 1000);
+  const current = facts(rest)?.motion?.() ?? {};
+  const before = previousMs == null ? null : shiftMotion(whole, -previousMs / 1000);
+  const motion = { ...current };
+  let changed = false;
+  for (const prop of Object.keys(whole) as (keyof Motion)[]) {
+    if (before && !sameMotionKeys(current[prop], before[prop]) && !sameMotionKeys(current[prop], whole[prop])) continue;
+    if (before && sameMotionKeys(current[prop], next[prop])) continue;
+    motion[prop] = next[prop]!;
+    changed = true;
+  }
+  return changed ? [{ op: 'props', edits: [{ clip: rest, prop: 'motion', value: motion }] }] : [];
+}
 
 /** A cut: the clip ending there (`a`) and the one starting there (`b`); one of them alone is a clip's edge. */
 export interface CutRef { a: string | null; b: string | null }
@@ -532,7 +565,7 @@ export function planTransition(model: EditModel, facts: FactsOf, kind: Transitio
   for (const c of incoming) if (fadesIn(kind, facts, c.id)) setFade(fades, facts, c, 'in', overlap);
   keepRiders(d, model, opts, ids, new Map(pieces.flatMap((p) => { const rest = findInDraft(d, p.rest)?.clip; return rest ? [[p.head, rest] as const] : []; })));
   /* the cuts first (each half a copy of the clip), then the heads moved and what follows closed up */
-  const plan = opsOf(d, fades, [], overlap);
+  const plan = opsOf(d, fades, pieces.flatMap(({ head, rest }) => continueMotion(facts, head, rest, overlap)), overlap);
   return { ...plan, ops: [...splits, ...plan.ops], pieces };
 }
 
@@ -727,7 +760,7 @@ function resizeOneTrack(model: EditModel, facts: FactsOf, tr: FilmTransition, du
     /* a dissolve made a move: its picture no longer fades in */
     else if (tr.kind !== kind) setFade(fades, facts, h, 'in', 0);
   }
-  return opsOf(d, fades, [], want);
+  return opsOf(d, fades, pairs.flatMap(({ h, r }) => continueMotion(facts, h.id, r.id, want, lap)), want);
 }
 
 /**

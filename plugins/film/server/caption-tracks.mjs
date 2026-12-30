@@ -25,9 +25,9 @@ import { studioWrote } from './person-edits.mjs';
 export const CAPTIONS_FOLDER = 'captions';
 
 /** The file of a caption track, inside the project: a WebVTT file (`.vtt`), never in Studio's own folder. */
-function captionFile(/** @type {string} */ root, /** @type {unknown} */ src) {
+function captionFile(/** @type {string} */ root, /** @type {unknown} */ src, { read = false } = {}) {
   if (typeof src !== 'string' || !/\.vtt$/i.test(src)) throw new HttpError(400, 'a caption track is a WebVTT file: captions/….vtt');
-  try { return inside(root, src); } catch (e) { throw e instanceof FileError ? new HttpError(400, e.message) : e; }
+  try { return inside(root, src, { read }); } catch (e) { throw e instanceof FileError ? new HttpError(e.status, e.message) : e; }
 }
 
 /**
@@ -80,7 +80,8 @@ function timedWords(line, words) {
  */
 export async function captionTrackRoutes(req, res, root, rest, url, { translate = async () => null } = {}) {
   if (rest === 'caption-tracks/file' && req.method === 'GET') {
-    const file = captionFile(root, url.searchParams.get('src'));
+    // As in playback and export, a linked track can be read only when its location was approved locally.
+    const file = captionFile(root, url.searchParams.get('src'), { read: true });
     const text = await readFile(file, 'utf8').catch(() => null);
     if (text == null) throw new HttpError(404, `${url.searchParams.get('src')} is not there`);
     json(res, 200, { text });

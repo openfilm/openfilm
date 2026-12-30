@@ -112,8 +112,8 @@ export interface ExportJob {
   timelineFailure?: 'noAudio' | 'outsideTimeline' | 'emptyTimeline';
   /** An unavailable stream selected on a clip in an editing-project export. */
   missingAudioTrack?: { clip: string; source: string; requested: number; available: number };
-  /** A media source the editing project could not carry. */
-  pageReadyFailure?: { clip: string; source: string };
+  /** The page could not register its frame function or finish loading. */
+  pageReadyFailure?: { clip: string; source: string; reason?: 'script' | 'missingScript' | 'timeout' };
   /** A pooled renderer stopped on this NLE clip, optionally at a known instant on the individual render clock. */
   rendererClipFailure?: { clip: string; source: string; renderTime?: number };
   pageFrameFailure?: { clip: string; source: string; time: number };

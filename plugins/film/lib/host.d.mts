@@ -28,6 +28,7 @@ export declare function loadFailed(e: unknown): boolean;
 export declare class FrameError extends Error {
   missingFiles: string[];
   pageReadyClip?: string;
+  pageReadyReason?: 'missingScript' | 'script' | 'timeout';
   trimPastEndClip?: string;
 }
 export interface PageFrameFailure { clip: string; source: string; time: number }

@@ -7,6 +7,7 @@
  * Pure: no React, no DOM, so `node --test` runs it.
  */
 import { clipFade, clipSpan } from '../../lib/film-doc.mjs';
+import { readMotion } from '../../lib/clip-motion.mjs';
 import { applyOps } from '../../server/ops.mjs';
 import type { FilmDoc } from '../../lib/film-doc.d.mts';
 import { cueEditOf, withCueBlocks } from './caption-blocks.ts';
@@ -20,7 +21,7 @@ import { layoutTracks, type TimelineTrack } from './timeline-layout.ts';
 import type { ClipFacts, FactsOf } from './transitions.ts';
 
 /** What a transition's plan needs of each clip: picture or sound, its fades, its move in over a cut, whether it is the white page. */
-export function clipFactsOf(film: { tracks: readonly { clips: readonly Clip[] }[] } | null | undefined, media: MediaFacts = new Map()): FactsOf {
+export function clipFactsOf(film: { keyframes?: Record<string, string>; tracks: readonly { clips: readonly Clip[] }[] } | null | undefined, media: MediaFacts = new Map()): FactsOf {
   const facts = new Map<string, ClipFacts>();
   for (const track of film?.tracks ?? []) {
     for (const c of track.clips) {
@@ -31,6 +32,7 @@ export function clipFactsOf(film: { tracks: readonly { clips: readonly Clip[] }[
         /* a <video> of a sound alone (a song kept as an .mp4) is a sound */
         picture: filmClipKind(c) !== 'audio' && !media.get(c.src)?.soundOnly,
         fade: fade ? [Math.round(fade[0] * 1000), Math.round(fade[1] * 1000)] : [0, 0], src,
+        ...(film?.keyframes && c.style?.includes(c.id + '--') ? { motion: () => readMotion(c, film.keyframes) } : {}),
         ...(isWhitePage(src) ? { white: true } : {}),
         ...(moveIn ? { moveIn: { slug: moveIn.slug, ms: Math.round(moveIn.secs * 1000) } } : {}),
       });

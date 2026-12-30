@@ -11,7 +11,7 @@ import { readVtt, writeVtt } from '../../lib/captions.mjs';
 import { withIds, type Vtt } from './caption-edits.ts';
 import type { OutsideStep } from './undo.ts';
 
-type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: AbortController | null };
+type Entry = { vtt: Vtt | null; text: string | null; error: string | null; loading: AbortController | null; refresh?: boolean };
 
 const entries = new Map<string, Entry>();
 const listeners = new Set<() => void>();
@@ -43,9 +43,21 @@ async function load(projectId: string, src: string): Promise<void> {
   entry.loading?.abort();
   const request = new AbortController();
   entry.loading = request;
-  const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`, { signal: request.signal }).catch(() => null);
-  const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
+  entry.refresh = false;
+  const read = async () => {
+    const res = await fetch(`${base(projectId)}/file?src=${encodeURIComponent(src)}`, { signal: request.signal }).catch(() => null);
+    const body = res ? await res.json().catch(() => ({})) as { text?: string; error?: string } : {};
+    return { res, body };
+  };
+  let { res, body } = await read();
   if (entry.loading !== request) return;
+  // A file replacement can briefly leave a gap. Do not cache a transient failure as an empty row.
+  if (!res || res.status === 404 || res.status >= 500 || (res.ok && typeof body.text !== 'string')) {
+    await new Promise(resolve => setTimeout(resolve, 200));
+    if (entry.loading !== request) return;
+    ({ res, body } = await read());
+    if (entry.loading !== request) return;
+  }
   if (res?.ok && typeof body.text === 'string') {
     entry.text = body.text;
     entry.vtt = withIds(readVtt(body.text));
@@ -58,13 +70,17 @@ async function load(projectId: string, src: string): Promise<void> {
   }
   entry.loading = null;
   tell();
+  if (entry.refresh) void load(projectId, src);
 }
 
 /** The caption tracks' files read again (the folder changed: the agent may have written one). */
 export function refreshCaptionTracks(projectId: string): void {
-  for (const key of entries.keys()) {
+  for (const [key, entry] of entries) {
     const [id, src] = key.split('\0') as [string, string];
-    if (id === projectId) void load(id, src);
+    if (id !== projectId) continue;
+    // A busy folder can change faster than a track loads. Finish this read, then take the newest version once.
+    if (entry.loading) entry.refresh = true;
+    else void load(id, src);
   }
 }
 

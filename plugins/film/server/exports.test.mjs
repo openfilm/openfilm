@@ -3867,6 +3867,87 @@ test('NLE names the precise clip when a shorter replacement no longer covers the
   }
 });
 
+test('video export names the unregistered page and distinguishes a script error, a missing dependency and a timeout', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-register-'));
+  const queue = createExports({ captions: subtitles });
+  const src = 'verse-2.html';
+  const run = async (html) => {
+    writeFileSync(join(dir, src), html);
+    return ended(queue, queue.start(project('Register', dir), { kind: 'video', fps: 10, hardware: false, audio: false }));
+  };
+  try {
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+      { id: 'verse', src }, { id: 'other', src: 'optional.html', at: 0.5 },
+    ] }] }));
+    // An exception in the sibling must not be blamed on verse-2.html.
+    writeFileSync(join(dir, 'optional.html'), '<script>throw Error("unrelated")</script><script>window.film={duration:0.2,frame(){}}</script>');
+    for (const [reason, source] of [
+      ['timeout', '<script>window.film={duration:1}</script>'],
+      ['script', '<script>throw Error("private-recognition-string")</script>'],
+      ['missingScript', '<script src="missing.js?secret=not-for-log"></script>'],
+    ]) {
+      // Advance the real-clock hook only after all scripts have run, avoiding three ten-second waits.
+      const job = await run(source + `<script>addEventListener('load', () => {
+        const now = parent.filmHost.now;
+        parent.filmHost.now = () => now() + 31000;
+      });</script>`);
+      assert.equal(job.status, 'failed');
+      assert.deepEqual(job.outputs, []);
+      assert.deepEqual(job.pageReadyFailure, { clip: 'verse', source: src, reason }, job.error);
+      assert.doesNotMatch(job.error, /private-recognition-string|unrelated|not-for-log/);
+    }
+    // The root's real clock advances while the child is still loading. A healthy registration
+    // just after load should still draw a real frame, even after an optional script failed.
+    const done = await run(`<body style="background:#f80"><script>
+      const now = parent.filmHost.now;
+      parent.filmHost.now = () => now() + 11000;
+      setTimeout(() => { window.film = {duration:0.5,frame(){}} }, 200);
+      throw Error('optional');
+    </script></body>`);
+    assert.equal(done.status, 'done', done.error);
+    assert.equal(done.pageReadyFailure, undefined);
+    assert.ok(near(firstFrame(done.out).at(120, 80), [255, 136, 0]));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a trimmed page first opened while drawing a later MP4 frame reports a startup failure, not a drawing error', ffmpeg, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-late-register-'));
+  try {
+    const src = 'verse-2.html';
+    const queue = createExports({ captions: subtitles });
+    const run = async (html) => {
+      writeFileSync(join(dir, src), html);
+      return ended(queue, queue.start(project('Late opening', dir), {
+        kind: 'video', range: [0, 5], fps: 5, hardware: false, audio: false,
+      }));
+    };
+    writeFileSync(join(dir, 'intro.html'), '<body style="background:#149"><script>window.film={duration:2,frame(){}}</script>');
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [
+      { id: 'open', src: 'intro.html', time: [0, 2] }, { id: 'late', src, at: 2, time: [0, 3] },
+    ] }] }));
+    const failed = await run(`<script src="missing-script.js?key=secret"></script><script>
+      addEventListener("load", () => {
+        const now = parent.filmHost.now;
+        parent.filmHost.now = () => now() + 31000;
+      });
+    </script>`);
+    assert.equal(failed.status, 'failed');
+    assert.deepEqual(failed.outputs, []);
+    assert.deepEqual(failed.pageReadyFailure, { clip: 'late', source: src, reason: 'missingScript' }, failed.error);
+    assert.equal(failed.pageFrameFailure, undefined);
+    assert.doesNotMatch(failed.error, /secret/);
+    const brokenFrame = await run(`<script>window.film={duration:3, frame(){throw Object.assign(Error('bad frame'), {filmPageReadyClip:'late',filmPageReadyReason:'script'})}}</script>`);
+    assert.equal(brokenFrame.status, 'failed');
+    assert.equal(brokenFrame.pageReadyFailure, undefined);
+    assert.equal(brokenFrame.pageFrameFailure?.clip, 'late');
+    assert.ok(brokenFrame.pageFrameFailure.time >= 2);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('NLE identifies a missing still or page, leaving an existing page’s failed dependency to the renderer', ffmpeg, async () => {
   const film = mkdtempSync(join(tmpdir(), 'of-missing-visual-'));
   mkdirSync(join(film, 'assets', '乙'), { recursive: true });

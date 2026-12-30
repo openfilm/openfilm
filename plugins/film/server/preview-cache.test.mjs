@@ -295,3 +295,21 @@ test('a track added or removed outside a rendered interval leaves its render val
   writeFileSync(join(dir, 'film.html'), filmHtml(captioned));
   assert.notEqual(previewKey(dir, 5, 6, 30, 540), late, 'a caption track still counts in the stretch');
 });
+
+test('a cached dissolve head depends on the full shot duration, even if its rest is outside the cached range', () => {
+  const dir = project();
+  const shared = { src: 'photo.png', attrs: { 'data-link': 'b' }, style: 'animation: pan var(--clip-length) linear both' };
+  const rest = { ...shared, id: 'rest', at: 2, time: [0, 3] };
+  const doc = { stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ ...shared, id: 'b', at: 1.5, time: [0, 0.5], overrides: [{ fade: [0.5, 0] }] }] },
+    { clips: [rest] },
+  ] };
+  const key = () => {
+    writeFileSync(join(dir, 'film.html'), filmHtml(doc));
+    return previewKey(dir, 1.5, 2, 30, 540);
+  };
+  const before = key();
+  rest.time[1] = 4;
+  assert.notEqual(key(), before);
+  rmSync(dir, { recursive: true, force: true });
+});

@@ -18,7 +18,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { extname, join, sep } from 'node:path';
-import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead } from '../lib/film-doc.mjs';
+import { DEFAULT_STAGE, FILM_FILE, readFilmFile, filmHead, dissolveClocks } from '../lib/film-doc.mjs';
 import { kill, renameWithRetry } from '../lib/shared.mjs';
 import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { mediaReferences, referenceSource } from 'openfilm/kernel/media-links';
@@ -82,7 +82,7 @@ const films = new Map();
 /**
  * A project's film.html as a render's name takes it: its text, its head (filmHead) and the film it says (null when it
  * says none). Read again only when the text changed.
- * @param {string} root @returns {{ text: string, head: string, doc: any }}
+ * @param {string} root @returns {{ text: string, head: string, doc: any, clocks?: ReturnType<typeof dissolveClocks> | null }}
  */
 function filmOf(root) {
   let text = '';
@@ -90,7 +90,7 @@ function filmOf(root) {
   const known = films.get(root);
   if (known?.text === text) return known;
   const doc = readFilmFile(text).doc ?? null;
-  const film = { text, head: doc ? filmHead(text) : text, doc };
+  const film = { text, head: doc ? filmHead(text) : text, doc, clocks: doc && dissolveClocks(doc.tracks, doc.keyframes) };
   films.set(root, film);
   return film;
 }
@@ -98,23 +98,30 @@ function filmOf(root) {
 /**
  * The name of a render of film seconds [a, b) at `fps` and `height` (its short side), for the project as it is now.
  * @param {string} root @param {number} a @param {number} b @param {number} fps @param {number} height @param {string} [print]
- * @param {{ text: string, head: string, doc: any }} [film] its film.html as filmOf reads it
+ * @param {{ text: string, head: string, doc: any, clocks?: ReturnType<typeof dissolveClocks> | null }} [film] its film.html as filmOf reads it
  */
 export function previewKey(root, a, b, fps, height, print = projectPrint(root), film = filmOf(root)) {
   let named = film.text;
   if (film.doc) {
     const tracks = [];
+    // The other half of a dissolve can change the motion even outside this interval.
+    const clocks = film.clocks ?? dissolveClocks(film.doc.tracks, film.doc.keyframes);
+    /** @type {[string, object][]} */
+    const motion = [];
     for (const track of /** @type {any[]} */ (film.doc.tracks)) {
       const clips = track.clips.filter((/** @type {any} */ clip) => {
         const start = clip.at ?? 0;
         const duration = clip.time?.length === 2 ? (clip.time[1] - clip.time[0]) / (clip.speed ?? 1) : Infinity;
-        return start < b && start + duration > a;
+        if (start >= b || start + duration <= a) return false;
+        const clock = clocks.get(clip.id);
+        if (clock) motion.push([clip.id, clock]);
+        return true;
       });
       /* an empty clip track does not paint anything in this stretch (and its place in the track order changes nothing);
          a caption track holds its own picture and stays */
       if (clips.length || track.captions) tracks.push({ ...track, clips });
     }
-    const relevant = { ...film.doc, tracks };
+    const relevant = { ...film.doc, tracks, ...(motion.length ? { motion } : {}) };
     named = film.head + JSON.stringify(relevant);
   }
   return createHash('sha1').update(`${VERSION}\0${named}\0${print}\0${a}\0${b}\0${fps}\0${height}`).digest('hex').slice(0, 20);

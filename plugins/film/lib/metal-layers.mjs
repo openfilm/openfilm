@@ -280,7 +280,7 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
       const layers = [];
       for (const f of frames) {
         const local = Math.max(0, at(f) - c.at);
-        for (const animation of animations) animation.currentTime = local * 1000;
+        for (const animation of animations) animation.currentTime = stage.animationTime(c, animation, local);
         const time = c.kind === 'still' || even ? 0 : Math.floor((stage.source(c, at(f)) + nudge) * 1e6 + 1e-3);
         if (!Number.isSafeInteger(time) || time < 0) return null;
         const back = filled ? stage.behind(c) : null, behind = back && { behind: { ...back, stage: [width, height], filter: css.filter } };

@@ -50,21 +50,26 @@ export const cutHalf = (style: string, edge: 'in' | 'out', move: { name: string;
 export function addedTransition(plan: Planned, cut: CutRef, move: { in: CutPreset; out?: CutPreset | undefined } | undefined, styleOf: StyleOf): Op[] {
   const { styles, put } = restyler(styleOf);
   const cutFor = new Set((plan.pieces ?? []).map((p) => p.head));
-  for (const p of plan.pieces ?? []) put(p.rest, restStyle(styleOf(p.head)), styleOf(p.head));
+  /* Strip the entrance before the split assigns the rest its own keyframes and duration. */
+  const ops = plan.ops.map((op) => {
+    if (op.op !== 'split' || !('right' in op) || !cutFor.has(op.clip)) return op;
+    const was = styleOf(op.clip), style = restStyle(was);
+    return style === was ? op : { ...op, right: { ...op.right, style: style || null } };
+  });
   const out = plan.replaced?.a ?? cut.a;
   const into = plan.replaced?.b ?? cut.b;
   if (out) put(out, cutHalf(styleOf(out), 'out', move?.out, plan.lapMs));
   if (into) put(into, cutHalf(cutFor.has(into) ? headStyle(styleOf(into)) : styleOf(into), 'in', move?.in, plan.lapMs));
   for (const id of cutFor) if (id !== into) put(id, headStyle(styleOf(id)));
   const keyframes: Op[] = move ? [{ op: 'keyframes', set: Object.fromEntries([move.in, move.out].flatMap((p) => (p ? [[p.name, p.body]] : []))) }] : [];
-  return [...plan.ops, ...keyframes, ...restyled(styles)];
+  return [...ops, ...keyframes, ...restyled(styles)];
 }
 
 /** A transition taken off, as planned (planRemoveTransition): a shot cut for it whole again, a move's halves gone. */
 export function removedTransition(plan: Planned, tr: FilmTransition, styleOf: StyleOf): Op[] {
   const { styles, put } = restyler(styleOf);
   put(tr.a, withCutMove(styleOf(tr.a), 'out', null));
-  put(tr.b, tr.rest ? joinedStyle(styleOf(tr.b), styleOf(tr.rest)) : withCutMove(styleOf(tr.b), 'in', null));
+  put(tr.b, tr.rest ? joinedStyle(styleOf(tr.b), styleOf(tr.rest), tr.b, tr.rest) : withCutMove(styleOf(tr.b), 'in', null));
   return [...plan.ops, ...restyled(styles)];
 }
 

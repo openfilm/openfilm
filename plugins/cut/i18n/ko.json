@@ -805,6 +805,11 @@
     "pageFrameFailure": "타임라인 {time}초에서 페이지 클립 “{clip}”({source})의 프레임을 그릴 수 없습니다. 페이지의 frame() 함수와 참조 리소스를 확인한 후 다시 내보내세요.",
     "clipFrameFailure": "클립 “{clip}”({source})의 미디어 렌더링 중 {time}초에서 오류가 발생했습니다. 페이지의 프레임 그리기 코드를 확인한 뒤 다시 내보내세요.",
     "rendererClipFailure": "클립 “{clip}”({source})을 처리하는 동안 렌더러가 중지되었습니다. 다시 내보내세요. 또 중지되면 이 클립과 미디어를 확인하세요.",
+    "pageLoad": {
+      "script": "클립 “{clip}”({source})의 스크립트 시작 중 오류가 발생했습니다. 페이지에서 window.film.frame()을 정의할 수 있도록 스크립트 구문과 종속 항목을 확인하세요.",
+      "missingScript": "클립 “{clip}”({source})에 필요한 스크립트가 없습니다. 파일을 복원하거나 경로를 수정한 후 다시 시도하세요.",
+      "timeout": "클립 “{clip}”({source})의 로딩 시간이 초과되었습니다. 페이지가 시작할 때 window.film.frame()을 정의하는지, 필요한 리소스를 불러올 수 있는지 확인하세요."
+    },
     "pageReadyFailure": "페이지 클립 “{clip}”({source})을 불러오지 못했습니다. 페이지 스크립트와 참조 리소스를 확인한 후 다시 내보내세요.",
     "missingAudioTrack": "클립 “{clip}”에서 {source}의 오디오 트랙 {requested}번을 선택했습니다. 이 파일의 오디오 트랙은 {available}개입니다. 이 클립에서 사용할 수 있는 트랙을 선택한 뒤 다시 내보내세요.",
     "destinationAccess": {

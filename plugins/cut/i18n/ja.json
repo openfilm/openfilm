@@ -805,6 +805,11 @@
     "pageFrameFailure": "タイムラインの {time} 秒でページクリップ「{clip}」（{source}）のフレームを描画できませんでした。ページの frame() 関数と参照リソースを確認し、もう一度書き出してください。",
     "clipFrameFailure": "「{clip}」（{source}）の素材を書き出す際に {time} 秒でエラーが発生しました。ページの描画処理を確認し、もう一度書き出してください。",
     "rendererClipFailure": "「{clip}」（{source}）の処理中にレンダラーが停止しました。もう一度書き出してください。再度停止する場合は、このクリップと素材を確認してください。",
+    "pageLoad": {
+      "script": "クリップ「{clip}」（{source}）のスクリプトの起動時にエラーが発生しました。ページで window.film.frame() を定義できるよう、構文と依存関係を確認してください。",
+      "missingScript": "クリップ「{clip}」（{source}）に必要なスクリプトが見つかりません。ファイルを復元するかパスを修正して再試行してください。",
+      "timeout": "クリップ「{clip}」（{source}）の読み込みがタイムアウトしました。起動時にページが window.film.frame() を定義し、必要なリソースを読み込めるか確認してください。"
+    },
     "pageReadyFailure": "ページクリップ「{clip}」（{source}）の読み込みに失敗しました。ページのスクリプトと参照リソースを確認し、もう一度書き出してください。",
     "missingAudioTrack": "クリップ「{clip}」で素材「{source}」の音声トラック {requested} が選択されています。素材の音声トラック数は {available} です。このクリップで使用可能なトラックを選び、再度書き出してください。",
     "destinationAccess": {

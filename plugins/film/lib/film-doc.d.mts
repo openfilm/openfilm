@@ -218,6 +218,7 @@ export declare function speedAt(span: Pick<FilmClipSpan, 'speed' | 'length' | 'c
 export declare const LOOP_ATTR: 'data-openfilm-loop';
 export declare function sourceAt(span: FilmClipSpan, localSec: number, clip: { src: string; reverse?: true; attrs?: Record<string, string> }, native?: number): number;
 
+export declare function dissolveClocks(tracks: readonly { clips: readonly { id: string; src: string; attrs?: Record<string, string> }[] }[], keyframes?: Record<string, string>): Map<string, { length: number; offset: number; pageEnd: number; copies?: string[] }>;
 /** A clip's fades `[in, out]` in seconds, or null. */
 export declare function clipFade(clip: { overrides?: readonly unknown[] } | null | undefined): [number, number] | null;
 /** How much of a clip shows and is heard `local` seconds into its `length`, 0 to 1. */

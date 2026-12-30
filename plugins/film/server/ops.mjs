@@ -4,7 +4,7 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
+import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, dissolveClocks, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 
@@ -442,6 +442,7 @@ function ownMotion(/** @type {FilmValue} */ value) {
 }
 
 function fitClipLengths(/** @type {FilmValue} */ value) {
+  let clocks;
   for (const track of value.tracks) {
     for (const clip of track.clips) {
       const raw = /** @type {{ attrs?: Record<string, string>, overrides?: Record<string, unknown>[], time?: unknown }} */ (clip);
@@ -452,7 +453,8 @@ function fitClipLengths(/** @type {FilmValue} */ value) {
       if (!Array.isArray(props) || !props.some((p) => p?.type === 'var' && p.var === CLIP_LENGTH)) continue;
       /* when its clip ends in the page's own time (its #t= end): the page counts from its own 0, so a clip split or
          trimmed at its head still goes out at its end */
-      const length = `${round(Number(time[1]))}s`;
+      clocks ??= dissolveClocks(value.tracks);
+      const length = `${round(clocks.get(clip.id)?.pageEnd ?? Number(time[1]))}s`;
       const list = Array.isArray(raw.overrides) ? raw.overrides.map((o) => ({ ...o })) : [];
       const root = list.find((o) => o?.at === ':root' && o.n === undefined);
       const style = /** @type {Record<string, string>} */ ({ ...(/** @type {{ style?: Record<string, string> }} */ (root ?? {}).style ?? {}) });

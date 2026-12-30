@@ -40,6 +40,8 @@ function renderForJob(args, options, id) {
 /** What a render that failed says. @param {unknown} e */
 const failed = (e) => ({ type: 'failed', error: e instanceof Error ? e.message : String(e), code: /** @type {{ code?: string }} */ (e)?.code, failure: failureOf(e),
   missingFiles: process.platform === 'darwin' && e instanceof FrameError && e.missingFiles.length ? e.missingFiles : undefined,
+  pageReadyClip: e instanceof FrameError ? e.pageReadyClip : undefined,
+  pageReadyReason: e instanceof FrameError ? e.pageReadyReason : undefined,
   pageFrameFailure: e instanceof PageFrameError ? e.pageFrameFailure : undefined });
 
 /* Studio gone (it stopped, or was ended): nothing will take this render, and its browsers and encoders end with it */
