@@ -122,6 +122,27 @@ test('redirect during the first range reads it once and never feeds the abandone
   assert.equal(state.sent.length, 7);
 });
 
+test('leaving a visible shot during a second read preserves only its completed prefix', async t => {
+  const { seek, state } = scene(t, { spacing: 8 * 1024 * 1024 });
+  const front = await seek(1);
+  const delay = Promise.withResolvers();
+  state.delay = delay.promise;
+  const cut = new AbortController();
+  const abandoned = seek(11, cut.signal);
+  await setImmediate();
+  cut.abort();
+  delay.resolve();
+  await assert.rejects(abandoned, { name: 'AbortError' });
+  assert.equal(state.sent.length, 2);
+  assert.equal(front.timestamp, state.packets[1].pts);
+  const returned = await seek(5);
+  assert.equal(returned.timestamp, state.packets[5].pts);
+  assert.equal(state.decoders.length, 1);
+  assert.equal(state.sent.length, 6);
+  assert.equal(state.ranges.filter(at => at === state.packets[2].offset).length, 2);
+  assert.equal(state.ranges.filter(at => at === state.packets[0].offset).length, 1);
+});
+
 test('retarget an available reverse position but never an omitted or forward picture', async t => {
   const { seek, approaching, state } = scene(t, { output: 'queued', samples: { 2: nal(1) } });
   const stop = new AbortController();

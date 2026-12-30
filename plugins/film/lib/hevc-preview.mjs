@@ -509,9 +509,9 @@ function stopDecoder(lane) {
   lane.interrupted = false;
 }
 
-// The pointer can leave a shot in the middle of decoding its first GOP.
-// Keep at most that one unfinished group while the incoming cut uses
-// already-open players. No track, writer or pending presentation survives.
+// The pointer can leave a shot during any drag seek. The last visible
+// picture belongs to the front track, independently of the unfinished
+// read. Keep only that group's readers, never its pending presentation.
 const interruptedReaders = new Map();
 const AVC_IDLE_MS = 900;
 function expireReader(lane) {
@@ -522,7 +522,7 @@ function expireReader(lane) {
   entry.reader.close();
 }
 function suspendReader(lane) {
-  if (lane.visible || lane.failed || lane.signal.aborted || !lane.reader?.usable()) return;
+  if (lane.playing || lane.failed || lane.signal.aborted || !lane.reader?.usable()) return;
   expireReader(lane);
   interruptedReaders.set(lane, {
     reader: lane.reader, timer: setTimeout(() => expireReader(lane), AVC_IDLE_MS),
