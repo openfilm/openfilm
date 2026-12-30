@@ -964,7 +964,7 @@ test('a photo is found by what is in it, a clip by the moment it is, which it sh
     await page.locator('[data-viewer-room]').waitFor({ state: 'detached' });
     /* those that look like that moment of it; Esc: what was looked for again */
     await known.getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'More like this' }).click();
+    await page.getByRole('menuitem', { name: 'Find similar' }).click();
     await page.getByRole('heading', { name: 'Like “sail”' }).waitFor();
     await thing('Harbour/boats.jpg').waitFor();
     assert.equal(await clip.count(), 0);
@@ -1168,8 +1168,8 @@ test('a computer that can not look by itself is offered none of it', { skip, tim
   await withLibrary({ platform: 'win32', before: (at) => seenBefore(at, HARBOUR) }, async ({ page, thing }) => {
     await thing('Harbour/boats.jpg').click();
     await card(page, 'one').getByRole('button', { name: 'More', exact: true }).click();
-    await page.getByRole('menuitem', { name: 'Enlarge' }).waitFor();
-    assert.equal(await page.getByRole('menuitem', { name: 'More like this' }).count(), 0);
+    await page.getByRole('menuitem', { name: 'Preview' }).waitFor();
+    assert.equal(await page.getByRole('menuitem', { name: 'Find similar' }).count(), 0);
     await page.keyboard.press('Escape');
     const field = page.locator('input[data-library-search]');
     assert.equal(await field.getAttribute('placeholder'), 'Search');
@@ -2658,9 +2658,9 @@ test('nothing to put in order: the page says so in its middle, all files stay li
   };
   await withLibrary({ before: two }, async ({ page, thing }) => {
     await thing('My files/picture a.jpg').waitFor();
-    /* what its pictures are made of is found out a moment later */
-    const facts = async () => (await page.locator('[data-library-info]').innerText()).split('\n').slice(1).join('\n').split('\nColors')[0];
-    const known = await facts();
+    /* The heading changes in Arrange and colors load separately. Compare the same file details. */
+    const facts = page.locator('[data-library-info] dl:has([data-library-info-count])');
+    const known = await facts.innerText();
     await page.locator('[data-library-arrange]').click();
     await page.locator('[data-library-tidy]').click();
     const blank = page.locator('[data-library-body] [data-library-blank]');
@@ -2669,7 +2669,7 @@ test('nothing to put in order: the page says so in its middle, all files stay li
     const [body, said] = await Promise.all([page.locator('[data-library-body]').boundingBox(), blank.locator('b').boundingBox()]);
     assert.ok(Math.abs(body.x + body.width / 2 - said.x - said.width / 2) <= 6, 'it is in the middle of the page');
     assert.equal(await page.locator('[data-library-places] [data-place=""]').getAttribute('aria-selected'), 'true');
-    assert.equal(await facts(), known);
+    assert.equal(await facts.innerText(), known);
     await page.locator('[data-library-places] [data-place=""]').click();
     await thing('My files/picture a.jpg').waitFor();
   });
