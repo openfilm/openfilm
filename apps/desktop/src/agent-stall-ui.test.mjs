@@ -723,6 +723,7 @@ test('resume the same form with earlier choices and the free-text draft intact',
     await page.evaluate(() => {
       const bridge = window.openfilmDesktop.localAgents;
       window.replies = [];
+      bridge.cancel = async () => { window.stopped = true; };
       bridge.prompt = (key) => new Promise(resolve => {
         bridge.answerQuestion = async (...args) => {
           window.replies.push(args);
@@ -744,6 +745,10 @@ test('resume the same form with earlier choices and the free-text draft intact',
     await card.getByText('Something else…').click();
     const draft = card.getByPlaceholder('Type your answer');
     await draft.fill('Warm');
+    await draft.dispatchEvent('keydown', { key: 'Escape' });
+    await draft.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.stopped), undefined);
+    await card.getByText('Something else…').click();
     await card.getByRole('button', { name: 'Close' }).click();
     await card.waitFor({ state: 'hidden' });
     assert.deepEqual(await page.evaluate(() => window.replies), []);
@@ -923,6 +928,47 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user mes
     await page.waitForFunction(() => window.calls.length === 2);
     assert.equal(await user.getByText('Keep it short').count(), 1);
     assert.equal(await page.locator('[data-outcome="failed"]').count(), 2);
+  }));
+
+test('Enter queues a detail for a connected agent without stopping its reply or dismissing its question (#951)', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      window.hold = true;
+      window.inputs = [];
+      const agent = window.openfilmDesktop.localAgents;
+      agent.cancel = async () => { window.stopped = true; };
+      agent.answerQuestion = async (...args) => { window.answer = args; return { ok: true }; };
+      agent.steer = async (key, input) => {
+        window.inputs.push(input);
+        window.sendEvent({ key, kind: 'input', id: input.messageId, text: input.label, state: input.behavior, draft: input.draft });
+        return { outcome: 'queued' };
+      };
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    await editor.fill('Edit my film');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    await page.evaluate(() => window.sendEvent({ kind: 'question', key: 'k0', requestId: 'q', toolCallId: null,
+      questions: [{ id: 'style', question: 'Which style?', options: [] }] }));
+    const answer = page.getByPlaceholder('Type your answer');
+    await answer.fill('Warm');
+    await answer.press('Escape');
+    await page.getByRole('button', { name: 'Resume question' }).click();
+    await editor.fill('Use the second take');
+    await page.getByRole('button', { name: 'Stop task' }).waitFor();
+    await editor.press('Enter');
+    await page.locator('[data-queued-inputs]').getByText('Use the second take').waitFor();
+    await answer.press('Enter');
+    await page.waitForFunction(() => window.answer);
+    assert.deepEqual(await page.evaluate(() => window.answer), ['k0', 'q', { style: { text: 'Warm' } }]);
+    const { calls, inputs, stopped } = await page.evaluate(() => ({ calls: window.calls, inputs: window.inputs, stopped: window.stopped }));
+    assert.equal(stopped, undefined);
+    assert.equal(calls.length, 1);
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].behavior, 'followUp');
+    assert.equal(inputs[0].turnId, calls[0].id);
+    assert.equal(inputs[0].draft.text, 'Use the second take');
   }));
 
 test('a running Pi task accepts Enter and Alt+Enter on one journal, keeps Stop available, and never resends an uncertain input', { timeout: 60_000 }, () =>

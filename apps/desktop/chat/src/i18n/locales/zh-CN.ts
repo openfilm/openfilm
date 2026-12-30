@@ -227,6 +227,7 @@ export const zhCN: Words = {
     openSettings: '打开设置',
     steerTask: '补充到当前任务',
     workingPlaceholder: '补充要求，{key} 排队发送',
+    queuePlaceholder: '当前回复结束后发送',
     queue: '排队发送',
     recall: '撤回消息',
     recallPlaceholder: '{key} 撤回上一条排队消息',

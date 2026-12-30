@@ -227,6 +227,7 @@ export const ja: Words = {
     openSettings: '設定を開く',
     steerTask: '現在の作業に追加',
     workingPlaceholder: '追加の指示を入力 · {key} で送信予約',
+    queuePlaceholder: '今の返信が終わったら送信',
     queue: '送信予約',
     recall: 'メッセージを取り消す',
     recallPlaceholder: '{key} で最後の送信予約を取り消す',

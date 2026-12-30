@@ -1362,10 +1362,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   // A model or effort picked mid-run applies to a new turn. Pi cannot change a request in flight.
   const liveOptions = sameRun?.state.liveInput;
   const picked = agentPrefs[agent] ?? {};
-  const live = sameRun && liveOptions && Object.entries(liveOptions).every(([id, value]) =>
+  const live = sameRun && liveOptions && Object.entries(liveOptions.prefs).every(([id, value]) =>
     !(id in picked) || picked[id] === value) ? sameRun.turn : null;
-  const starting = sameRun && (sameRun.state.preparingInput ||
-    (sameRun.state.liveInput === undefined && (agent === 'openfilm' || agent === 'byok')));
+  const queueOnly = live && liveOptions && !liveOptions.steer;
+  const starting = sameRun && (sameRun.state.preparingInput || liveOptions === undefined);
   // Keep File objects here only until delivery. The shell keeps a serializable draft across page reloads.
   const queuedDrafts = React.useRef(new Map<string, { draft: ComposerDraft; files: DesktopAttachment[] }>());
   const hasQueue = React.useSyncExternalStore(liveStore.subscribe, () =>
@@ -1430,7 +1430,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       const { turn, behavior } = input;
       const quotes = message.chatQuotes?.map(q => [`“${q.quotedText}”`, q.comment].filter(Boolean).join(' ')) ?? [];
       const label = [instruction, ...quotes].filter(Boolean).join('\n');
-      // Preserve submission order while files and references resolve. Pi owns the queue after dispatch.
+      // Preserve submission order while files and references resolve. The shell owns the queue after dispatch.
       turn.patch({ preparingInput: true });
       const data = await prepared.catch(() => null);
       let outcome = 'failed';
@@ -1451,10 +1451,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       queuedDrafts.current.delete(id);
       if (outcome === 'promptRequired') {
         turn.onDelivery.delete(id);
-        // The previous prompt completed while preparing this one. Never interrupt a newer run.
+        // Only follow a successful reply. Never interrupt a newer run.
         await waitForRunningLocalTurn(turn.turnId);
-        if (!turn.interrupted && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)
-          && loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn.id === turn.turnId) {
+        const last = loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn;
+        if (!turn.interrupted && last?.id === turn.turnId && last.status === 'ready'
+          && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)) {
           return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, message }), prepared, message, files);
         }
       }
@@ -1482,7 +1483,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (!draft) return;
     turn.patch({ preparingInput: true });
     try {
-      // Pi may already have taken the message. Restore only after it confirms removal.
+      // Restore only after the queue confirms removal. The agent may already have taken the message.
       if (!await recallLocalAgentInput(turn, id)) return;
       queuedDrafts.current.delete(id);
       const files = composerFiles.restore(original?.files ?? saved?.attachments ?? []);
@@ -1568,8 +1569,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.rows].flatMap(([id, draft]) => id === sessionId ? [] : draft.references.map(pill => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
-    void sendMessage(message, files, live ? { input: queue
-      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText } }
+    void sendMessage(message, files, live ? { input: queue || queueOnly
+      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText, quotes: [...quoteDraftItems] } }
       : { turn: live, behavior: 'steer' } } : {});
     return true;
   }
@@ -1606,7 +1607,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     && !followUpFilled);
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : live ? 'composer.steerTask' : 'project.sendFollowUp');
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask'
+    : queueOnly ? 'composer.queue' : live ? 'composer.steerTask' : 'project.sendFollowUp');
   const canSend = followUpFilled && chatRestored && online && !starting;
   /* spoken instead of typed: what was said, where one writes (lib/voice) */
   const voice = useSpoken(composerRef, followUp, submitFollowUp, sessionId);
@@ -1966,9 +1968,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const tall = studioStart || heldFiles.length > 0 || quoteDrafts.length > 0 || !oneLine || (speaking && Boolean(written.trim()));
   const specialHint = dropping ? t('project.dropReference') : voicePlaceholder(voice, t);
   const recalling = hasQueue && !followUpFilled;
-  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder') : live ? t('composer.workingPlaceholder')
+  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder')
+    : queueOnly ? t('composer.queuePlaceholder') : live ? t('composer.workingPlaceholder')
     : t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')).replace('{key}', QUEUE_KEY);
-  const compactHint = recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
+  const compactHint = queueOnly && !recalling ? t('composer.queue')
+    : recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
     : `@ ${t('project.assets')} · / ${t('project.tools')}`;
   const editComposerCard = (
     <div className="flex flex-col gap-1">

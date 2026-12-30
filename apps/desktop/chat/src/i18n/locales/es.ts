@@ -227,6 +227,7 @@ export const es: Words = {
     openSettings: 'Abrir Configuración',
     steerTask: 'Añadir a la tarea actual',
     workingPlaceholder: 'Añade detalles · {key} para poner en cola',
+    queuePlaceholder: 'Enviar después de esta respuesta',
     queue: 'Poner en cola',
     recall: 'Recuperar mensaje',
     recallPlaceholder: '{key} para recuperar el último mensaje en cola',

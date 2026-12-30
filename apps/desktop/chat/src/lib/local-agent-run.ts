@@ -248,8 +248,8 @@ export interface LocalTranscriptStore {
 }
 
 export interface LocalRunState {
-  /** The running session can accept and acknowledge both kinds of user input. */
-  liveInput?: false | Record<string, unknown>;
+  /** The desktop can queue a follow-up even when the agent cannot take a correction mid-reply. */
+  liveInput?: false | { prefs: Record<string, unknown>; steer: boolean };
   preparingInput?: boolean;
   thinking: boolean;
   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
@@ -305,8 +305,9 @@ export class LocalAgentTurn {
 
   /** The active model and effort stay fixed for the lifetime of a prompt, including across reloads. */
   enableInput(info?: LocalAgentSessionInfo): void {
-    this.patch({ liveInput: info?.steering && info.followUp && desktopBridge()?.localAgents?.steer
-      ? keptPrefs(info.configOptions ?? [], {}) : false });
+    // Steering alone can pre-empt the reply or start a detached prompt if the agent just finished.
+    this.patch({ liveInput: info && desktopBridge()?.localAgents?.steer
+      ? { prefs: keptPrefs(info.configOptions ?? [], {}), steer: Boolean(info.steering && info.followUp) } : false });
   }
 
   /** When its last update arrived (see drain). */
@@ -322,7 +323,7 @@ export class LocalAgentTurn {
     this.part += 1;
   }
 
-  /** Commit context changes only when Pi actually consumes the input, even if its RPC returns later. */
+  /** Commit context changes only on delivery, even if the RPC returns later. */
   readonly onDelivery = new Map<string, () => void>();
   /** Drafts stay off the saved transcript. Only undelivered follow-ups can be edited again. */
   readonly queuedDrafts = new Map<string, unknown>();

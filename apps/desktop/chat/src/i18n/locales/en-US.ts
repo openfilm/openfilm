@@ -227,6 +227,7 @@ export const enUS = {
     openSettings: 'Open Settings',
     steerTask: 'Add to current task',
     workingPlaceholder: 'Add a detail · {key} to queue',
+    queuePlaceholder: 'Send after this reply',
     queue: 'Queue',
     recall: 'Recall message',
     recallPlaceholder: '{key} to recall the last queued message',
