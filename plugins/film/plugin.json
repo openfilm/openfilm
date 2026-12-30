@@ -624,7 +624,7 @@
             "ko": "말한 내용을 자막으로",
             "es": "Subtítulos de lo que se dice"
           },
-          "description": "What is said in a recording as text to read, and the captions you write of it put on the film. Without lines: prints what was heard, a breath a row, each with its time. With lines, a text file of one caption a line, words corrected and lines ending where you want them (no times needed), of all of it or of the parts you use: times every line by the words heard, leaves what no line is of for 20 seconds or more as it was heard, keeps it as the recording's transcript, and makes the film's caption track of it or writes that one again, its look kept. Says every word that differs from what was heard, and lines too long or too fast to read.",
+          "description": "What is said in a recording as text to read, and the captions you write of it put on the film. With timeline: what the film says as it is cut now, only the words still in it, a breath a row, from when to when on the film. Without lines: prints what was heard, a breath a row, each with its time in the recording. With lines, a text file of one caption a line, words corrected and lines ending where you want them (no times needed), of all of it or of the parts you use: times every line by the words heard, leaves what no line is of for 20 seconds or more as it was heard, keeps it as the recording's transcript, and makes the film's caption track of it or writes that one again, its look kept. Says every word that differs from what was heard, and lines too long or too fast to read.",
           "effects": "write",
           "args": [
             "src"
@@ -645,11 +645,32 @@
                 "description": "A text file, one caption a line.",
                 "minLength": 1,
                 "maxLength": 1000
+              },
+              "timeline": {
+                "type": "boolean",
+                "description": "Read what the film says at the film's own times, after its cuts, instead of a recording. Changes nothing."
               }
             },
             "additionalProperties": false
           },
           "run": "actions.mjs#captions"
+        },
+        "markers": {
+          "title": {
+            "en": "Markers on the timeline",
+            "zh-CN": "时间线上的标记",
+            "ja": "タイムラインのマーカー",
+            "ko": "타임라인의 마커",
+            "es": "Marcadores de la línea de tiempo"
+          },
+          "description": "The markers the person set on Studio's timeline (M): each with its time on the film, color and name, the clips there with their ids and the second of its file each shows, and the words said just before and after it (split by |). In the project's folder, of every timeline that has some; in a timeline's folder, of that one. Read them when the person speaks of their markers or of a place they marked. Changes nothing.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#markers"
         }
       }
     }

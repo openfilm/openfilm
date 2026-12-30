@@ -55,3 +55,12 @@ export async function captions(input, { cwd }) {
   const { captionsOf } = await import('./server/caption-write.mjs');
   return captionsOf(root, input, cwd);
 }
+
+/** @param {Record<string, unknown>} _input @param {Context} context */
+export async function markers(_input, { cwd }) {
+  const { projectAround } = await import('openfilm/kernel/project-folder');
+  const root = projectAround(cwd);
+  if (!root) return { ok: false, lines: ['Run film markers inside an OpenFilm project.'] };
+  const { markersOf } = await import('./server/marker-list.mjs');
+  return markersOf(root);
+}

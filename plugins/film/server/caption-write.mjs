@@ -1,7 +1,8 @@
 // @ts-check
 /**
- * `openfilm film captions` (plugin.json `actions`, actions.mjs): what a recording of the film says, printed to read; or
- * the captions written of it as plain lines, timed (caption-lines.mjs) and put on the film as its caption track.
+ * `openfilm film captions` (plugin.json `actions`, actions.mjs): what a recording of the film says, printed to read, or
+ * (`timeline`) what the film says as it is cut now; or the captions written of it as plain lines, timed
+ * (caption-lines.mjs) and put on the film as its caption track.
  */
 import { readFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
@@ -9,9 +10,11 @@ import { probe } from 'openfilm/kernel/server/derived';
 import { inProject } from 'openfilm/kernel/server/files';
 import { readTranscript, transcriptPath, writeTranscript } from 'openfilm/kernel/server/transcripts';
 import { clipKind } from '../lib/media-kind.mjs';
-import { CAPTION_LINE_RULES, clock, heardRows, timeLines, writtenRows } from './caption-lines.mjs';
+import { CAPTION_LINE_RULES, clock, heardRows, timeLines, wordRows, writtenRows } from './caption-lines.mjs';
 import { syncSpeechCaptions } from './caption-tracks.mjs';
+import { filmWords } from './captions.mjs';
 import { readProjectFilm } from './film.mjs';
+import { nestedTimelines, timelineOuter } from './timelines.mjs';
 
 /** At most this many of one kind are listed. */
 const LISTED = 40;
@@ -21,10 +24,33 @@ const labelOf = (text) => (/[\u3040-\u30ff]/.test(text) ? '字幕' : /[\uac00-\u
 /** @param {string} root @param {Record<string, unknown>} input @param {string} cwd @returns {Promise<{ ok: boolean, lines: string[], data?: unknown, written?: string[] }>} */
 export async function captionsOf(root, input, cwd) {
   const no = (/** @type {string[]} */ ...lines) => ({ ok: false, lines });
-  const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ ((await readProjectFilm(root).catch(() => null))?.doc ?? null);
+  const film = await readProjectFilm(root).catch(() => null);
+  const doc = /** @type {import('../lib/film-doc.d.mts').FilmDoc | null} */ (film?.doc ?? null);
   const inFilm = [...new Set((doc?.tracks ?? []).flatMap((t) => t.clips.map((c) => c.src).filter((s) => ['video', 'sound'].includes(String(clipKind(s))))))];
   const named = typeof input.src === 'string' ? relative(root, resolve(isAbsolute(input.src) ? '/' : cwd, input.src)).replaceAll('\\', '/') : null;
   if (named !== null && !inProject(root, named)) return no(`${String(input.src)} is not in this project.`);
+  if (input.timeline === true) {
+    if (typeof input.lines === 'string') return no('--timeline reads what the film says, --lines writes captions of a recording: one at a time.');
+    if (!film || !doc) return no('film.html cannot be read: openfilm film look --check says why.');
+    const { words, untranscribed } = await filmWords(root, doc);
+    /* Concurrent voices must not form one sentence or cut one another short. */
+    /** @type {Map<string, typeof words>} */
+    const byClip = new Map();
+    for (const w of words) {
+      if (named !== null && w.src !== named) continue;
+      const group = byClip.get(w.clip);
+      if (group) group.push(w);
+      else byClip.set(w.clip, [w]);
+    }
+    const rows = [...byClip.values()].flatMap(wordRows).sort((a, b) => a.startMs - b.startMs);
+    const nested = nestedTimelines(film.text, relative(timelineOuter(root), resolve(root)).replaceAll('\\', '/'));
+    const notes = [
+      ...untranscribed.filter((s) => named === null || s === named).map((s) => `No transcript yet: openfilm media get asr --src ${s}`),
+      ...(nested.length ? [`It holds other timelines as clips, whose words are not among these: run this in each one's folder of the project (${nested.map((f) => f || '.').join(', ')}).`] : []),
+    ];
+    if (!rows.length) return no(`Nothing said in the film${named === null ? '' : ` is of ${named}`} has its words here.`, ...notes);
+    return { ok: true, lines: ['# The film as it is cut now: a breath a row, from when to when on the film', ...rows.map((r) => `${clock(r.startMs)} – ${clock(r.endMs)}  ${r.text}`), ...notes], data: { rows, untranscribed, nested } };
+  }
   let src = named;
   if (src === null) {
     const speaks = [];
