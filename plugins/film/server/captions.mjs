@@ -230,6 +230,7 @@ export function clipCues(lines, span, extra = {}) {
     for (const piece of pieces) {
       const from = Math.max(piece.startMs, span.fromMs);
       const to = Math.min(piece.endMs, until);
+      if (to <= from) continue;
       /* a piece belongs to this clip when one of its words starts inside the trim (its text is cut to those words: a
          piece across a cut shows its own half on each side); without word places, when its middle is inside */
       const mine = piece.marks?.length
@@ -240,7 +241,7 @@ export function clipCues(lines, span, extra = {}) {
       /* what a trim leaves of a piece can be a scrap; a piece itself is as long as segmentLine made it */
       const cut = from > piece.startMs || to < piece.endMs;
       const scrap = cut && lasts(from, to) < MIN_CAPTION_MS;
-      if (!mine || !said || to <= from || (scrap && !extra.halves)) continue;
+      if (!mine || !said || (scrap && !extra.halves)) continue;
       /* the words printed: those the trim left in the text (trimToWindow), as the subtitle writes them, without the
          fillers and false starts it leaves out (nor a mark one of them leaves behind); each from its mark to the next (the last to the piece's end, or to
          where the trim cuts it), on the film */
@@ -319,10 +320,16 @@ function joinedCues(cues, umWord) {
  * @param {string} root @param {import('../lib/film-doc.d.mts').FilmDoc} doc
  */
 function heardClips(root, doc) {
+  /** @type {Map<string, boolean>} */
+  const kept = new Map();
+  const inside = (/** @type {string} */ src) => {
+    if (!kept.has(src)) kept.set(src, inProject(root, src) !== null);
+    return kept.get(src);
+  };
   const heard = doc.tracks.flatMap((track) => (track.muted || track.hidden ? [] : track.clips.filter((clip) => {
     const kind = kindOf(clip);
     /* A file's forward transcript cannot describe reversed speech. */
-    return !clip.disabled && !clip.reverse && (kind === 'sound' || kind === 'video') && !(clip.volume !== undefined && clip.volume <= 0) && inProject(root, clip.src) !== null;
+    return !clip.disabled && !clip.reverse && (kind === 'sound' || kind === 'video') && !(clip.volume !== undefined && clip.volume <= 0) && inside(clip.src);
   })));
   /* a file's transcript is the file's: its sounds placed together (a recording's microphone and computer sound, each
      a clip of its own, film.html's #track=) say its words once, whichever of them is heard */
@@ -405,13 +412,18 @@ export async function filmCaptions(root, options = {}) {
   /** @type {(FilmSubtitleCue & { half?: CueHalf })[]} */
   const halves = [];
   const untranscribed = new Set();
+  const checked = new Set();
   for (const clip of heardClips(root, doc)) {
     const said = await transcriptOf(clip.src);
-    if (!said) { if (!options.forExport && await wantsTranscript(root, clip.src)) untranscribed.add(clip.src); continue; }
     /* a transcript that runs on past the end of its file is not this file's any more (it was made again faster, or
        the transcript's times were moved): its lines would drift later and later and the last ones fall off. It is
-       still shown, and made again with the rest (the timeline's captions button) */
-    if (!options.forExport && await transcriptOutlasts(said.lines, await lengthOf(clip.src))) untranscribed.add(clip.src);
+       still shown, and made again with the rest (the timeline's captions button). Asked once a file: a recording may
+       be cut into hundreds of clips */
+    if (!options.forExport && !checked.has(clip.src)) {
+      checked.add(clip.src);
+      if (said ? transcriptOutlasts(said.lines, await lengthOf(clip.src)) : await wantsTranscript(root, clip.src)) untranscribed.add(clip.src);
+    }
+    if (!said) continue;
     const native = clip.time?.length === 2 ? undefined : await lengthOf(clip.src) ?? (said.lines.at(-1)?.endMs ?? 0) / 1000;
     let span;
     try { span = clipSpan(clip, native ?? NaN); } catch { continue; }
