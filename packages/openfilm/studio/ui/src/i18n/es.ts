@@ -2488,6 +2488,11 @@ export const es: Words = {
       part: {"recycle": "Papelera", "library": "Modelos y voces descargados", "cache": "Caché de ejemplos e imágenes", "skills": "Catálogo de habilidades", "drafts": "Borradores de la comunidad", "logs": "Registros", "other": "Ajustes y cuenta"},
       partNote: {"recycle": "{count} proyectos eliminados, para restaurar o eliminar para siempre", "library": "Modelos locales, muestras de voz y el catálogo de la Comunidad", "cache": "Películas de ejemplo e imágenes que viste, y descargas antiguas que ya no se usan", "skills": "El catálogo de habilidades y las instaladas", "drafts": "Borradores de la Comunidad aún sin publicar", "logs": "Para averiguar qué falló", "other": "Ajustes, claves, la cuenta"},
     },
+    colorFilter: {
+      group: "Registro de color de la IA",
+      notifyReply: "Avisar a la IA al instante al borrar un filtro de IA",
+      notifyReplyHint: "Desactivado por defecto: el borrado se comunica a la IA en tu siguiente mensaje o en el siguiente resultado de herramienta de la IA. Activado: si este proyecto tiene una conversación activa en los últimos 15 minutos y no hay una respuesta en curso, la IA se entera al instante y responde brevemente (varios borrados seguidos se combinan en un solo aviso).",
+    },
     playback: {
       group: "Reproducción",
       proxies: "Proxies para el metraje pesado",

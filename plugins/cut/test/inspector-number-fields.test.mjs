@@ -4,6 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { newCtf, withAdjust } from 'openfilm/color';
 import { filmHtml, readFilmFile } from '@openfilm/film';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
@@ -14,7 +15,7 @@ const STILL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQ
  * Studio on a 9:16 project of one picture clip, selected; `run` gets its X field. A clip's place follows its preview:
  * the field's value is where the picture is drawn now.
  */
-async function withPicture(name, run) {
+async function withPicture(name, run, { grade = false } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-number-fields-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'];
   const saved = new Map(names.map((n) => [`OPENFILM_${n}`, process.env[`OPENFILM_${n}`]]));
@@ -24,10 +25,14 @@ async function withPicture(name, run) {
     const root = join(process.env.OPENFILM_LIBRARY, name);
     await mkdir(root, { recursive: true });
     await writeFile(join(root, 'still.png'), STILL);
-    await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1080, h: 1920 }, tracks: [{ clips: [{ id: 'still', src: 'still.png', time: [0, 4] }] }] }));
+    if (grade) {
+      await mkdir(join(root, 'looks'), { recursive: true });
+      await writeFile(join(root, 'looks', 'shot-still.ctf'), withAdjust(newCtf('shot-still'), { exposure: 1 }, 'shot-still'));
+    }
+    await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1080, h: 1920 }, tracks: [{ clips: [{ id: 'still', src: 'still.png', time: [0, 4], ...(grade ? { style: '--of-lut: url(looks/shot-still.ctf)' } : {}) }] }] }));
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
-    browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+    browser = await chromium.launch({ executablePath: process.env.OPENFILM_TEST_CHROME, headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
     const gradeReads = [];
     page.on('request', (request) => {
@@ -102,8 +107,78 @@ test('selecting a still delays its grade read until the Color tab opens', { time
     await inspector.locator('[role="tab"][id$="-color-basic"]').click();
     await inspector.locator('[data-section="adjust"] input[type="range"]:enabled').first().waitFor();
     assert.equal(gradeReads.length, 1);
+  }, { grade: true });
+});
+
+test('match strength follows the same layer through undo and redo', { timeout: 120_000 }, async () => {
+  await withPicture('Match strength', async ({ page }) => {
+    const path = join(process.env.OPENFILM_LIBRARY, 'Match strength', 'looks', 'match-still.ctf');
+    await page.locator('[role="tab"][id$="-color"]').click();
+    await page.locator('[role="tab"][id$="-color-basic"]').click();
+    const card = page.locator('[data-color-match-card]');
+    const slider = card.getByRole('slider');
+    const field = card.getByRole('textbox');
+    assert.equal(await card.locator('[data-match-action="clear"]').isEnabled(), false);
+    // The only selected clip is the reference. No match may be written until we pick another source.
+    await card.locator('[data-match-action="pin"]').click();
+    const thumb = card.locator('[data-match-thumb]');
+    await thumb.waitFor({ timeout: 5_000 });
+    assert.equal(await card.locator('[data-match-action="apply"]').isEnabled(), false);
+    await card.locator('[data-match-action="pair"]').click();
+    const pinned = page.locator('[data-match-reference] img');
+    assert.equal(await pinned.getAttribute('src'), await thumb.getAttribute('src'));
+    const left = await pinned.boundingBox();
+    const live = page.locator('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])');
+    await page.waitForFunction((edge) => document.querySelector('[data-viewer-picture] iframe[title="film"]:not([data-loading]):not([data-leaving])')?.getBoundingClientRect().left >= edge - 1, left.x + left.width, { timeout: 5_000 });
+    assert.ok((await live.boundingBox()).width > 0);
+    await page.locator('[data-match-action="close-pair"]').click();
+    await pinned.waitFor({ state: 'detached' });
+    // An orange reference gives the single black frame a non-identity match.
+    await card.locator('[data-match-file-input]').setInputFiles({
+      name: 'orange.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAE0lEQVR4nGP8l8qAFbBgFx6sEgAgHwGBA/JMCgAAAABJRU5ErkJggg==', 'base64'),
+    });
+    await card.locator('[data-match-action="apply"]').click();
+    await card.locator('[data-match-status]').waitFor();
+    const initial = await readFile(path, 'utf8');
+    assert.equal(await slider.inputValue(), '80');
+    const change = async (act) => {
+      const before = await readFile(path, 'utf8');
+      await act();
+      for (const end = Date.now() + 5_000; Date.now() < end;) {
+        const after = await readFile(path, 'utf8');
+        // A concurrent read can see the truncated file before the new CTF has finished writing.
+        if (after !== before && after.trimEnd().endsWith('</ProcessList>')) return after;
+        await page.waitForTimeout(50);
+      }
+      assert.fail('the match layer did not change');
+    };
+    await field.fill('53');
+    const changed = await change(() => field.press('Enter'));
+    assert.notEqual(changed, initial);
+    const check = async (value) => {
+      await page.waitForFunction(v => ['range', 'text'].every(type => document.querySelector(`[data-color-match-card] input[type="${type}"]`)?.value === v), value, { timeout: 5_000 });
+      assert.deepEqual([await slider.inputValue(), await field.inputValue()], [value, value]);
+    };
+    await check('53');
+    assert.equal(await change(() => page.keyboard.press('ControlOrMeta+z')), initial);
+    await check('80');
+    assert.equal(await change(() => page.keyboard.press('ControlOrMeta+Shift+z')), changed);
+    await check('53');
+
+    // The layer file owns the fit. Reopening the card must recover both controls.
+    await page.locator('[data-inspector-pages]').getByRole('tab', { name: 'HSL', exact: true }).click();
+    await page.locator('[data-inspector-pages]').getByRole('tab', { name: 'Basic', exact: true }).click();
+    assert.equal(await card.locator('[data-match-action="clear"]').isEnabled(), true);
+    await check('53');
+    assert.equal(await slider.isEnabled(), true);
+    assert.equal(await field.isEnabled(), true);
+    assert.equal(await readFile(path, 'utf8'), changed);
+    await field.fill('80');
+    assert.equal(await change(() => field.press('Enter')), initial);
   });
 });
+
 
 test('makeup shades start at a visible strength, undo together and keep the custom color field', { timeout: 120_000 }, async () => {
   await withPicture('Makeup colors', async ({ page }) => {

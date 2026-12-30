@@ -1,11 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 
 const PROGRAM = new URL('./node-program.mjs', import.meta.url).href;
+
+test('Studio in app.asar starts the color ledger from the unpacked package', async (t) => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'of-ledger-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pkg = join('node_modules', 'openfilm');
+  const src = join(root, 'app.asar', pkg, 'src');
+  mkdirSync(join(src, 'i18n'), { recursive: true });
+  for (const name of ['color-ledger-invoke.mjs', 'node-program.mjs', 'i18n/color-ledger.zh-CN.mjs']) {
+    copyFileSync(new URL(name, import.meta.url), join(src, name));
+  }
+  const { resolveLedgerBinary } = await import(pathToFileURL(join(src, 'color-ledger-invoke.mjs')).href);
+  const exe = process.platform === 'win32' ? 'openfilm-color-ledger.exe' : 'openfilm-color-ledger';
+  assert.equal(resolveLedgerBinary({}), join(root, 'app.asar.unpacked', pkg, 'bin/color-ledger', `${process.platform}-${process.arch}`, exe));
+  const override = join(root, 'custom', exe);
+  assert.equal(resolveLedgerBinary({ OPENFILM_COLOR_LEDGER_BIN: override }), override);
+});
 
 /* what a model's fetch, a model's run or a plugin's program is started with, from a process on Node or on Electron
    (the desktop app's Studio), with what it says it is in `env` */

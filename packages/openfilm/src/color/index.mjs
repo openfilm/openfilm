@@ -10,6 +10,7 @@
 export * from './adjust.mjs';
 export * from './bspline.mjs';
 export * from './chain.mjs';
+export { declarations } from '../css-declarations.mjs';
 export * from './ctf.mjs';
 export * from './edit.mjs';
 export * from './key.mjs';
@@ -17,6 +18,11 @@ export * from './moving.mjs';
 export * from './ops.mjs';
 export * from './page-grade.mjs';
 export * from './placed.mjs';
+export * from './preset.mjs';
+export * from './official-looks.mjs';
+export * from './measure.mjs';
+export * from './scopes.mjs';
+export * from './color-match.mjs';
 /* the hue curves a person adjusts (adjust.mjs); every hue curve a CTF file may hold is CTF_HUE_CURVES */
 export { HUE_CURVES } from './adjust.mjs';
 export { HUE_CURVES as CTF_HUE_CURVES } from './ctf.mjs';
@@ -28,3 +34,7 @@ export { HUE_CURVES as CTF_HUE_CURVES } from './ctf.mjs';
  * @typedef {import('./ctf.mjs').ColorOp} ColorOp
  * @typedef {import('./ops.mjs').Step} Step
  */
+
+export * from './extra.mjs';
+export * from './extra-diagnostics.mjs';
+export * from './assist.mjs';

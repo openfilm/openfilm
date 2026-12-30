@@ -45,12 +45,20 @@ export function chainOf(style) {
   return [...value.matchAll(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^)"'\s]*))\s*\)/gi)].map((m) => (m[1] ?? m[2] ?? m[3]).trim()).filter(Boolean);
 }
 
+/** Steps whose LUT the inspector explicitly removed or replaced on this clip. @param {string | null | undefined} style */
+export function detachedLuts(style) {
+  const ids = declarations(style ?? '').findLast(([p]) => p === '--of-lut-detached')?.[1];
+  return ids?.split(/\s+/).filter(id => /^[a-z0-9-]+$/i.test(id)) ?? [];
+}
+
 /**
  * `style` grading by `chain` (none: `--of-lut` taken out), its other declarations as they were. Null when nothing is
  * left of it. @param {string | null | undefined} style @param {readonly string[]} chain
+ * @param {readonly string[]} [detached] Update the inspector's per-clip exceptions with the chain, including on undo.
  */
-export function withChain(style, chain) {
-  const kept = declarations(style ?? '').filter(([p]) => p !== '--of-lut');
+export function withChain(style, chain, detached) {
+  const kept = declarations(style ?? '').filter(([p]) => p !== '--of-lut' && (!detached || p !== '--of-lut-detached'));
+  if (detached?.length) kept.push(['--of-lut-detached', detached.join(' ')]);
   if (chain.length) kept.push(['--of-lut', chain.map((u) => `url(${/[\s()]/.test(u) ? `"${u}"` : u})`).join(' ')]);
   const text = kept.map(([p, v]) => (v ? `${p}: ${v}` : p)).join('; ');
   return text || null;
@@ -169,4 +177,68 @@ export function movingChain(chain, id, names, placed = []) {
   const developed = p.input && nameOf(p.input) !== nameOf(SDR_INPUT) && p.output && nameOf(p.output) === nameOf(OUTPUT);
   const input = p.input && !developed ? file(p.input) : { standard: nameOf(SDR_INPUT), name: nameOf(SDR_INPUT) };
   return { first: developed ? [/** @type {string} */ (p.input), /** @type {string} */ (p.output)] : [], then: [input, ...layers, output, ...p.after.map(file)] };
+}
+
+/** The canonical color chain ordering contract across `--of-lut` files and intra-layer ops. */
+export const CHAIN_ORDER_CONTRACT = Object.freeze({
+  parts: Object.freeze(['input', 'layers', 'output', 'after']),
+  afterOrder: Object.freeze(['filter-*.ctf', 'looks/luts/*.cube']),
+  inputPattern: 'in-*.ctf',
+  outputPattern: 'out-*.ctf',
+  layerOrderRule: 'layer op order fixed by LAYER_OP_ORDER in adjust.mjs; chain file order fixed by --of-lut',
+});
+
+/**
+ * Checks whether a `--of-lut` chain follows `CHAIN_ORDER_CONTRACT` (`input? -> layer* -> output? -> screen*`,
+ * with `filter-*.ctf` before `looks/luts/*.cube` inside the screen phase). Returns a list of violations (empty = valid).
+ * @param {readonly string[]} chain
+ * @returns {string[]}
+ */
+export function chainOrderIssues(chain) {
+  /** @type {string[]} */
+  const issues = [];
+  let inputs = 0;
+  let outputs = 0;
+  let seenOutput = false;
+  let seenScreen = false;
+  let seenImportedLut = false;
+  let reportedLayerAfterOutput = false;
+  let reportedLayerAfterScreen = false;
+  let reportedOutputAfterScreen = false;
+  let reportedLutBeforeFilter = false;
+  for (let i = 0; i < chain.length; i++) {
+    const u = chain[i];
+    const role = roleOf(u);
+    if (role === 'input') {
+      inputs++;
+      if (i > 0) issues.push(`input transform '${u}' must be at index 0`);
+    } else if (role === 'output') {
+      outputs++;
+      if (seenScreen && !reportedOutputAfterScreen) {
+        reportedOutputAfterScreen = true;
+        issues.push(`output transform '${u}' must come before screen transforms`);
+      }
+      seenOutput = true;
+    } else if (role === 'layer') {
+      if (seenOutput && !reportedLayerAfterOutput) {
+        reportedLayerAfterOutput = true;
+        issues.push(`layer transform '${u}' must come before output`);
+      } else if (seenScreen && !reportedLayerAfterScreen) {
+        reportedLayerAfterScreen = true;
+        issues.push(`layer transform '${u}' must come before screen transforms`);
+      }
+    } else if (role === 'screen') {
+      seenScreen = true;
+      const base = u.split(/[?#]/)[0].split('/').pop() ?? '';
+      if (isImportedLut(u)) {
+        seenImportedLut = true;
+      } else if (/^filter-[^/]+\.ctf$/i.test(base) && seenImportedLut && !reportedLutBeforeFilter) {
+        reportedLutBeforeFilter = true;
+        issues.push('imported LUT must come after filter-*.ctf');
+      }
+    }
+  }
+  if (inputs > 1) issues.push(`chain has ${inputs} input transforms (at most 1 allowed)`);
+  if (outputs > 1) issues.push(`chain has ${outputs} output transforms (at most 1 allowed)`);
+  return issues;
 }

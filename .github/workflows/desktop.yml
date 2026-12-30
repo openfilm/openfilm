@@ -117,8 +117,16 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  windows-ledger:
+    needs: plan
+    if: needs.plan.outputs.signing == 'true'
+    uses: ./.github/workflows/color-ledger.yml
+    with:
+      revision: ${{ needs.plan.outputs.revision }}
+      target: win32-x64
+
   build:
-    needs: [plan, grade]
+    needs: [plan, grade, windows-ledger]
     # A helper failure must only fail Windows. The complete downloads
     # bundle still requires all three installers.
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.signing == 'true' }}
@@ -150,6 +158,16 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        if: matrix.target == 'win-x64'
+        with:
+          name: color-ledger-win32-x64
+          path: packages/openfilm/bin/color-ledger/win32-x64
+      - name: Check the Windows color ledger before staging it
+        if: matrix.target == 'win-x64'
+        env:
+          EXPECTED: ${{ needs.windows-ledger.outputs.sha256 }}
+        run: test -n "$EXPECTED" && test "$(shasum -a 256 packages/openfilm/bin/color-ledger/win32-x64/openfilm-color-ledger.exe | cut -d' ' -f1)" = "$EXPECTED"
 
       - uses: actions/download-artifact@v4
         if: matrix.target == 'win-x64'

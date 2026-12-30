@@ -2450,6 +2450,11 @@ export const ko: Words = {
       part: {"recycle": "휴지통", "library": "다운로드한 모델과 음성", "cache": "예제와 이미지 캐시", "skills": "스킬 카탈로그", "drafts": "커뮤니티 임시 저장", "logs": "로그", "other": "설정과 계정"},
       partNote: {"recycle": "삭제한 프로젝트 {count}개, 복원하거나 영구 삭제할 수 있음", "library": "로컬 모델, 음성 미리듣기, 커뮤니티 카탈로그", "cache": "본 예제 영상과 이미지, 더 이상 쓰지 않는 이전 다운로드", "skills": "스킬 카탈로그와 설치된 스킬", "drafts": "아직 게시하지 않은 커뮤니티 임시 저장", "logs": "문제 원인을 찾을 때 사용", "other": "설정, 키, 계정"},
     },
+    colorFilter: {
+      group: "AI 색상 기록",
+      notifyReply: "AI 필터 삭제 시 AI에 즉시 알리기",
+      notifyReplyHint: "기본값은 꺼짐: 삭제는 다음 메시지를 보낼 때나 AI의 다음 도구 결과에서 AI에 전달됩니다. 켬: 이 프로젝트에 15분 이내의 활발한 대화가 있고 응답 중인 메시지가 없으면 AI에 바로 알리고 짧게 답하게 합니다(연달은 삭제는 한 번의 알림으로 합쳐집니다).",
+    },
     playback: {
       group: "재생",
       proxies: "무거운 영상에 프록시 사용",

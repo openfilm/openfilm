@@ -175,6 +175,38 @@ test('several clips take one mask, one motion each way and playing backwards, ea
   assert.deepEqual(e.errors, []);
 });
 
+test('empty color is pasted only by choice, and undo restores the grade', { timeout: 120_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  const e = await editor(t, videos());
+  const { page, inspector, style, until } = e;
+  await e.pick(0);
+  await e.open('Color', 'Basic');
+  const exposure = inspector.getByRole('slider', { name: 'Exposure', exact: true });
+  await exposure.click({ trial: true });
+  await exposure.press('Home');
+  await until(async () => /--of-lut/.test(await style('one')), 'manual exposure');
+  const graded = await style('one');
+  await e.pick(1);
+  await page.keyboard.press('ControlOrMeta+Shift+c');
+  await e.pick(0);
+  const dialog = page.getByRole('dialog', { name: 'Paste attributes', exact: true });
+  const color = dialog.locator('[data-attr-group="color"]');
+  const paste = dialog.getByRole('button', { name: 'Paste', exact: true });
+  await page.keyboard.press('ControlOrMeta+Shift+v');
+  await dialog.waitFor();
+  assert.equal(await color.isChecked(), false, 'do not erase a manual grade by default');
+  await paste.click();
+  await dialog.waitFor({ state: 'hidden' });
+  await e.pick(0);
+  assert.equal(await style('one'), graded);
+  await page.keyboard.press('ControlOrMeta+Shift+v');
+  await color.check();
+  await paste.click();
+  await until(async () => !/--of-lut/.test(await style('one')), 'explicitly clear the grade');
+  await e.undo();
+  await until(async () => (await style('one')) === graded, 'manual grade restored');
+  assert.deepEqual(e.errors, []);
+});
+
 test('a clip\'s attributes are pasted onto others in one step: its frame, its motion, its color with its files, its speed', { timeout: 240_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
   const e = await editor(t, videos());
   const { page, inspector, style, clip, until, text } = e;

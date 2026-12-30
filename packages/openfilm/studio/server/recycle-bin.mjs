@@ -31,12 +31,13 @@ const ID = /^[0-9a-f-]{36}$/;
 /**
  * `path` (absolute) to the bin, or to the system trash when it is on another disk or a trash folder is named.
  * @param {string} path @param {RecycleKind} [kind] what was deleted
+ * @param {() => void} [beforeMove] checked again immediately before the move
  */
-export async function recycle(path, kind) {
-  if (kind !== 'project' || process.env.OPENFILM_TRASH_DIR) return moveToTrash(path);
+export async function recycle(path, kind, beforeMove) {
+  if (kind !== 'project' || process.env.OPENFILM_TRASH_DIR) return moveToTrash(path, beforeMove);
   const bin = binDir();
   await mkdir(bin, { recursive: true });
-  if ((await stat(dirname(path))).dev !== (await stat(bin)).dev) return moveToTrash(path);
+  if ((await stat(dirname(path))).dev !== (await stat(bin)).dev) return moveToTrash(path, beforeMove);
   const id = randomUUID();
   const dir = join(bin, id);
   await mkdir(dir);
@@ -44,10 +45,11 @@ export async function recycle(path, kind) {
     const name = basename(path);
     const item = { from: path, at: new Date().toISOString(), kind };
     await writeFile(join(dir, ITEM), `${JSON.stringify(item, null, 2)}\n`);
+    beforeMove?.();
     await rename(path, join(dir, name.toLowerCase() === ITEM ? 'project' : name));
   } catch (e) {
     await rm(dir, { recursive: true, force: true });
-    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EXDEV') return moveToTrash(path);
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EXDEV') return moveToTrash(path, beforeMove);
     throw e;
   }
 }

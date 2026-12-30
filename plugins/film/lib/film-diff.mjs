@@ -18,7 +18,7 @@
  * A film as read (film-doc.mjs readFilm), as much of it as this reads: its stage, and its tracks of clips by id.
  * @typedef {Record<string, any> & { id: string }} Clip
  * @typedef {{ clips: Clip[], captions?: Record<string, any> & { src: string }, locked?: boolean, hidden?: boolean, muted?: boolean, attrs?: Record<string, string> }} Track
- * @typedef {{ stage?: unknown, tracks: Track[], keyframes?: Record<string, string> }} FilmValue
+ * @typedef {{ stage?: unknown, colorLayers?: unknown[], tracks: Track[], keyframes?: Record<string, string> }} FilmValue
  */
 
 /** A value as one string, its objects' keys sorted, so two equal values read the same; `NONE` for none. */
@@ -67,6 +67,7 @@ export function unitsOf(film) {
   /** @type {Map<string, unknown>} */
   const out = new Map();
   out.set('stage', film.stage);
+  if (film.colorLayers?.length) out.set('colorLayers', film.colorLayers);
   out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
   for (const [name, body] of Object.entries(film.keyframes ?? {})) out.set(`keyframes\0${name}`, body);
   for (const track of film.tracks) {
@@ -175,6 +176,7 @@ export function filmDiff(before, after) {
   /* (the clips both have: one added or removed is that, not edited) */
   const ids = [...a.keys()].filter((k) => k.startsWith('clip\0') && b.has(k)).map(clipOf);
   for (const k of differing(a, b)) {
+    if (k === 'colorLayers') continue;
     if (k === 'stage') { stage = Boolean(before && after); continue; }
     if (/^(clip|captions)\0/.test(k)) continue;
     /* a clip's keyframes: that clip edited (others, a film's own, are no clip's) */

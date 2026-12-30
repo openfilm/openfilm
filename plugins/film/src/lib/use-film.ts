@@ -24,6 +24,7 @@ import { FILM } from './film-links.ts';
 import { inverse, type OutsideStep } from './undo.ts';
 import type { Film, Op, ProjectFilm } from './records.ts';
 import { dropStep, inTurn, moveStep, nextStep, pushStep, type Steps } from './steps.ts';
+import { rebaseChainStyleOps } from './lut-undo-merge.ts';
 import { ApiError, projectEvents } from 'openfilm/studio';
 
 export type FilmState = { value: Film; rev: string };
@@ -47,7 +48,14 @@ type FilmCandidate = FilmState & { head?: string; before: FilmState | null };
  * film.html too (a layer pasted into a page of its own): then the other file is undone or made again first, and
  * film.html only once it is.
  */
-export type Step = { undo: Op[]; redo: Op[]; label?: string; at: number; outside?: OutsideStep };
+export type Step = { undo: Op[]; redo: Op[]; label?: string; at: number; outside?: OutsideStep & { hasApplied?: () => boolean } };
+
+// A new edit discards future redos, but a batch may already have rewritten
+// part of the film. Keep that part below the new edit so it can be undone.
+function beforeNewEdit(s: Steps<Step>): Steps<Step> {
+  const batch = nextStep(s, 'redo');
+  return batch?.outside?.hasApplied?.() ? moveStep(s, batch, 'redo') : s;
+}
 
 /**
  * The film of a project, editable. With `presentOnDraw` the workbench calls `present` once the candidate has drawn.
@@ -259,8 +267,11 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       if (!quiet) setError(editUnavailable);
       return Promise.resolve(editUnavailable);
     }
+    /* Undo/redo of an older step must not overwrite whole-chain `style` strings that wipe color filter (`looks/fx-*`)
+       URLs added since by the agent: carry current fx URLs into the step's target style before applying or sending. */
+    const writeOps = record === 'do' ? ops : rebaseChainStyleOps(current.value, ops);
     let after: Film;
-    try { after = applyOps(structuredClone(current.value), ops) as Film; }
+    try { after = applyOps(structuredClone(current.value), writeOps) as Film; }
     catch (e) {
       const why = e instanceof EditError ? e.message : String(e);
       if (!quiet) setError(why);
@@ -274,18 +285,20 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     setError(null);
     changed.current(after, 'edit');
     pending.current += 1;
-    const step: Step = { undo: inverse(before, after, ops), redo: ops, ...(label ? { label } : {}), at: Date.now(), ...(outside ? { outside } : {}) };
-    setSteps((s) => (record === 'do' ? pushStep(s, step) : one ? moveStep(s, one, record) : s));
+    const step: Step = { undo: inverse(before, after, writeOps), redo: writeOps, ...(label ? { label } : {}), at: Date.now(), ...(outside ? { outside } : {}) };
+    const previous = stepsRef.current;
+    const added = record === 'do' ? pushStep(beforeNewEdit(previous), step) : one ? moveStep(previous, one, record) : previous;
+    setSteps(() => added);
     const written = queue.current.then(async (): Promise<string | null> => {
       let done;
       try {
-        done = await filmApi.edit(projectId, ref.current?.rev ?? null, ops, record === 'undo');
+        done = await filmApi.edit(projectId, ref.current?.rev ?? null, writeOps, record === 'undo');
         if (typeof done?.rev !== 'string' || !done.value) throw new Error('Studio did not return the saved film.');
       } catch (e) {
         pending.current -= 1;
         const why = e instanceof ApiError ? (e.status === 409 ? changedMeanwhile : e.message) : String(e);
-        /* what was not written is not a step to undo */
-        if (record === 'do') setSteps((s) => ({ ...s, done: s.done.filter((x) => x !== step) }));
+        /* A refused grade also gives back the previous redo list, unless a later edit superseded it. */
+        if (record === 'do') setSteps((s) => outside?.rollback && s === added ? previous : dropStep(s, step));
         const recovered = pending.current ? 'stale' : await fromServer({
           signal: AbortSignal.timeout(8000), accept: () => !pending.current, force: true, recover: true,
         }).catch(() => 'failed');
@@ -338,13 +351,15 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
      cannot be undone (the file changed since, elsewhere) leaves both lists, and says why. Resolves once made: true,
      or false when it could not be */
   const runOutside = useCallback((step: Step, kind: 'undo' | 'redo'): Promise<boolean> => {
-    setSteps((s) => moveStep(s, step, kind));
+    // A resumable batch stays on its original stack until the final request succeeds.
+    const retry = step.outside?.retryOnFailure;
+    if (!retry) setSteps((s) => moveStep(s, step, kind));
     const written = queue.current.then(async () => {
       const why = await step.outside![kind]().catch((e: unknown) => String(e instanceof Error ? e.message : e));
       if (why) {
         setError(why);
-        setSteps((s) => dropStep(s, step));
-      }
+        if (!retry) setSteps((s) => dropStep(s, step));
+      } else if (retry && !step[kind].length) setSteps((s) => moveStep(s, step, kind));
       return !why;
     });
     queue.current = written.then(() => {}, () => {});
@@ -353,19 +368,30 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   /* a step of the film: one whose ops cannot be applied or written now (the agent removed its clip since) leaves both
      lists, as one of another file does, so the next undo takes the step before it and the history ends at the oldest.
      Resolves once the next step can be taken: at once for film.html alone, once written for another file. */
-  const step = useCallback((one: Step, kind: 'undo' | 'redo'): Promise<void> => {
+  const step = useCallback((one: Step, kind: 'undo' | 'redo'): Promise<boolean> => {
     const ops = kind === 'undo' ? one.undo : one.redo;
-    if (ops.length && brokenRev.current) { setError(editUnavailable); return Promise.resolve(); }
+    if (ops.length && brokenRev.current) { setError(editUnavailable); return Promise.resolve(false); }
     const drop = (why: string | null) => { if (why && why !== editUnavailable) setSteps((s) => dropStep(s, one)); };
-    if (one.outside && !ops.length) return runOutside(one, kind).then(() => {});
+    if (one.outside && !ops.length) return runOutside(one, kind);
     /* film.html and another file: the other file first, both ways (it can be refused: written since), film.html only
        once it is written, so the two never disagree */
-    if (one.outside) return runOutside(one, kind).then((ok) => (ok ? run(ops, kind).then(drop) : undefined));
+    if (one.outside) return runOutside(one, kind).then(async (ok) => {
+      if (!ok) return false;
+      const outside = one.outside!;
+      const why = await run(ops, kind, undefined, Boolean(outside.rollback));
+      if (why) {
+        if (outside.rollback) setError(await outside.rollback(why, kind === 'undo' ? 'redo' : 'undo'));
+        else if (!outside.retryOnFailure) drop(why);
+        return false;
+      }
+      if (outside.retryOnFailure) setSteps((s) => moveStep(s, one, kind));
+      return true;
+    });
     /* nothing to apply (an edit that changed nothing): it only moves */
-    if (!ops.length) { setSteps((s) => moveStep(s, one, kind)); return Promise.resolve(); }
+    if (!ops.length) { setSteps((s) => moveStep(s, one, kind)); return Promise.resolve(true); }
     /* applied here at once: the next step can be taken now, its write queued after this one's */
     void run(ops, kind, undefined, false, one).then(drop);
-    return Promise.resolve();
+    return Promise.resolve(true);
   }, [run, runOutside, setSteps, editUnavailable]);
   /** An edit that writes other files first, and is a step only then (a color's files): an undo pressed meanwhile waits for it, and takes that edit back. */
   const held = useRef<Promise<unknown>>(Promise.resolve());
@@ -386,14 +412,16 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       const order: Array<[Step, 'undo' | 'redo']> = [];
       while (d.length > done && d.length) { const one = d[d.length - 1]!; order.push([one, 'undo']); u = [...u, one]; d = d.slice(0, -1); }
       while (d.length < done && u.length) { const one = u[u.length - 1]!; order.push([one, 'redo']); d = [...d, one]; u = u.slice(0, -1); }
-      for (const [one, kind] of order) await step(one, kind);
+      for (const [one, kind] of order) {
+        if (!await step(one, kind) && one.outside?.retryOnFailure) break;
+      }
     });
   }, [step]);
   /** `outside`: another file this edit changed too, made already; one undo takes both back (see Step). */
   const edit = useCallback((ops: Op[], label?: string, quiet?: boolean, outside?: OutsideStep) => run(ops, 'do', label, quiet, undefined, outside), [run]);
   /** An edit of another file, made already: kept as a step, so ⌘Z undoes it in turn with the film's. */
   const record = useCallback((label: string, outside: OutsideStep) => {
-    setSteps((s) => pushStep(s, { undo: [], redo: [], label, at: Date.now(), outside }));
+    setSteps((s) => pushStep(beforeNewEdit(s), { undo: [], redo: [], label, at: Date.now(), outside }));
   }, [setSteps]);
   /** Reserve the undo step at the gesture, before the file has finished saving. A quick undo
    * waits behind the save and must never write an inverse for a rejected edit. */
@@ -403,7 +431,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
       undo: [], redo: [], label, at: Date.now(),
       outside: { redo: outside.redo, undo: async () => (await saved) ?? outside.undo() },
     };
-    const previous = stepsRef.current;
+    const previous = beforeNewEdit(stepsRef.current);
     const added = pushStep(previous, step);
     setSteps(() => added);
     queue.current = saved.then((why) => {

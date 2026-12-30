@@ -75,7 +75,10 @@ test('a point more on one of a curve\'s keyframes is one more on all of them, wh
   const own = fitCurve({ points: [[0, Math.fround(0.2)], [1, Math.fround(0.8)]], slopes: [0, 0] }, 'rgb');
   assert.ok(Math.abs(other[1]![1] - evalCurve(own, 0.5, 0.5)) < 1e-3, 'on its own curve');
   /* another before it on the second, then the first of the two taken away */
-  const with2 = editLayer(null, with1, 2, F, curve([other[0]!, [0.25, 0.1], ...other.slice(1)]), 'a')!.motion;
+  // The second curve starts at y=0.2. Never write a descending RGB segment to a CTF.
+  assert.throws(() => editLayer(null, with1, 2, F, curve([other[0]!, [0.25, 0.1], ...other.slice(1)]), 'a'), /y coordinate less/);
+  const with2 = editLayer(null, with1, 2, F, curve([other[0]!, [0.25, 0.3], ...other.slice(1)]), 'a')!.motion;
+  assert.deepEqual(points(with2, 1)[1], [0.25, 0.3]);
   assert.deepEqual([0, 1].map((k) => points(with2, k).map(([x]) => x)), [[0, 0.25, 0.5, 1], [0, 0.25, 0.5, 1]]);
   const less = editLayer(null, with2, 0, F, curve(points(with2, 0).filter((_, i) => i !== 2)), 'a')!.motion;
   assert.deepEqual([0, 1].map((k) => points(less, k).map(([x]) => x)), [[0, 0.25, 1], [0, 0.25, 1]]);

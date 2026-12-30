@@ -66,6 +66,25 @@ test('whites, blacks, brilliance, vibrance and fade: read back, each its own way
   assert.equal(elementsOf(withAdjust(late, Object.fromEntries(ADJUST_KEYS.map((k) => [k, 0])))).length, 0);
 });
 
+test('soft contrast opens up midtones but retains more separation at both ends than normal contrast', () => {
+  const normal = withAdjust(null, { contrast: 75 });
+  const soft = withAdjust(null, { 'soft-contrast': 75 });
+  const flat = withAdjust(null, { 'soft-contrast': -75 });
+  const grey = (/** @type {string} */ text, /** @type {number} */ n) => shown(text, [n, n, n])[1];
+  const middle = (/** @type {string} */ text) => grey(text, 0.5) - grey(text, 0.3);
+  assert.ok(middle(soft) > 0.24 && middle(flat) < 0.19);
+  assert.ok(Math.abs(middle(soft) - middle(normal)) < 0.01, 'matched midtone strength');
+  assert.ok(grey(soft, 0.04) > grey(normal, 0.04) + 0.01, 'more shadow detail');
+  assert.ok(grey(soft, 0.97) < grey(normal, 0.97) - 0.005, 'highlight headroom');
+  assert.equal(adjustOf(normal)['soft-contrast'], 0);
+  assert.equal(withAdjust(normal, { 'soft-contrast': 0 }), normal);
+  const old = withCurves(withAdjust(normal, { shadows: 26 }), { red: [[0, 0], [0.5, 0.6], [1, 1]] });
+  const both = withAdjust(old, { 'soft-contrast': 75 });
+  assert.equal(adjustOf(both).contrast, 75);
+  assert.equal(adjustOf(withAdjust(both, { highlights: 20 }))['soft-contrast'], 75);
+  assert.equal(withAdjust(both, { 'soft-contrast': 0 }), old, 'reset leaves the curve and other controls intact');
+});
+
 test('every slider at each end of its range writes a file the engine takes', () => {
   for (const k of ADJUST_KEYS) {
     for (const v of [ADJUST_RANGE[k].min, ADJUST_RANGE[k].max]) {
@@ -259,4 +278,24 @@ test('the saturation of the dark, the middle and the bright parts, each by itsel
   assert.deepEqual(elementsOf(t).map((e) => e.name), ['adjust', 'zone-saturation', 'adjust-vibrance']);
   assert.deepEqual([zoneSaturationOf(t).shadows, adjustOf(t).saturation, adjustOf(t).vibrance], [30, 10, 20]);
   assert.ok(isEmptyLayer(withZoneSaturation(withZoneSaturation(null, { shadows: 30 }), { shadows: 0 })));
+});
+
+test('withCurves and withHueCurves reject non-monotone curves before writing invalid CTF XML', () => {
+  assert.throws(
+    () => withCurves(null, { master: [[0, 0], [0.4, 0.8], [0.7, 0.3], [1, 1]] }, 't'),
+    /master curve:.*y coordinate less than the previous one/i,
+  );
+  assert.throws(
+    () => withHueCurves(null, { hueHue: [[0, 0], [0.1666667, 0.1666667], [0.35, 0.63], [0.5, 0.5], [0.6666667, 0.6666667], [0.8333333, 0.8333333]] }, 't'),
+    /hueHue curve:.*y coordinate less than the previous one/i,
+  );
+  assert.throws(
+    () => withHueCurves(null, { satSat: [[0, 0], [0.4, 0.8], [0.7, 0.3], [1, 1]] }, 't'),
+    /satSat curve:.*y coordinate less than the previous one/i,
+  );
+  // Valid monotone hueHue and master curves still serialize and parse back cleanly
+  const okHue = withHueCurves(null, { hueHue: [[0, 0], [0.1666667, 0.2], [0.35, 0.42], [0.5, 0.5], [0.6666667, 0.6666667], [0.8333333, 0.8333333]] }, 't');
+  assert.doesNotThrow(() => parseColorTransform(okHue, 't.ctf'));
+  const okRgb = withCurves(null, { master: [[0, 0], [0.4, 0.5], [0.7, 0.75], [1, 1]] }, 't');
+  assert.doesNotThrow(() => parseColorTransform(okRgb, 't.ctf'));
 });

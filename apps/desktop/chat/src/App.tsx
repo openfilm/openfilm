@@ -123,6 +123,7 @@ import { askOf } from './lib/tag-asks';
 import { useWatchedLinks } from './lib/use-watched-links';
 import { isSpeaking, useSpoken } from './lib/voice';
 import { givenAfter, prepareSkillPages } from './lib/skill-pages';
+import { colorNoticeDisplay, COLOR_NOTICE_MERGE_MS, buildColorNoticeMessage, shouldAutoReplyColorNotice, type ColorNoticeInput } from './lib/color-notice';
 import { ChatProjectContext, WaitingContext } from './lib/developer';
 
 const NO_ITEMS: TranscriptItem[] = [];
@@ -875,6 +876,51 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     });
   }), [takeStudioRefs]);
 
+  /*
+   * Studio's notice that the person deleted an AI colour filter (lib/host.ts notifyAgent, lib/color-notice): deletions are
+   * collected over a short quiet spell, then the agent is asked to reply in the conversation shown once the project
+   * matches, a conversation is shown, nothing is being answered there, the person was active within 15 minutes and the
+   * chat is online. The user's own sends refresh the activity time (sendMessage below).
+   */
+  const lastActivityRef = React.useRef(Date.now());
+  const colorNoticesRef = React.useRef<ColorNoticeInput[]>([]);
+  const colorNoticeTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const sendMessageNow = React.useRef<((message: ChatMessage) => unknown) | null>(null);
+  const latestForNotice = React.useRef({ sessionId, agent, projectId: project.id, projectKey, online });
+  latestForNotice.current = { sessionId, agent, projectId: project.id, projectKey, online };
+  React.useEffect(() => {
+    const stop = app.onAgentNotice?.((request) => {
+      colorNoticesRef.current.push({ ...request });
+      if (colorNoticeTimer.current !== null) clearTimeout(colorNoticeTimer.current);
+      colorNoticeTimer.current = setTimeout(() => {
+        colorNoticeTimer.current = null;
+        const pending = colorNoticesRef.current.splice(0);
+        if (!pending.length) return;
+        const latest = latestForNotice.current;
+        const matching = pending.filter((notice) => !notice.projectId || notice.projectId === latest.projectId);
+        const hasConversation = loadSessions(latest.projectKey).some((session) => session.id === latest.sessionId);
+        const hasActiveTurn = chatTurns(latest.projectKey).some((entry) => entry.turn.sessionId === latest.sessionId && isActive(entry.turn))
+          || runningLocalTurns(latest.projectKey).some((entry) => entry.sessionId === latest.sessionId && isActive(entry.turn));
+        if (!shouldAutoReplyColorNotice({
+          projectIdMatches: matching.length > 0 && matching.length === pending.length,
+          hasConversation, hasActiveTurn, idleMs: Date.now() - lastActivityRef.current, online: latest.online,
+        })) return;
+        const built = buildColorNoticeMessage({
+          titles: matching.map((notice) => notice.title), summaries: matching.map((notice) => notice.summary ?? ''),
+        });
+        void sendMessageNow.current?.({
+          id: makeLocalAgentTurnId(), sessionId: latest.sessionId, agent: latest.agent,
+          instruction: built.instruction, display: colorNoticeDisplay(built.displayText),
+          refs: [], skills: [], files: [],
+        });
+      }, COLOR_NOTICE_MERGE_MS);
+    });
+    return () => {
+      stop?.();
+      if (colorNoticeTimer.current !== null) { clearTimeout(colorNoticeTimer.current); colorNoticeTimer.current = null; }
+    };
+  }, []);
+
   /* Studio's things pasted into the composer, or dropped on its words: pills there */
   const onTransferReferences = React.useCallback((data: DataTransfer) => {
     const refs = studioRefsFromTransfer(data), taken = refs.length ? refs : videoLinks.pasted(data);
@@ -1373,6 +1419,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   async function sendMessage(message: ChatMessage, files: DesktopAttachment[] = message.files,
     { recovery, retrying, input }: { recovery?: ChatTurn; retrying?: boolean; input?: { turn: LocalAgentTurn; behavior: 'steer' | 'followUp'; draft?: ComposerDraft } } = {}): Promise<void> {
+    lastActivityRef.current = Date.now();
     const { id, sessionId: conversation, agent: by, instruction, display, refs } = message;
     const session = loadSessions(projectKey).find((s) => s.id === conversation);
     const agentSession = session?.agentSessions?.[by] ?? null;
@@ -1469,6 +1516,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     }
     return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, recovery, message }), prepared, message, files);
   }
+  sendMessageNow.current = sendMessage;
 
   function submitFollowUp(): void {
     submitWithQuotes(quoteDrafts);

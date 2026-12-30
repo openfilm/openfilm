@@ -383,6 +383,11 @@ export interface StudioHost {
    */
   ask?: (request: { text: string; refs: Reference[] }) => void;
   /**
+   * A notice for the chat's agent, written by Studio (the film plugin: the person deleted an AI colour filter): told to
+   * the chat without opening its column; the chat decides whether the agent answers at once.
+   */
+  notifyAgent?: (request: { projectId?: string; title: string; summary?: string }) => void;
+  /**
    * A picture of part of the window as it is on screen (`rect` in the page's pixels: the viewer's picture, as a cover
    * starts from it), a JPEG as a data URL at the screen's pixels, a PNG with `lossless` (a picture kept as a cover's, drawn
    * again pixel for pixel); null when it cannot be taken. Overlays marked `data-capture-hide` step aside

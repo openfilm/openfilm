@@ -37,8 +37,8 @@ import {
 import { usePreviewRenders } from '../editor/use-preview-renders';
 import { previewPauseFor, type PreviewPause } from '../lib/preview-renders';
 import { isCoverPath } from '../lib/picture-files';
-import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost, type PeopleState } from '../lib/color-files';
-import { apartPaths, draftOf, filterWrite, keptApart, lookOf, lookPaths, lookWrite, type ClipLook } from '../lib/clip-color';
+import { STANDARD, colorFilesChanged, readColorTexts, writeColorFiles, type ColorHost, type PeopleState, recordPanelColorProvenance } from '../lib/color-files';
+import { draftOf, filterWrite, lookOf, lookPaths, lookWrite, canWriteColorFiles, prepareColorWrite, type ColorClip, type ColorText } from '../lib/clip-color';
 import { chainOf, filterUrl } from 'openfilm/color';
 import { replaceClip, type ReplaceFamily } from '../lib/clip-replace';
 import { failedPageAt, failedPagesOf } from '../lib/page-failures';
@@ -112,7 +112,7 @@ import { followReader } from './inspector-follow';
 import { FilmInspector, type ClipMotionHost as InspectorMotion, type ManySpeed } from './FilmInspector';
 import { Timeline, timelineFitHeight, timelineMinimumHeight, type ClipLanes, type MotionKeyEase, type MotionKeysHost, type TimelineCommands, type TimelineHistory } from './Timeline';
 import { AddedTabs, AddedToSections, type AddedRows, type AddedTab } from './InspectorWorkspace';
-import { trackHeightsOf } from '../lib/track-heights';
+import { OVERLAY_TRACK_H, trackHeightsOf } from '../lib/track-heights';
 import { useEditorTools } from './use-editor-tools';
 import { trackFlagStep, type SessionTimeline } from './OperationHistory';
 import { MarkButton, ViewerBar } from './ViewerBar';
@@ -142,7 +142,7 @@ import {
   isLayerClipboardKey, LAYER_CLIPBOARD_EVENT, PASTE_OFFSET, pasteGoals, pasteOffset, readLayerClipboard, whyNowhere, writeLayerClipboard, type CopiedLayers,
   type LayerClipboard,
 } from '../lib/layer-clipboard';
-import { clipMoved, copiedClips, copiedFor, keyframesFor, useCopiedClips } from '../lib/clip-clipboard';
+import { clipMoved, copiedClips, copiedFor, copyColors, keyframesFor, movedColors, pasteWithColors, useCopiedClips, type ColorCopy } from '../lib/clip-clipboard';
 import { useProjectTimelineFit } from '../lib/timeline-fit';
 import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type PasteItem, type PasteLayer, type PastedPage } from '../lib/layer-paste';
 import { pasteTargets, targetById } from '../lib/layer-paste-target';
@@ -159,6 +159,17 @@ import { nextOverrides, overrideOf, type OverrideGeometry, type OverrideTarget }
 /* Studio's public interface for what it offers (the app's chat, its commands, the edit's `add`, Settings), and the
    shell's frame and wiring, OpenFilm-internal, for the rest */
 import { blocks, chat, fileRef, frameUrl, lettersOf, onCommand, openSettings, provide, showProjectHere, stillUrl } from 'openfilm/studio';
+import { gradeZh } from '../i18n/grading.zh-CN.ts';
+import { beginColorWrite, colorWriteIsActive, endColorWrite, readColorWriteRecovery, resumeColorWrite } from '../lib/color-write-recovery';
+import { createColorCompare, flagsForMode, nextAfterShiftD } from '../lib/color-compare';
+import { createColorAssist, samePlaybackLine } from '../lib/color-assist';
+import { ColorStageAssist } from './ColorStageAssist';
+import { SelectiveColorPasteDialog } from './color-batch2-cards';
+import { frameCanvas, type FrameSample, type MatchReference } from '../lib/match-frame';
+import { colorLayerRows, shouldBlockColorFilterKey, type ColorFilterTrackView, type TimedColors } from '../lib/color-filter-pills';
+import { ColorLayerInspector } from './TimedColorLayers';
+import type { ColorLayer } from '@openfilm/film/film-doc';
+import { useColorFilterActions, useColorFilterTrack } from '../lib/use-color-filter-track';
 
 /** How far a caption track's translation sits above it (% of the frame): about a line. */
 const TRANSLATION_LIFT_PCT = 7;
@@ -176,6 +187,7 @@ const MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator
 /** How long the pages' reports of their lengths are gathered before the timeline is laid out again for them. */
 const SPANS_SETTLE_MS = 120;
 const TIMELINE_H = 200;
+const colorStripHost = (track: TimelineTrack) => !track.folded && track.role !== 'audio' && !track.captions;
 const TIMELINE_SHARE = 0.45;
 const TIMELINE_SPARE = 48;
 
@@ -459,11 +471,39 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* loop playback (⇧L, the viewer's button): the range marked, else the whole film, over and over */
   const [loop, setLoop] = React.useState(false);
   /* the picture's videos shown as their files are, their color grades left off: a before and after (⇧D) */
-  const [ungraded, setUngraded] = React.useState(false);
   /** Mark is on: every box drawn on the picture points at that part of it in the app's chat; off, a box selects. */
   const [marking, setMarking] = React.useState(false);
   /** The safe-area lines over the picture: a key alone shows them, and they are gone the next time the film is opened. */
   const [safeArea, setSafeArea] = React.useState(false);
+  const [compare] = React.useState(createColorCompare);
+  const [assist] = React.useState(createColorAssist);
+  const [reference, setReference] = React.useState<MatchReference | null>(null);
+  const [paired, setPaired] = React.useState(false);
+  const { mode: compareMode, split: compareSplit } = React.useSyncExternalStore(compare.subscribe, compare.getSnapshot);
+  const { ungraded, split: splitAt } = flagsForMode(compareMode, compareSplit);
+  const applyCompareMode = compare.setMode;
+  const splitOverlayRef = React.useRef<HTMLDivElement | null>(null);
+
+  const startSplitDrag = React.useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const updateFromClientX = (clientX: number) => {
+      const rect = splitOverlayRef.current?.getBoundingClientRect();
+      if (!rect || rect.width <= 0) return;
+      applyCompareMode('split', (clientX - rect.left) / rect.width);
+    };
+    updateFromClientX(e.clientX);
+    const onMove = (ev: PointerEvent) => updateFromClientX(ev.clientX);
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  }, [applyCompareMode]);
   const loopRef = React.useRef(loop);
   loopRef.current = loop;
   /* the speed picked in the viewer's playback settings: what plays once a J/K/L shuttle is let go */
@@ -837,8 +877,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      written: a layer pasted into it, or the agent's edit), and when a page that came on is shown (it is in the tree
      only once drawn; the picture says so, and nothing else is rebuilt for it) */
   const [pageShown, setPageShown] = React.useState(0);
-  /* the picture drawn again (a reload) is told again whether its grades are left off */
-  React.useEffect(() => { void preview.current?.stage?.('compare', { off: ungraded, split: null }); }, [ungraded, pageShown]);
+  /* Send the comparison to the stage before the exposure effect requests its first frame, also after a reload. */
+  React.useLayoutEffect(() => { void preview.current?.stage?.('compare', { off: ungraded, split: splitAt }); }, [ungraded, splitAt, pageShown]);
   const layersKey = React.useMemo(() => ({}), [film.film, info, pageShown]); // eslint-disable-line react-hooks/exhaustive-deps
   /* a file's length draws a clip that plays to its end before the preview places it (a split's second half, a drop);
      a video file that is a sound alone (a song kept as an .mp4) is drawn as a sound */
@@ -1107,10 +1147,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const closeInspector = React.useCallback(() => setInspectorOpen(false), [setInspectorOpen]);
   /* the timeline fits its tracks (not taller than they need, up to 45% of the window) unless the person dragged it */
   const sizingTracks = film.film ? timelineTracks : baseTracks;
+  const colorRows = React.useMemo(() => colorLayerRows(film.film?.colorLayers ?? []), [film.film?.colorLayers]);
+  const colorStripH = Math.max(1, colorRows.length) * OVERLAY_TRACK_H;
   const fitTimelineHeight = React.useRef<number>(TIMELINE_H);
   if (!pendingDrops.length) {
     const cap = Math.round(window.innerHeight * 0.45);
-    fitTimelineHeight.current = Math.max(TIMELINE_H, Math.min(timelineFitHeight(sizingTracks), cap));
+    const fit = timelineFitHeight(sizingTracks) + (sizingTracks.some(colorStripHost) ? colorStripH : 0);
+    fitTimelineHeight.current = Math.max(TIMELINE_H, Math.min(fit, cap));
   }
   /* one height for the project's timelines kept in the window: the editor keeps its place from one to another */
   const timelineFit = useProjectTimelineFit(loaded?.outer?.kind === 'timeline' ? loaded.outer.id : projectId, projectId, fitTimelineHeight.current);
@@ -1142,8 +1185,46 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const [pickedFar, setPickedFar] = React.useState<MediaSources | null>(null);
   /* what the inspector shows: the selection, the cues picked ('captions'), captions being made ('make-captions', the
      timeline's 字幕), or a file of the media */
-  const [inspectorContent, setInspectorContent] = React.useState<'selection' | 'captions' | 'make-captions' | WorkspaceResource>('selection');
+  const [inspectorContent, setInspectorContent] = React.useState<'selection' | 'captions' | 'make-captions' | 'color-layer' | WorkspaceResource>('selection');
+  const [colorLayerId, setColorLayerId] = React.useState<string | null>(null);
   const subs = useFilmSubtitles(projectId);
+  /* Refresh shot corrections on film events and record a single undo step for each successful edit. */
+  const colorFilterState = useColorFilterTrack(projectId);
+  const colorFilterNotify = React.useCallback((message: string, kind?: 'info' | 'error') => {
+    if (kind === 'error') toast.showError(message); else toast.show(message);
+  }, [toast]);
+  const paramSteps = React.useRef(new WeakSet<() => Promise<string | null>>());
+  const colorFilterActions = useColorFilterActions({
+    projectId,
+    record: film.record,
+    commitParam(label, step) {
+      paramSteps.current.add(step.redo);
+      return film.commitOutside(label, step);
+    },
+    previewParam(entry, text, drag, linkedTexts) {
+      // Keep the clip's input, other looks, and output in their original order.
+      for (const track of filmRef.current?.tracks ?? []) for (const clip of track.clips) {
+        if (!clip.id || !entry.scopeClipIds.includes(clip.id)) continue;
+        const files = chainOf(clip.style);
+        if (!files.includes(entry.layerPath)) continue;
+        const draft = text == null ? { written: true } : { files, texts: { [entry.layerPath]: text, ...linkedTexts }, drag: drag ?? null };
+        void preview.current?.stage?.('grade', { id: clip.id, draft });
+      }
+    },
+    refreshFilm: film.refresh,
+    refreshFilters: colorFilterState.refresh,
+    notify: colorFilterNotify,
+  });
+  const colorFilterClipChains = React.useMemo(() => {
+    const out = new Map<string, string[]>();
+    for (const track of film.film?.tracks ?? []) {
+      for (const clip of track.clips ?? []) {
+        if (!clip || !clip.id) continue;
+        out.set(clip.id, chainOf(clip.style));
+      }
+    }
+    return out;
+  }, [film.film]);
   /** Cues of a caption track picked (on its row, or on the picture): their look and words in the inspector. */
   const showCaptionLook = React.useCallback(() => {
     // The second press can land on the picture after the inspector moves the cue.
@@ -1418,7 +1499,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const step = await writeColorFiles(projectId, files);
       if (typeof step === 'string') return step;
       const failed = asked.length ? await editBlocks(asked as ClipEdit[], false, step) : (filmRecord('plugin.cut.history.stepEdit', step), null);
-      if (failed) { await step.undo(); return failed; }
+      if (failed) return step.rollback(failed);
       /* a clip whose style changed, or whose style names a file written, is shown graded as written once that is
          drawn, its draft until then */
       const named = new Set(files.map((f) => f.path));
@@ -1491,23 +1572,29 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
 
   /* ── a clip's attributes copied onto others (lib/clip-attrs, ⌘⇧C / ⌘⇧V) ── */
   const [copiedAttrs, setCopiedAttrs] = React.useState<CopiedAttrs | null>(null);
-  const copiedColorRef = React.useRef<Promise<ClipLook | null> | null>(null);
-  const [pasteAttrsOpen, setPasteAttrsOpen] = React.useState(false);
+  const copiedColorRef = React.useRef<{ clip: ColorClip; name: string; text: Promise<ColorText> } | null>(null);
+  const [selectiveAttrs, setSelectiveAttrs] = React.useState(false);
+  // The modal can release the selection. Resolve its original targets against the current film on paste.
+  const [attrTargets, setAttrTargets] = React.useState<ReadonlySet<string> | null>(null);
   const filmClipOf = React.useCallback((id: string) => filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id) ?? null, []);
   const copyAttrs = React.useCallback((blocks: readonly TimelineBlock[]) => {
     const block = blocks.find((b) => b.clipId && filmClipOf(b.clipId));
     const clip = block ? filmClipOf(block.clipId!) : null;
     if (!block || !clip) { toast.show(t('plugin.cut.clipAttrs.selectFirst')); return; }
-    const attrs = attrsOf(clip, { block, ...(filmRef.current?.keyframes ? { keyframes: filmRef.current.keyframes } : {}) });
+    const attrs = attrsOf(clip, { block, includePlainColor: true, ...(filmRef.current?.keyframes ? { keyframes: filmRef.current.keyframes } : {}) });
     setCopiedAttrs(attrs);
     /* its color is files of the project: read now, as the rest of the copy is */
-    copiedColorRef.current = attrs.color?.graded ? readColorTexts(projectId, lookPaths({ id: clip.id, style: clip.style })).then((text) => lookOf({ id: clip.id, style: clip.style }, text)) : null;
+    const source = { id: clip.id, style: clip.style };
+    copiedColorRef.current = attrs.color && attrs.shot ? {
+      clip: source, name: block.title || clip.id, text: readColorTexts(projectId, lookPaths(source)),
+    } : null;
     toast.show(t('plugin.cut.clipAttrs.copied'));
   }, [filmClipOf, projectId, toast, t]);
   const askPasteAttrs = React.useCallback((blocks: readonly TimelineBlock[]) => {
     if (!copiedAttrs) { toast.show(t('plugin.cut.clipAttrs.nothing')); return; }
     if (!blocks.some((b) => b.clipId && b.loc)) { toast.show(t('plugin.cut.clipAttrs.selectFirst')); return; }
-    setPasteAttrsOpen(true);
+    setSelectiveAttrs(false);
+    setAttrTargets(new Set(blocks.flatMap((b) => b.clipId && b.loc && !b.cue ? [b.clipId] : [])));
   }, [copiedAttrs, toast, t]);
 
   /* ── fades and transitions: each clip's fades (its `overrides`' own entry), and the transitions they make ── */
@@ -1935,15 +2022,18 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
      the captions copied, as their files had them (a cue cut is pasted from these): the page's clipboard's */
   const copyBlocks = React.useCallback((blocks: readonly TimelineBlock[]) => {
     const clips = new Map((filmRef.current?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => [c.id, c] as const)));
+    const copied = new Map(blocks.flatMap((b) => {
+      const clip = b.clipId ? clips.get(b.clipId) : undefined;
+      return clip ? [[clip.id, structuredClone(clip)] as const] : [];
+    }));
     copiedClips.set({
       project: projectId,
       folder: timelineFolder,
       items: clipboardItemsOf(blocks, timelineTracks),
       sourceTracks: clipboardTracksOf(timelineTracks),
-      clips: new Map(blocks.flatMap((b) => {
-        const clip = b.clipId ? clips.get(b.clipId) : undefined;
-        return clip ? [[clip.id, structuredClone(clip)] as const] : [];
-      })),
+      clips: copied,
+      colors: timelineFolder === null ? undefined : copyColors(copied.values(), path =>
+        filmApi.readPage(loaded?.outer?.id ?? projectId, srcOutOf(path, timelineFolder))),
       cues: new Map(blocks.flatMap((b) => {
         const vtt = b.cue ? captionTrackNow(projectId, b.cue.src) : null;
         const cue = vtt?.cues.find((c) => c.id === b.cue!.id);
@@ -1952,7 +2042,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       keyframes: { ...(filmRef.current?.keyframes ?? {}) },
     });
     keepLayerBoard(null);
-  }, [timelineTracks, keepLayerBoard, projectId, timelineFolder]);
+  }, [timelineTracks, keepLayerBoard, projectId, timelineFolder, loaded?.outer?.id]);
   /**
    * Layers copied (⌘C, the menus): per page clip, each as writing it into a page needs it (plugins/film/server/stage.js
    * `layerSource`). Null, or why not.
@@ -2191,6 +2281,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const ops = pasteEdit(all, timelineTracks, editModel(), parked?.atMs ?? atMs, lane, { mode: 'place', pointed, sourceTracks, elsewhere: other, ...switchesOf(prefs) });
     if (!ops) return Promise.resolve(t('plugin.cut.timeline.trackLocked'));
     const gone = new Set(cut.map((item) => item.clipId));
+    const current = filmRef.current;
+    const used = moved && board.colors ? new Set((current?.tracks ?? []).flatMap(tr => tr.clips.map(c => c.id))) : null;
+    const files: ColorCopy[] = [];
     const pasted: Clip[] = [];
     const written = ops.map((op): Op => {
       if (op.op !== 'insert' || !op.from || !gone.has(op.from)) return op;
@@ -2199,8 +2292,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const kept = board.cues.get(from);
       if (kept) return { ...rest, clip: cueStandIn(from, (kept.cue.end - kept.cue.start) * 1000) as never };
       const copy = structuredClone(board.clips.get(from)!);
-      const { id: _id, ...clip } = moved && board.folder !== null && timelineFolder !== null ? clipMoved(copy, board.folder, timelineFolder) : copy;
       pasted.push(copy);
+      const local = moved && board.folder !== null && timelineFolder !== null
+        ? clipMoved(copy, board.folder, timelineFolder, used ? movedColors(copy, used, files) : undefined) : copy;
+      if (used) return { ...rest, clip: local };
+      const { id: _id, ...clip } = local;
       return { ...rest, clip };
     });
     /* from another film: the keyframes its clips play, where this one has none of that name */
@@ -2209,7 +2305,20 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const writing = parked && { state: 'writing' as const, atMs: parked.atMs };
     if (writing) setTailPaste(writing);
     else if ('lane' in target) setTailPaste(null);
-    const saved = edit(keys ? [...written, keys] : written, 'plugin.cut.history.stepPaste');
+    const inserts = keys ? [...written, keys] : written;
+    const label = 'plugin.cut.history.stepPaste';
+    const save = () => {
+      if (!files.length) return edit(inserts, label);
+      // One undo step owns the copied grades and any captions that travel with them.
+      const split = current && cueEditOf(current as never, inserts, src => captionTrackNow(projectId, src), board.cues);
+      if (!split) return Promise.resolve(t('plugin.cut.captionTrack.onlyCues'));
+      return filmHold(pasteWithColors(board.colors, files,
+        writes => writeColorFiles(projectId, writes),
+        () => writeCaptionTracksWith(projectId, split.files),
+        step => filmRef.current === current ? edit(split.ops, label, true, step) : Promise.resolve(t('plugin.cut.timeline.editFail')),
+      ));
+    };
+    const saved = save();
     if (!writing) return saved;
     const mediaStarts = new Set(ops.flatMap((op) =>
       op.op === 'insert' && op.at != null && !isCueClip(op.from) ? [Math.round(op.at * 1000)] : []));
@@ -2220,7 +2329,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       setTailPaste((now) => now === writing ? next : now);
       return error;
     });
-  }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, t, toast, projectId, timelineFolder, tailPaste]);
+  }, [pasteHere, clipboard, timelineTracks, selectedClips, pasteLayers, editModel, edit, filmHold, t, toast, projectId, timelineFolder, tailPaste]);
   /** Room for clips dropped onto a track (an insert pushes on, an overwrite cuts out): after the inserts, in one edit. */
   const roomFor = React.useCallback((spans: { track: number | { insert: number } | undefined; atSec: number; durMs: number }[], mode?: EditMode): Op[] => {
     const onTracks = spans.flatMap((s) => (typeof s.track === 'number' ? [{ track: s.track, startMs: Math.round(s.atSec * 1000), endMs: Math.round(s.atSec * 1000) + s.durMs }] : []));
@@ -4282,14 +4391,103 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   const editTracks = React.useMemo(() => shownTracks.map((tr) => (tr.blocks.some((b) => b.clipId) ? { ...tr, blocks: tr.blocks.map((b) => withTimelineName(withKeyMarks(b))) } : tr)), [shownTracks, withKeyMarks, withTimelineName]);
   /* what is tried from the Library laid on them: drawn, never edited */
   const laidTracks = React.useMemo(() => cutHand.laid(editTracks), [cutHand, editTracks]);
+  // The ledger can confirm an enable before the queued film refresh supplies its URL.
+  // Keep the bypassed slot visible until that URL arrives, never after removal or a split.
+  const previousFilters = React.useRef(colorFilterState.entries);
+  const visibleFilters = React.useMemo(() => {
+    const current = colorFilterState.entries;
+    let result = current;
+    for (const entry of Object.values(previousFilters.current)) {
+      const next = current[entry.filterId];
+      if (!next || !entry.disabledClipIds?.length) continue;
+      const waiting = entry.disabledClipIds.filter(id => next.scopeClipIds.includes(id) && !next.disabledClipIds.includes(id)
+        && colorFilterClipChains.has(id) && !colorFilterClipChains.get(id)!.includes(next.layerPath));
+      if (!waiting.length) continue;
+      if (result === current) result = { ...current };
+      result[next.filterId] = { ...next, disabledClipIds: [...next.disabledClipIds, ...waiting] };
+    }
+    return result;
+  }, [colorFilterState.entries, colorFilterClipChains]);
+  React.useLayoutEffect(() => { previousFilters.current = visibleFilters; }, [visibleFilters]);
+  const selectedLayer = inspectorContent === 'color-layer' ? film.film?.colorLayers?.find(l => l.id === colorLayerId) : undefined;
+  const selectLayer = React.useCallback((id: string | null) => {
+    setColorLayerId(id);
+    setInspectorContent(id ? 'color-layer' : 'selection');
+    if (id) {
+      setSelectedKeys([]);
+      setPickedTransition(null);
+      setStageElement(null);
+      setInspectorOpen(true);
+    }
+  }, [setSelectedKeys, setInspectorOpen]);
+  const gradeFrame = React.useRef<number | null>(null);
+  const cancelGradeFrame = React.useCallback(() => {
+    if (gradeFrame.current != null) cancelAnimationFrame(gradeFrame.current);
+    gradeFrame.current = null;
+  }, []);
+  React.useEffect(() => cancelGradeFrame, [cancelGradeFrame]);
+  const previewLayer = React.useCallback((draft: ColorLayer | null) => {
+    cancelGradeFrame();
+    gradeFrame.current = requestAnimationFrame(() => {
+      gradeFrame.current = null;
+      const film = filmRef.current;
+      if (film) preview.current?.update(draft ? { ...film, colorLayers: film.colorLayers?.map(l => l.id === draft.id ? draft : l) } : film);
+    });
+  }, [cancelGradeFrame]);
+  const timedColors = React.useMemo<TimedColors>(() => {
+    const layers = film.film?.colorLayers ?? [];
+    return {
+      layers, rows: colorRows, selected: selectedLayer?.id, select: selectLayer, preview: previewLayer,
+      add() {
+        const endMs = Math.round(totalMs);
+        if (endMs <= 0) return;
+        const id = crypto.randomUUID();
+        void edit([{ op: 'color-layer', id, from: null, to: { id, startMs: 0, endMs, steps: [] } }], 'plugin.cut.history.stepColor');
+        selectLayer(id);
+      },
+      async save(from, to) {
+        cancelGradeFrame();
+        const why = await edit([{ op: 'color-layer', id: from.id, from, to }], 'plugin.cut.history.stepColor');
+        if (why) previewLayer(null);
+      },
+    };
+  }, [film.film?.colorLayers, colorRows, selectedLayer?.id, selectLayer, previewLayer, totalMs, edit, cancelGradeFrame]);
+  const colorFilterTrack = React.useMemo<ColorFilterTrackView>(() => ({
+    entries: visibleFilters,
+    clipChains: colorFilterClipChains,
+    actions: colorFilterActions,
+    timed: timedColors,
+    inspectShot() { setInspectorContent('selection'); setInspectorOpen(true); openSection('color-layers'); },
+  }), [visibleFilters, colorFilterClipChains, colorFilterActions, timedColors, setInspectorOpen]);
+  // One film-wide strip. Its visual host has no ownership of the layers.
+  const tracksForTimeline = React.useMemo<TimelineTrack[]>(() => {
+    const host = laidTracks.find(colorStripHost);
+    return laidTracks.map(track => track === host ? { ...track, colorStripH } : track);
+  }, [laidTracks, colorStripH]);
   const previewClip = React.useCallback((clipLoc: string, patch: Partial<MgTransform> | null) => clipPreviewRef.current?.(clipLoc, patch), []);
   const previewLook = React.useCallback((clipLoc: string, css: string | null) => lookPreviewRef.current?.(clipLoc, css), []);
   /* a video clip's color (inspector-color): shown on the picture as dragged, baked there from the files as changed;
      written as the files and film.html's styles in one undo step, the draft kept on the picture until that is drawn */
+  const sampleFrame = React.useCallback<NonNullable<ColorHost['sampleFrame']>>(async (clipId, maxSide = 384, purpose = 'final') => {
+    const block = blocksRef.current.find((b) => b.clipId === clipId);
+    const time = pictureAt(player.current.time()), ms = time * 1000;
+    if (!block || ms < block.startMs || ms >= block.endMs) return null;
+    const line = clock.line?.();
+    const sample = await preview.current?.stage?.('sampleColorFrame', { id: clipId, time, maxSide, purpose }) as FrameSample | null;
+    if (!sample || sample.clipId !== clipId || sample.purpose !== purpose || sample.time !== time ||
+        !selectedKeysRef.current.includes(clipId) || !blocksRef.current.some(b => b.clipId === clipId && b.src === block.src)) return null;
+    // A running clock advances normally. A seek, pause or different playback anchor invalidates the request.
+    if (line ? !samePlaybackLine(line, clock.line?.()) : player.current.playing || pictureAt(player.current.time()) !== time) return null;
+    if (!line && sample.currentTime != null &&
+        Math.abs(sample.currentTime * 1000 - sourceMsAt(block, ms - block.startMs)) > 1000 / exactRate(projectFps)) return null;
+    return sample;
+  }, [clock, pictureAt, projectFps]);
   const colorHost = React.useMemo<ColorHost>(() => ({
-    projectId,
+    projectId, lutEntries: visibleFilters, shotFilters: colorFilterTrack,
+    compare, assist,
     preview(write, ids) {
       for (const id of ids) void preview.current?.stage?.('grade', { id, draft: write ? draftOf(write, id) : null });
+      assist.bumpGrade();
     },
     scope: async (id, since) => (await preview.current?.stage?.('scope', { id, since })) ?? null,
     view(ids, layer) { for (const id of ids) void preview.current?.stage?.('colorView', { id, layer }); },
@@ -4305,35 +4503,43 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     commit: (asked, label, along) => filmHold((async () => {
       /* the clips in hand change, not one cut from them or copied of them that still wears their file */
       const all = (filmRef.current?.tracks ?? []).flatMap((tr) => tr.clips.map((c) => ({ id: c.id, style: c.style })));
-      const worn = apartPaths(asked, all), write = worn.length ? keptApart(asked, all, await readColorTexts(projectId, worn)) : asked;
-      const its = new Set([...asked.styles, ...asked.motions ?? []].map((w) => w.id)), drawn = new Set([...its, ...write.styles.map((w) => w.id)]);
+      const write = await prepareColorWrite(asked, all, paths => readColorTexts(projectId, paths));
+      const its = new Set([...asked.styles, ...asked.motions ?? []].map((w) => w.id));
       const check = () => {
         const tracks = filmRef.current?.tracks ?? [];
         if (tracks.some((tr) => tr.locked && tr.clips.some((c) => its.has(c.id)))) return t('plugin.cut.timeline.trackLocked');
         const clips = tracks.flatMap((tr) => tr.clips);
-        if (write.styles.some((w) => {
-          if (w.expect === undefined) return false;
-          const clip = clips.find((c) => c.id === w.id);
-          return !clip || (clip.style || null) !== w.expect;
+        if (!canWriteColorFiles(write, clips, id => {
+          const clip = clips.find(c => c.id === id);
+          return clip ? readMotion(clip, filmRef.current?.keyframes) : {};
         })) return t('plugin.cut.inspector.lutClipChanged');
         return clips;
       };
       const before = check();
       if (typeof before === 'string') return before;
-      const step = await writeColorFiles(projectId, write.files);
-      if (typeof step === 'string') return step;
-      const clips = check();
-      if (typeof clips === 'string') { await step.undo(); return clips; }
-      /* a clip's style before its keyframes, which are written into it */
-      const changed = [
-        ...write.styles.filter((w) => (clips.find((c) => c.id === w.id)?.style ?? null) !== w.style).map((w) => ({ clip: w.id, prop: 'style' as const, value: w.style as unknown })),
-        ...(write.motions ?? []).filter((w) => clips.some((c) => c.id === w.id)).map((w) => ({ clip: w.id, prop: 'motion' as const, value: (Object.keys(w.motion).length ? w.motion : null) as unknown })),
-      ];
-      const ops: Op[] = along ? along(changed) : changed.length ? [{ op: 'props', edits: changed as never }] : [];
-      const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
-      if (failed) { await step.undo(); return failed; }
-      for (const id of drawn) void preview.current?.stage?.('grade', { id, draft: { written: true } });
-      return null;
+      const interrupted = !along && !write.motions?.length ? write.styles.filter((w) => (before.find((c) => c.id === w.id)?.style ?? null) !== w.style)
+        .map((w) => ({ clip: w.id, before: before.find((c) => c.id === w.id)?.style ?? null, value: w.style })) : [];
+      const pending = interrupted.length ? beginColorWrite(projectId, film.rev, label, write, interrupted) : null;
+      try {
+        const step = await writeColorFiles(projectId, write.files, write.base);
+        if (typeof step === 'string') return step;
+        const clips = check();
+        if (typeof clips === 'string') return step.rollback(clips);
+        /* a clip's style before its keyframes, which are written into it */
+        const changed = [
+          ...write.styles.filter((w) => (clips.find((c) => c.id === w.id)?.style ?? null) !== w.style).map((w) => ({ clip: w.id, prop: 'style' as const, value: w.style as unknown })),
+          ...(write.motions ?? []).filter((w) => clips.some((c) => c.id === w.id)).map((w) => ({ clip: w.id, prop: 'motion' as const, value: (Object.keys(w.motion).length ? w.motion : null) as unknown })),
+        ];
+        const ops: Op[] = along ? along(changed) : changed.length ? [{ op: 'props', edits: changed as never }] : [];
+        const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
+        if (failed) return step.rollback(failed);
+        for (const id of its) void preview.current?.stage?.('grade', { id, draft: { written: true } });
+        assist.bumpGrade();
+        void recordPanelColorProvenance(projectId, write, label);
+        return null;
+      } finally {
+        if (interrupted.length) endColorWrite(pending, projectId);
+      }
     })()),
     motion(id) {
       const clip = filmRef.current?.tracks.flatMap((tr) => tr.clips).find((c) => c.id === id);
@@ -4355,21 +4561,54 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       if (!block || !path) return [];
       const still = pictureOf(block);
       if (PICTURE_FILE.test(path)) return still ? [still] : [];
-      const from = block.inMs ?? 0, length = (block.endMs - block.startMs) * (block.speed ?? 1);
-      return [0.15, 0.5, 0.85].map((k) => `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(path)}&ms=${Math.round(from + length * k)}&w=240`);
+      const length = block.endMs - block.startMs;
+      return [0.15, 0.5, 0.85].map((k) => `/api/projects/${encodeURIComponent(projectId)}/media?what=frame&path=${encodeURIComponent(path)}&ms=${Math.round(sourceMsAt(block, length * k))}&w=240`);
     },
+    match: { reference, setReference, paired, setPaired },
+    playhead: playheadHost,
+    async captureFrame(clipId, purpose = 'reference') {
+      try {
+        const sample = await sampleFrame(clipId, 768, purpose);
+        return sample ? frameCanvas(sample) : null;
+      } catch { return null; }
+    },
+    sampleFrame,
     others(ids) {
       return (filmRef.current?.tracks ?? []).flatMap((track) => (track.captions ? [] : track.clips.flatMap((c) => (
         filmClipKind(c) === 'video' && !ids.includes(c.id) ? [{ clip: { id: c.id, style: c.style }, name: blocksRef.current.find((b) => b.clipId === c.id)?.title ?? c.id }] : []))));
     },
-  }), [projectId, edit, filmRecord, filmHold, t, workModes, showWorkbench, pictureOf, pictureOfClips]);
+  }), [projectId, film.rev, visibleFilters, colorFilterTrack, compare, assist, edit, filmRecord, filmHold, t, workModes, showWorkbench, pictureOf, pictureOfClips, reference, paired, playheadHost, sampleFrame]);
+  const recoveredColorWrite = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const pending = readColorWriteRecovery(projectId);
+    if (!pending || colorWriteIsActive(projectId) || !film.film || !film.rev || recoveredColorWrite.current === pending.id) return;
+    recoveredColorWrite.current = pending.id;
+    void filmHold(resumeColorWrite(pending, { rev: film.rev, tracks: film.film.tracks }, async (edits, step) => {
+      const rev = await film.savedRevision();
+      const tracks = filmRef.current?.tracks ?? [];
+      if (rev !== pending.rev || pending.edits.some(({ clip, before }) => (tracks.flatMap((track) => track.clips).find((one) => one.id === clip)?.style ?? null) !== before)) {
+        return 'The timeline changed while the interrupted color save was being recovered.';
+      }
+      return edit([{ op: 'props', edits: edits as never }], pending.label, false, step ?? undefined);
+    })).then((result) => {
+      const zh = cutLanguage.startsWith('zh');
+      if (result.state === 'recovered') {
+        film.refresh();
+        showToast(zh ? gradeZh.recovered : 'Recovered the interrupted color save.');
+      } else if (result.state === 'blocked' || result.state === 'failed') {
+        showToast(result.state === 'blocked'
+          ? (zh ? gradeZh.laterChanges : 'The interrupted color save was not applied over later changes. Please review the grade.')
+          : (zh ? gradeZh.recoveryFailed : 'The interrupted color save could not be recovered. Please review and save it again.'));
+      }
+    });
+  }, [projectId, film.film, film.rev, film.refresh, film.savedRevision, filmHold, edit, showToast, cutLanguage]);
   /* the ticked attributes of the copy put onto the clips in hand, as one step: how fast they play first (what follows on
      their tracks may move), then all that is written into each, its color last, with its files */
   const doPasteAttrs = React.useCallback(async (groups: ReadonlySet<AttrGroup>) => {
-    setPasteAttrsOpen(false);
+    setAttrTargets(null);
     const attrs = copiedAttrs;
-    const onto = selectedClips.flatMap((b) => {
-      const clip = b.clipId && b.loc && b.clipId !== attrs?.from ? filmClipOf(b.clipId) : null;
+    const onto = blocksRef.current.flatMap((b) => {
+      const clip = b.clipId && b.loc && !b.cue && attrTargets?.has(b.clipId) && b.clipId !== attrs?.from ? filmClipOf(b.clipId) : null;
       return clip ? [{ block: b, loc: b.loc!, clip }] : [];
     });
     if (!attrs || !onto.length) return;
@@ -4399,10 +4638,14 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         const ops = step(edits);
         failed = ops.length ? await edit(ops, label) : null;
       } else {
-        const look = await copiedColorRef.current ?? { layer: null, after: [], finish: Object.fromEntries(Object.entries(attrs.color!.finish).flatMap(([k, v]) => (v ? [[k, v]] : []))) };
+        const before = shots.map(({ id, style }) => ({ id, style }));
+        const source = copiedColorRef.current;
+        const [snapshot, text] = await Promise.all([source?.text, readColorTexts(projectId, before.flatMap(lookPaths))]);
+        const copied = source && snapshot && attrs.color?.graded ? lookOf(source.clip, snapshot) : null;
+        const look = copied ?? { layer: null, after: [], finish: Object.fromEntries(Object.entries(attrs.color!.finish).flatMap(([k, v]) => (v ? [[k, v]] : []))) };
         const styled = new Map(edits.filter((e) => e.prop === 'style').map((e) => [e.clip, e.value as string | null]));
-        const clips = shots.map((c) => ({ id: c.id, style: (styled.has(c.id) ? styled.get(c.id) : c.style) ?? undefined }));
-        const write = lookWrite(clips, look, await readColorTexts(projectId, clips.flatMap(lookPaths)), STANDARD);
+        const clips = before.map((c) => ({ id: c.id, style: (styled.has(c.id) ? styled.get(c.id) : c.style) ?? undefined }));
+        const write = lookWrite(clips, look, text, STANDARD, before);
         const of = new Set(shots.map((c) => c.id));
         /* a clip's style before its keyframes, which are written into it */
         failed = await colorHost.commit(write, label, (styles) => step([
@@ -4411,7 +4654,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       }
     } catch (e) { failed = e instanceof Error ? e.message : String(e); }
     if (failed) toast.showError(failed);
-  }, [copiedAttrs, selectedClips, filmClipOf, manySpeedOf, edit, colorHost, projectId, toast, t]);
+  }, [copiedAttrs, attrTargets, filmClipOf, manySpeedOf, edit, colorHost, projectId, toast, t]);
   /* the inspector's Crop: crop mode on the picture, for the video or still in hand there */
   const startStageCrop = React.useCallback(() => { stageControl.current?.startCrop(); }, []);
   const editStageMask = React.useCallback((session: MaskSession | null) => { stageControl.current?.editMask(session); }, []);
@@ -5560,6 +5803,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* the keys, read fresh each time (they act on what is selected and marked now) */
   const keyNowRef = React.useRef<(event: KeyboardEvent) => void>(() => {});
   keyNowRef.current = (event) => {
+    /* Delete / Backspace inside a color filter pill, card, menu or dot never deletes a clip */
+    if (shouldBlockColorFilterKey((event.target as EventTarget | null) || document.activeElement, event.key, keyAction(event))) return;
     /* the edit's keys are its own while it is shown: not under a page drawn over it (the Community, the library: the
        editor is inert then), nor while another workbench is shown in its place */
     const viewer = stageFullRef.current;
@@ -5568,9 +5813,15 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const el = event.target as HTMLElement | null;
     /* the cover design (a window over the edit) has keys of its own */
     if (document.querySelector('[data-cover-design]')) return;
-    const cmd = keyAction(event);
+    let cmd = keyAction(event);
+    // Also accept Ctrl+Z on macOS for a parameter step, without changing other shortcuts.
+    if (!cmd && event.ctrlKey && !event.metaKey && !event.altKey && event.key.toLowerCase() === 'z') {
+      const step = (event.shiftKey ? film.steps.undone : film.steps.done).at(-1);
+      if (step?.outside && paramSteps.current.has(step.outside.redo)) cmd = event.shiftKey ? 'redo' : 'undo';
+    }
     if (cmd === 'undo' || cmd === 'redo') {
-      if (isTypingTarget(el) || el?.closest('[role="dialog"]')) return;
+      const dialog = el?.closest('[role="dialog"]');
+      if (event.defaultPrevented || event.isComposing || isTypingTarget(el) || (dialog && !dialog.hasAttribute('data-color-filter-card'))) return;
       /* not checked against canUndo: a nudge on the picture not written yet is written first, and is the step undone */
       event.preventDefault();
       stepHistory(cmd);
@@ -5647,10 +5898,13 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         take();
         if (once) setLoop((on) => !on);
         return;
-      case 'compare-grades':
+      case 'compare-grades': {
         take();
-        if (once) setUngraded((on) => !on);
+        if (once) {
+          applyCompareMode(nextAfterShiftD(compareMode));
+        }
         return;
+      }
       case 'mark-picture':
         if (!refChat.refer || fullscreen || pickedMedia) return;
         take();
@@ -6278,6 +6532,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                       data-cover-live={coverLive ? '' : undefined}
                       style={coverLive ? liftedStyle(coverLive) : { containerType: 'size' }} onClick={fullscreen ? toggle : undefined}>
                       {coverLive ? <style>{'[data-cover-live] [data-capture-hide]{visibility:hidden!important}'}</style> : null}
+                      {paired && reference && !fullscreen && !coverLiveOn ? (
+                        <div data-match-reference="" data-color-compare-control className="absolute inset-y-0 left-0 flex w-1/2 items-center justify-center border-r border-[var(--border)] bg-black">
+                          <img src={reference.thumbUrl} alt={reference.name} draggable={false} className="h-full w-full object-contain" />
+                          <span className="absolute left-2 top-2 max-w-[75%] truncate rounded bg-black/70 px-2 py-1 text-[11px] text-white">
+                            {cutLanguage.startsWith('zh') ? '固定参考' : 'Reference'} · {reference.name}
+                          </span>
+                          <button type="button" data-match-action="close-pair" aria-label={cutLanguage.startsWith('zh') ? '退出并排' : 'Close comparison'}
+                            className="absolute right-2 top-2 rounded bg-black/70 px-2 text-white hover:bg-black" onClick={() => setPaired(false)}>×</button>
+                        </div>
+                      ) : null}
+                      <div className={paired && reference && !fullscreen && !coverLiveOn ? 'absolute inset-y-0 right-0 w-1/2' : 'contents'} style={{ containerType: 'size' }}>
                       <ViewerZoom store={viewerZoom} frame={frameBox} off={fullscreen || coverLiveOn}
                         className={`relative bg-black ${frameBox.inner.left < -0.5 || frameBox.inner.top < -0.5 ? 'overflow-hidden' : 'overflow-visible'}`}
                         notices={<>
@@ -6382,11 +6647,58 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                             {/* marking, a box is drawn over the subtitles too: none is picked up */}
                             {!fullscreen ? <div className="contents" inert={marking}><CaptionStage previewRef={preview} projectId={projectId} stage={shownStage} timeMs={timeMs} askRef={captionFrames} onPick={showCaptionLook} onPause={pause} /></div> : null}
                             {safeArea ? <SafeArea /> : null}
+                            {!coverLiveOn && !pickedMedia ? (
+                              <ColorStageAssist host={colorHost} stage={shownStage} playing={playing} fullscreen={fullscreen}
+                                ungraded={ungraded} splitAt={splitAt} zh={cutLanguage.startsWith('zh')} />
+                            ) : null}
                             {ungraded ? (
-                              <button type="button" onClick={() => setUngraded(false)}
+                              <button type="button" data-color-compare-control onClick={() => applyCompareMode('on')}
                                 className="absolute left-2 top-2 z-20 rounded-full bg-black/70 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm transition hover:bg-black/80">
                                 {t('plugin.cut.project.ungraded')}<span className="ml-1.5 text-white/55">{keyHint('compare-grades')}</span>
                               </button>
+                            ) : null}
+                            {ungraded || splitAt != null ? (
+                              <div data-color-compare-control className="absolute left-1/2 top-2 z-20 flex -translate-x-1/2 items-center gap-0.5 rounded-full bg-black/70 p-0.5 text-[11px] text-white backdrop-blur-sm">
+                                {(['off', 'split', 'on'] as const).map((m) => {
+                                  const active = compareMode === m;
+                                  const labelKey = m === 'off' ? 'compareOff' : m === 'split' ? 'compareSplit' : 'compareOn';
+                                  return (
+                                    <button
+                                      key={m}
+                                      type="button"
+                                      data-viewer-compare={m}
+                                      aria-pressed={active}
+                                      onClick={() => applyCompareMode(m)}
+                                      className={`rounded-full px-2.5 py-0.5 font-medium transition ${
+                                        active ? 'bg-white text-black' : 'text-white/80 hover:bg-white/15 hover:text-white'
+                                      }`}
+                                    >
+                                      {t(`plugin.cut.lookUi.${labelKey}`)}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            ) : null}
+                            {splitAt != null ? (
+                              <div
+                                ref={splitOverlayRef}
+                                data-color-split-overlay="1"
+                                className="pointer-events-none absolute inset-0 z-20"
+                              >
+                                <div
+                                  data-color-compare-control
+                                  data-color-split-line="1"
+                                  onPointerDown={startSplitDrag}
+                                  style={{ left: `${splitAt * 100}%` }}
+                                  className="pointer-events-auto absolute bottom-0 top-0 w-[2px] -translate-x-1/2 cursor-ew-resize bg-white shadow-[0_0_4px_rgba(0,0,0,0.85)] after:absolute after:inset-y-0 after:-left-2 after:-right-2 after:content-['']"
+                                />
+                                <span className="pointer-events-none absolute bottom-2 left-2 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                                  {t('plugin.cut.lookUi.beforeLabel')}
+                                </span>
+                                <span className="pointer-events-none absolute bottom-2 right-2 rounded bg-black/65 px-2 py-0.5 text-[10.5px] font-medium text-white backdrop-blur-sm">
+                                  {t('plugin.cut.lookUi.afterLabel')}
+                                </span>
+                              </div>
                             ) : null}
                           </Preview>
                           {/* a thing of the library tried from the assets drawer: over the picture, nothing written */}
@@ -6402,6 +6714,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                         ) : null}
                         {fullscreen ? <div className="absolute inset-0 z-[5]" aria-hidden /> : null}
                       </ViewerZoom>
+                      </div>
                       {fullscreen ? (
                         <FilmFullscreenBar
                           hostRef={stageFullRef}
@@ -6491,7 +6804,9 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
               {inspectorShown ? (
                 <InBlock id="inspector">
                   <div className={`${PANE} flex-1 bg-[var(--bg-panel)]`} data-workspace-inspector>
-                  {typeof inspectorContent === 'object' ? (
+                  {selectedLayer ? (
+                    <ColorLayerInspector key={selectedLayer.id} colors={timedColors} layer={selectedLayer} />
+                  ) : typeof inspectorContent === 'object' ? (
                     <ResourceInspector file={inspectorContent} url={(pickedFrom && inspectorContent === pickedMedia ? pickedFrom.sources : pickedSaved && inspectorContent === pickedMedia ? savedSources : mediaSources).file(inspectorContent)} made={madeFor(inspectorContent)} width={inspectorShownWidth} onClose={closeInspector} />
                   ) : inspectorContent === 'make-captions' ? (
                     <CaptionsMaker actions={libraryCaptions} width={inspectorShownWidth} onClose={closeInspector} />
@@ -6652,7 +6967,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                     failedPages={failedPages}
                     relinkCandidates={relinkCandidates}
                     onRelink={(block, path) => void relinkBlock(block, path)}
-                    tracks={laidTracks}
+                    tracks={tracksForTimeline}
+                    colorFilterTrack={colorFilterTrack}
                     clipLanes={clipLanes}
                     totalMs={totalMs}
                     timeMs={timeMs}
@@ -6800,7 +7116,15 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         missingMediaClips={missingMediaClips}
         timelines={timelinesHere.all}
       />
-      <PasteAttrsDialog attrs={pasteAttrsOpen ? copiedAttrs : null} onPaste={(groups) => { void doPasteAttrs(groups); }} onCancel={() => setPasteAttrsOpen(false)} />
+      {attrTargets && selectiveAttrs && copiedAttrs?.color && copiedColorRef.current ? (
+        <SelectiveColorPasteDialog open source={copiedColorRef.current.clip} sourceName={copiedColorRef.current.name}
+          sourceMotion={copiedAttrs.color.keys} copiedText={copiedColorRef.current.text} targetIds={attrTargets}
+          host={colorHost} onClose={() => setAttrTargets(null)} onDone={showToast} zh={cutLanguage.startsWith('zh')} />
+      ) : (
+        <PasteAttrsDialog attrs={attrTargets ? copiedAttrs : null} onPaste={(groups) => { void doPasteAttrs(groups); }}
+          onSelectColor={copiedColorRef.current && attrTargets && colorHost.clips?.().some(c => attrTargets.has(c.id) && c.id !== copiedAttrs?.from)
+            ? () => setSelectiveAttrs(true) : undefined} onCancel={() => setAttrTargets(null)} />
+      )}
       <RetimeFilmDialog
         open={Boolean(retimeInfo)}
         lengthMs={totalMs}

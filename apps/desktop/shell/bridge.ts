@@ -483,6 +483,9 @@ const unrefer = events<Reference>();
 const skillPicked = events<{ name: string; description: string; title?: string; newConversation?: boolean; say?: string }>();
 const skillAdd = events<void>();
 const asked = events<{ text: string; refs: Reference[] }>();
+/* Studio's notice that the person deleted an AI colour filter, for the chat to answer (lib/host.ts notifyAgent):
+   quiet, the chat's column is not opened for it */
+const colorNotices = events<{ projectId?: string; title: string; summary?: string }>();
 /** what the pointer is over in Studio (null: nothing), for the chat to light its pills that point at it */
 const hover = signal<Reference | null>(null);
 /** what Studio answers about references (StudioHost `serve`): what a link names, where a picture is taken from */
@@ -808,6 +811,8 @@ export const host: StudioHost = {
     elsewhere: () => (native.skills['elsewhere'] as unknown as () => Promise<HostSkillElsewhere[]>)(),
   },
   ask: (request) => { setChatOpen(true); asked.set({ ...request, refs: request.refs.map(toChat) }); },
+  /* a quiet notice for the chat's agent: never opens the column or takes focus, the chat decides whether to answer */
+  notifyAgent: (request) => { colorNotices.set({ ...request }); },
 };
 /* another part shown (another timeline): told again as that one names them, so a mark on the one left is not drawn on it */
 let draftedIn = '';
@@ -871,6 +876,9 @@ if (native.windows) {
     host.onSelection = (next) => benchApi.toChat('selection', selectionToChat(next));
     host.onHover = (reference) => benchApi.toChat('hover', reference ? toChat(reference) : null);
     host.ask = (request) => benchApi.toChat('ask', { ...request, refs: request.refs.map(toChat) });
+    /* no chat here, and the app's IPC to the main window's chat (src/main.mjs TO_CHAT) carries no kind for this notice:
+       a safe no-op, it never throws */
+    host.notifyAgent = () => {};
     host.useSkill = (skill) => benchApi.toChat('skill', skill);
     answerPartTabs((ask) => benchApi.toChat('part-ask', ask));
     /* the chat's turns and aim, as they are now (told again as they change) */
@@ -1011,6 +1019,7 @@ export const ready = hello.then((h) => {
   showExamples: (open?: CommunityItem) => command?.({ type: 'show-examples', ...(open ? { open } : {}) }),
   onUseSkill: skillPicked.on,
   onAsk: asked.on,
+  onAgentNotice: colorNotices.on,
   onAddSkill: skillAdd.on,
   useSkill: (skill: { name: string; description: string; title?: string; newConversation?: boolean; say?: string }) => skillPicked.set(skill),
   /* a reference made in the chat (⌘L there, the @ menu) gets its picture as Studio's own do */

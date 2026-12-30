@@ -5,7 +5,8 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
-import { clipKind, FILM_FILE } from './film-doc.mjs';
+import { clipKind, clipOutsideRanges, FILM_FILE, readFilmFile } from './film-doc.mjs';
+import { COLOR_MOVES, movedColor } from './color-motion.mjs';
 import { acquireNvencSlot, alphaCompositeFilter, alternateWindowsEncoder, broken, BT709, H264_709, mp4ChipDelivery, encoders, FRAMES_709, hardwareDecoding, hardwareEncoder, holdsQuality, nvencBusy, prores709, unheld } from 'openfilm/kernel/encoders';
 import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory';
 import { composeChip, composes } from 'openfilm/kernel/compose';
@@ -376,7 +377,16 @@ async function renderPicture(args, opts, requestSurface, app) {
     },
   });
   let earlyGrades;
+  let movingColor = false, timedGrade = false;
   const onTimeline = (text, snapshot, stage) => {
+    // Straight footage and native compositors bypass the film's final, time-dependent filter.
+    timedGrade = /openfilm-color-layers/i.test(text) && !!readFilmFile(text).doc?.colorLayers?.length;
+    if (!opts.format && !opts.alpha && !opts.fine && COLOR_MOVES.test(text)) {
+      const { doc } = readFilmFile(text);
+      movingColor = doc?.tracks.some(track => !track.hidden && track.clips.some(clip =>
+        !clip.disabled && !clipOutsideRanges(clip, renderRanges) && movedColor(clip, doc.keyframes).length > 0));
+    }
+    if (process.platform !== 'win32' || pool) return;
     const pages = /<iframe\b/i.test(text);
     const footage = /<video\b/i.test(text);
     const canWarm = opts.compose !== false && opts.straight !== false && !opts.alpha && !opts.fine && !opts.signal?.aborted;
@@ -435,7 +445,7 @@ async function renderPicture(args, opts, requestSurface, app) {
   try {
     probe = await open(target, { review: opts.review, pageObserver, root: opts.root, timeline: opts.timeline, clipView: opts.clipView, renderRanges, pictureOnly, skipMissingAudio: opts.skipMissingAudio, swap, onSource, missed, grade, prepare: (file, query, source, referer) => prepareLate?.(file, query, source, referer), ...(pool ? { browser: lent[0] } : {}),
       // Dependency scans need the original request for the disk-backed edit.
-      ...(process.platform === 'win32' && !pool ? { freezeTimeline: !opts.dependencies, onTimeline, launch: { args: launchArgs } } : { freezeTimeline: defaultMP4, ...(app ? { launch: async text => await app.launch(text) ?? launch() } : {}) }) });
+      onTimeline, ...(process.platform === 'win32' && !pool ? { freezeTimeline: !opts.dependencies, launch: { args: launchArgs } } : { freezeTimeline: defaultMP4, ...(app ? { launch: async text => await app.launch(text) ?? launch() } : {}) }) });
   } catch (e) {
     earlyGrades?.cancel.abort();
     await earlyGrades?.ready.catch(() => {});
@@ -532,9 +542,9 @@ async function renderPicture(args, opts, requestSurface, app) {
     || !Array.isArray(opts.frameHolds) || !opts.frameHolds.every((f) => Number.isInteger(f) && f >= f0 && f < f1))) {
     await probe.close(); await pool?.give(lent); throw new UsageError('frameHolds requires an isolated, silent transparent render with frame-grid boundaries');
   }
-  const frameHolds = opts.frameHolds == null ? null : new Set(opts.frameHolds);
+  const frameHolds = timedGrade || opts.frameHolds == null ? null : new Set(opts.frameHolds);
   /* `holdStill`: a frame whose picture its pages' documents say is the one before's is not drawn again (encode) */
-  const holdStill = !!opts.holdStill && !frameHolds && samples === 1;
+  const holdStill = !timedGrade && !!opts.holdStill && !frameHolds && samples === 1;
   const alpha = !!opts.alpha;
   /* the whole film is the person's, beside film.html; a stretch rendered to check something stays in the tool's folder */
   const out = resolve(opts.out ?? (range
@@ -601,7 +611,7 @@ async function renderPicture(args, opts, requestSurface, app) {
      drawn, from the film and a frame of each way it composes a clip drawn both ways */
   const deliveryPixels = FORMATS['.mp4'].pix;
   const nativeRaster = format.pix === deliveryPixels || format.pix === `scale=${size.w}:${size.h}:flags=lanczos,setsar=1,${deliveryPixels}`;
-  const directGrade = requestSurface && !earlyGrades && isFilm && film === main
+  const directGrade = !timedGrade && requestSurface && !earlyGrades && isFilm && film === main
     && !opts.root && !opts.dependencies && !opts.clipView && !selection && !holdStill && !pool && !opts.partSeconds
     && opts.hardware !== false && opts.metal !== false && opts.compose !== false && opts.straight !== false
     && !opts.fine && !opts.keepsChange && !opts.draftVideo && !opts.verifyDolbyPicture?.burn && !site.usedExternal()
@@ -623,7 +633,7 @@ async function renderPicture(args, opts, requestSurface, app) {
   // Adjacent selected clips starting at frame zero have the same picture clock as a regular export.
   // Audio, cache keys and receipts keep the user's selection. A gap, repeat or reorder changes the clock.
   const sourceClock = !selection || (process.platform === 'darwin' && selection.spans.every(span => span.first === span.at));
-  const canRead = !directGrade && opts.straight !== false && isFilm && meta.duration != null && !alpha && sourceClock && samples === 1;
+  const canRead = !timedGrade && !directGrade && opts.straight !== false && isFilm && meta.duration != null && !alpha && sourceClock && samples === 1;
   const canCompose = canRead && opts.compose !== false && !frameHolds;
   const appleQuality = appleHardware && format.video.includes('-q:v');
   const verifyDolbyPicture = deliveryView(opts.verifyDolbyPicture, { defaultMP4, frozen: probe.frozenTimeline != null && entry === main,
@@ -651,7 +661,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     ? await pageSourceType(root, entry, source.timeline, opts.signal) : false;
   // The Windows draft worker isolates one video in its own film. Its unsought metadata tab
   // can paint the same source once we know no playback or color replacement is needed.
-  const draftProbe = process.platform === 'win32' && opts.draftVideo && pool && isFilm && opts.silent
+  const draftProbe = !timedGrade && process.platform === 'win32' && opts.draftVideo && pool && isFilm && opts.silent
     && alpha && own.copy && scale === 1 && samples === 1 && !grades.length && plain.size === 1;
   let metal = null;
   const windowsIndex = createWindowsIndex();
@@ -659,7 +669,7 @@ async function renderPicture(args, opts, requestSurface, app) {
   let cudaComposite = false;
   // Isolated footage in a draft has its own clock and no background. Keep
   // pages, grades, remapped time and multi-layer compositions on their existing path.
-  const draftLayer = process.platform === 'darwin' && process.arch === 'arm64' && opts.metal !== false && opts.draftLayer === true && isFilm && own.copy && alpha && opts.silent
+  const draftLayer = !timedGrade && process.platform === 'darwin' && process.arch === 'arm64' && opts.metal !== false && opts.draftLayer === true && isFilm && own.copy && alpha && opts.silent
     && meta.duration != null && !selection && !frameHolds && samples === 1 && !grades.length
     && plain.size === 1 && scale === 1 && !opts.fine && !opts.partSeconds && extname(out).toLowerCase() === '.mov';
   const nativeEncoder = windowsGPU
@@ -1209,8 +1219,11 @@ async function renderPicture(args, opts, requestSurface, app) {
   const pageCuts = process.platform === 'darwin' && film && !selection && samples === 1 && !alpha
     && encoder === 'h264_videotoolbox' && format.video.includes('-q:v') && !format.video.includes('-force_key_frames')
     ? pageCutFrames(root, film, source?.timeline, fps) : [];
+  // Round the browser's JPEG to limited-range 709 accurately for moving grades. Keep native delivery unchanged.
+  const browserFormat = (f) => (movingColor || timedGrade) && f.pix === deliveryPixels
+    ? { ...f, pix: f.pix.replace('scale=', 'scale=flags=accurate_rnd+full_chroma_int:') } : f;
   const settingsFor = (/** @type {typeof format} */ f) => settingsOf({ entry, root, frames: [f0, f1], fps: ffmpegRate(rate), size, scale, samples, shutter, alpha,
-    duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: f,
+    duration: Number.isFinite(end) ? end : null, fine: !!opts.fine, spans: selection?.spans ?? null, format: browserFormat(f),
     // Older manifests could miss reads from an original or an external source.
     externalCheckpoint: 1, originalReads: 1,
     ...(shortAMF ? { amfSingleWindow: 1 } : {}),
@@ -1785,7 +1798,7 @@ async function renderPicture(args, opts, requestSurface, app) {
           const { picture, rateFile } = delivery(chunk);
           const part = { film, a: chunk.a, b: chunk.b, file: store.drawing(chunk), rateFile };
           const sourceFrame = selection ? (/** @type {number} */ frame) => selectionFrame(selection.spans, frame) : (/** @type {number} */ frame) => frame;
-          const paint = (/** @type {false|'static'|'css'} */ sparse) => encode(part, { fps, rate, samples, shutter, alpha, duration: end, first: f0, ahead, format: picture, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds: cameraFrames ?? frameHolds, holdStill: holdStill && !cameraFrames, encoderTimeoutMs: opts.encoderTimeoutMs,
+          const paint = (/** @type {false|'static'|'css'} */ sparse) => encode(part, { fps, rate, samples, shutter, alpha, duration: end, first: f0, ahead, format: browserFormat(picture), onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds: cameraFrames ?? frameHolds, holdStill: holdStill && !cameraFrames, encoderTimeoutMs: opts.encoderTimeoutMs,
             eventPages: sparse,
             draftVideo: reuseDraft && film === probe.film,
             sourceFrame, drawn, failed, clock });

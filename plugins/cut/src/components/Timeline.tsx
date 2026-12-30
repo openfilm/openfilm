@@ -108,6 +108,9 @@ import { canDetachAudio, clipKeys, copiedVolumeKey, curveAfter, hasSoundToDetach
 import { shotInHand } from '../lib/whole-shot';
 import { TriedOnTimeline } from './TriedOnTimeline';
 import { VolumeKeysLine } from './VolumeKeysLine';
+import { shotMarkers, rowColorFilterItems, shouldBlockColorFilterKey, type ColorFilterTrackView } from '../lib/color-filter-pills';
+import { ColorFilterOverlayHost, ShotMarker, ShotRowToggle, overlayAtElement, overlayMenuAt, type ColorFilterOverlay } from './ColorFilterPills';
+import { ColorLayerHead, ColorLayerStrip } from './TimedColorLayers';
 
 /** Track head column: kind badge + lock + hide + original sound. */
 const HEAD_W = 108;
@@ -259,9 +262,9 @@ function stickerShot(strip: ReadonlyMap<number, string> | undefined, poster: str
 }
 
 /** A row's height: the person's for its track (lib/track-heights), else the timeline's own (the main track taller). */
-function rowH(track: Pick<TimelineTrack, 'kind' | 'height' | 'main' | 'extra'> & { captions?: unknown; text?: boolean; folded?: boolean }): number {
+function rowH(track: Pick<TimelineTrack, 'kind' | 'height' | 'main' | 'extra' | 'colorStripH'> & { captions?: unknown; text?: boolean; folded?: boolean }): number {
   if (track.folded) return 0;
-  return baseRowH(track) + (track.extra ?? 0);
+  return baseRowH(track) + (track.extra ?? 0) + (track.colorStripH ?? 0);
 }
 /** The row's own height, without the moving properties under it. */
 function baseRowH(track: Pick<TimelineTrack, 'kind' | 'height' | 'main'> & { captions?: unknown; text?: boolean }): number {
@@ -302,6 +305,11 @@ function trackSlotTop(
   const last = Math.min(Math.max(0, laneIndex), tracks.length);
   for (let i = 0; i < last; i += 1) top += GAP + rowH(tracks[i]!);
   return top + GAP;
+}
+
+/** The clip body starts below any color pills. New-track boundaries still use the entire row. */
+function clipBandTop(tracks: readonly TimelineTrack[], laneIndex: number, padTop: number): number {
+  return trackSlotTop(tracks, laneIndex, padTop) + (tracks[laneIndex]?.colorStripH ?? 0);
 }
 
 /** The middle of the gap above row `laneIndex`, where a new track's insert line is drawn (tracks.length = bottom). */
@@ -361,7 +369,7 @@ function landingForClip(
     endMs,
     title: block.title,
     color: KIND_COLOR[block.kind],
-    top: trackSlotTop(tracks, laneIndex, padTop),
+    top: clipBandTop(tracks, laneIndex, padTop),
     /* Match the clip band of the row it lands on. */
     height: (() => { const row = tracks[Math.min(laneIndex, Math.max(0, tracks.length - 1))]; return row ? baseRowH(row) : ownTrackHeight({ kind: laneKindForHint(block.kind) }); })(),
     refused,
@@ -521,7 +529,7 @@ function trimHit(width: number): number {
 /** Whether a timeline item takes the pointer before the playhead can. */
 function overTimelineItem(e: React.PointerEvent): boolean {
   return Boolean((e.target as Element | null)?.closest?.(
-    '[data-block-id], [data-marker], [data-marker-card], [data-clip-marker], [data-keyframe], [data-graph-key], [data-curve-handle], [data-cover-tile]',
+    '[data-block-id], [data-color-layer], [data-marker], [data-marker-card], [data-clip-marker], [data-keyframe], [data-graph-key], [data-curve-handle], [data-cover-tile]',
   ));
 }
 
@@ -806,6 +814,8 @@ export interface TimelineProps {
   /** The transition picked (its key), shared with the inspector. */
   pickedTransition?: string | null;
   onPickTransition?: (key: string | null) => void;
+  /** The shot markers use the ledger entries and each clip’s current grade chain. */
+  colorFilterTrack?: ColorFilterTrackView | null;
 }
 
 /** How a clip moves from a moment of its keyframes to the next (lib/motion-keys KeyCurve). */
@@ -1129,6 +1139,7 @@ export const Timeline = React.memo(function Timeline({
   motionKeys,
   clipLanes,
   layers = null,
+  colorFilterTrack = null,
   transitions,
   onTransition,
   pickedTransition = null,
@@ -1219,6 +1230,25 @@ export const Timeline = React.memo(function Timeline({
   const [notice, setNotice] = React.useState<string | null>(null);
   /* the clip whose name is typed in on its bar (TimelineCommands rename) */
   const [renaming, setRenaming] = React.useState<string | null>(null);
+  /* the color filter card / dot list / right-click menu open (one at a time) */
+  const [cfOverlay, setCfOverlay] = React.useState<ColorFilterOverlay | null>(null);
+  const cfCloseOverlay = React.useCallback(() => setCfOverlay(null), []);
+
+  const cfOpenList = React.useCallback((el: Element, clipId: string) => {
+    setCfOverlay(overlayAtElement(el, 'list', '', clipId));
+  }, []);
+  const cfOpenMenu = React.useCallback((e: React.MouseEvent, filterId: string, clipId: string) => {
+    setCfOverlay(overlayMenuAt(e, filterId, clipId));
+  }, []);
+  const { cfMarkers, cfPillKeys } = React.useMemo(() => {
+    const blocks = tracks.flatMap(track => track.blocks);
+    const markers = shotMarkers(blocks, colorFilterTrack?.clipChains ?? new Map(), colorFilterTrack?.entries ?? {});
+    const keys = new Set<string>();
+    for (const block of blocks) {
+      for (const filter of markers.get(block.id) ?? []) keys.add(`${filter.filterId}@${block.clipId}`);
+    }
+    return { cfMarkers: markers, cfPillKeys: keys };
+  }, [tracks, colorFilterTrack]);
   /* the tracks as an edit sees them (lib/timeline-edit): every gesture plans on it */
   const model = React.useMemo(() => editModelOf(tracks, links), [tracks, links]);
   const modelRef = React.useRef(model);
@@ -1647,7 +1677,7 @@ export const Timeline = React.memo(function Timeline({
     const track = layers ? undefined : compactTrack(tracks);
     if (!el || !track || !view.height) { previousTrackView.current = null; return; }
     const height = view.height;
-    const mainTop = trackSlotTop(tracks, tracks.indexOf(track), padTop);
+    const mainTop = clipBandTop(tracks, tracks.indexOf(track), padTop);
     const mainHeight = baseRowH(track);
     const previous = previousTrackView.current;
     if (previous?.height === height && previous.mainTop === mainTop && previous.mainHeight === mainHeight) return;
@@ -1779,7 +1809,7 @@ export const Timeline = React.memo(function Timeline({
       if (y < 0) return { lane: i, band: 'above' };
       if (y < h) {
         const edge = trackDropEdgePx(baseRowH(tracks[i]!));
-        if (y < edge) return { lane: i, band: 'above' };
+        if (y < (tracks[i]?.colorStripH ?? 0) + edge) return { lane: i, band: 'above' };
         if (y >= h - edge) return { lane: i, band: 'below' };
         return { lane: i, band: 'body' };
       }
@@ -1797,7 +1827,7 @@ export const Timeline = React.memo(function Timeline({
     const rect = el.getBoundingClientRect();
     if (clientX < rect.left || clientX >= rect.right || clientY < rect.top || clientY >= rect.bottom) return null;
     const x = canvasXAt(clientX);
-    const y = clientY - rect.top + el.scrollTop - trackSlotTop(tracks, laneIndex, padTop) - CLIP_INSET_Y;
+    const y = clientY - rect.top + el.scrollTop - clipBandTop(tracks, laneIndex, padTop) - CLIP_INSET_Y;
     const height = baseRowH(row) - 2 * CLIP_INSET_Y;
     if (x < 0 || y < 0 || y >= height) return null;
     for (const block of row.blocks) {
@@ -2590,6 +2620,8 @@ export const Timeline = React.memo(function Timeline({
   /* selected clips: Delete / Backspace deletes, ⌘C copies, ⌘V pastes at the playhead (lib/keymap); not while typing */
   React.useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      /* Delete / Backspace inside a color filter pill, card, menu or dot deletes the filter, never the clip */
+      if (shouldBlockColorFilterKey((e.target as EventTarget | null) || document.activeElement, e.key, keyAction(e))) return;
       if (scrollRef.current?.closest('[inert]')) return;
       /* A popover can unmount during capture. Its consumed Escape still belongs to it after its DOM is gone. */
       if (e.defaultPrevented || isTypingTarget(e.target)) return;
@@ -3279,13 +3311,31 @@ export const Timeline = React.memo(function Timeline({
   /* each head's element is kept while nothing it shows changes (as the clips' are, see clipElements): the heads drawn
      follow the scroll, and rebuilding every one of them each time rendered all their buttons and tooltips again */
   const headElements = React.useMemo(() => new Map<string, { pose: string; node: React.ReactElement }>(), [
-    tracks, t, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, openHeadMenu, solo, onResizeTrack,
+    tracks, t, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, openHeadMenu, solo, onResizeTrack, colorFilterTrack,
   ]);
   /** The head column (outside the scroller, so drawn apart from the rows). */
-  /* a head with the rows under the picked clip's track under it (clipLanes): their heads */
-  const withLaneHeads = (track: TimelineTrack, node: React.ReactElement) => (track.extra && clipLanes
-    ? <div key={track.lane}>{node}<div style={{ height: track.extra, background: TL.trackHead, overflow: 'hidden' }} className="rounded-l-[3px]" data-clip-lane-heads="">{!headsCollapsed ? clipLanes.heads : null}</div></div>
-    : node);
+  /**
+   * A row's head: the optional 28 px color strip above it, the head itself (marginTop reset so the wrapper owns the gap),
+   * then any extra head rows (clipLanes / layers). Total height = stripH + baseRowH + extra = rowH.
+   */
+  const wrapHead = (track: TimelineTrack, node: React.ReactElement, extra?: React.ReactNode) => {
+    const stripH = track.colorStripH ?? 0;
+    const strip = stripH > 0 && colorFilterTrack ? (
+      <ColorLayerHead colors={colorFilterTrack.timed} height={stripH} disabled={totalMs <= 0} />
+    ) : null;
+    const styled = node as React.ReactElement<{ style?: React.CSSProperties }>;
+    return (
+      <div key={track.lane} style={{ marginTop: GAP }}>
+        {strip}
+        {React.cloneElement(styled, { style: { ...(styled.props.style ?? {}), marginTop: 0 } })}
+        {extra}
+      </div>
+    );
+  };
+  const withLaneHeads = (track: TimelineTrack, node: React.ReactElement) => wrapHead(track, node,
+    track.extra && clipLanes
+      ? <div style={{ height: track.extra, background: TL.trackHead, overflow: 'hidden' }} className="rounded-l-[3px]" data-clip-lane-heads="">{!headsCollapsed ? clipLanes.heads : null}</div>
+      : null);
   const heads = React.useMemo(() => tracks.map((track, laneIndex) => {
     const h = baseRowH(track);
     const liftingHead = laneOrder?.fromLane === laneIndex;
@@ -3311,9 +3361,10 @@ export const Timeline = React.memo(function Timeline({
           {layers.head(track)}
         </div>
       );
-      return track.extra
-        ? <div key={track.lane}>{head}<div style={{ height: track.extra, background: TL.trackHead }} className="rounded-l-[3px]">{layers.extraHead(track)}</div></div>
-        : head;
+      const extra = track.extra
+        ? <div style={{ height: track.extra, background: TL.trackHead }} className="rounded-l-[3px]">{layers.extraHead(track)}</div>
+        : null;
+      return wrapHead(track, head, extra);
     }
     const pose = `${liftingHead}:${lit}:${targeted}:${chatLit}:${headsCollapsed}`;
     const cached = headElements.get(track.lane);
@@ -3360,9 +3411,10 @@ export const Timeline = React.memo(function Timeline({
             <Ellipsis size={15} />
           </button>
         ) : <>
-        <span className="flex min-w-0 items-center gap-1">
-          {/* its name as editors number tracks: no title of its own */}
+        <span className="flex min-w-0 flex-col items-center">
           <LaneMark track={track} />
+          {colorFilterTrack && track.role !== 'audio' && <ShotRowToggle lane={track.lane} locked={track.locked}
+            items={rowColorFilterItems(track.blocks, colorFilterTrack.clipChains, colorFilterTrack.entries)} actions={colorFilterTrack.actions} />}
         </span>
         <span aria-hidden />
         {onEditBlocks || onEditOps ? <>
@@ -3406,7 +3458,7 @@ export const Timeline = React.memo(function Timeline({
     );
     headElements.set(track.lane, { pose, node });
     return withLaneHeads(track, node);
-  }), [tracks, t, laneOrder, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, canToggleTrack, selectedLanes, openHeadMenu, chatTrack, targetLane, solo, onResizeTrack, nearFirst, nearLast, headElements, clipLanes, layers, headsCollapsed]);
+  }), [tracks, t, laneOrder, onEditBlocks, onEditOps, startLaneReorder, toggleTrack, canToggleTrack, selectedLanes, openHeadMenu, chatTrack, targetLane, solo, onResizeTrack, nearFirst, nearLast, headElements, clipLanes, layers, headsCollapsed, colorFilterTrack, totalMs]);
 
   /* row backgrounds are fixed to the view and only follow vertical scroll; the clips move horizontally above them */
   const laneSkins = React.useMemo(() => tracks.map((track) => (
@@ -3876,7 +3928,7 @@ export const Timeline = React.memo(function Timeline({
     return assetHint.ghosts.get(id) ?? { startMs: 0, endMs: 0, gone: true };
   }, [drag.placedOf, assetHint]);
   const clipElements = React.useMemo(() => new Map<string, { pose: string; node: React.ReactElement<React.HTMLAttributes<HTMLDivElement>> }>(), [
-    tracks, pxPerMs, waveUrl, mode, msAtClientX, bladeAtClientX, bladeAllAtClientX, hideBlade, onSplit,
+    tracks, pxPerMs, waveUrl, mode, msAtClientX, bladeAtClientX, bladeAllAtClientX, hideBlade, onSplit, cfMarkers,
     clipThumbs, posters, mediaTrouble, failedPages, t, openBlockMenu, onEditBlocks, collapseIfClick, selectOne, setSelected,
     drag.start, drag.can, withLinked, runSplit, pickForTrim, startFade, startVolume, startKey, startKeyLine, onEditOps,
   ]);
@@ -3905,7 +3957,7 @@ export const Timeline = React.memo(function Timeline({
           style={{
             ...node.props.style,
             left: headW + left - floatingScrollLeft,
-            top: trackSlotTop(tracks, laneIndex, padTop) + CLIP_INSET_Y - floatingScrollTop,
+            top: clipBandTop(tracks, laneIndex, padTop) + CLIP_INSET_Y - floatingScrollTop,
             filter: tracks[laneIndex]?.hidden ? 'grayscale(1)' : undefined,
           }}
         >
@@ -3920,6 +3972,7 @@ export const Timeline = React.memo(function Timeline({
       : null;
     const rows = tracks.map((track, laneIndex) => {
     const h = baseRowH(track);
+    const stripH = track.colorStripH ?? 0;
     if (track.folded) return <div key={track.lane} aria-hidden style={{ marginTop: GAP, height: 0 }} />;
     const liftingHere = Boolean(liftingIds && track.blocks.some((b) => liftingIds.has(b.id)));
     /* a row far from the view keeps its place and its clips in hand, moving or selected (see rowsNear) */
@@ -3940,6 +3993,12 @@ export const Timeline = React.memo(function Timeline({
         /* right-click on empty space: the track menu at this time (clips stop their own right-clicks) */
         onContextMenu={(e) => openLaneMenu(e, track.lane)}
       >
+        {stripH > 0 && colorFilterTrack ? (
+          <div data-color-filter-strip={track.lane} className="absolute inset-x-0" style={{ top: 0, height: stripH }}>
+            <ColorLayerStrip colors={colorFilterTrack.timed} pxPerMs={pxPerMs} duration={totalMs} fps={fps} />
+          </div>
+        ) : null}
+        <div className="absolute inset-x-0" style={{ top: stripH, height: h }}>
           {track.extra && layers ? <div className="absolute inset-x-0" style={{ top: h, height: track.extra }}>{layers.extraBody(track, pxPerMs)}</div>
             : track.extra && clipLanes ? <div className="absolute inset-x-0" style={{ top: h, height: track.extra }} data-clip-lanes="">{clipLanes.body(pxPerMs)}</div> : null}
           {track.blocks.map((block) => {
@@ -4067,15 +4126,24 @@ export const Timeline = React.memo(function Timeline({
             const soundBand = compound ? Boolean(block.ownAudio) : block.kind === 'video' && !(block.src && filmSrcIsStill(block.src));
             /* Turned down is still a sound: keep its band and volume handle so silence can be turned up again. */
             const bandAudio = visual && !!block.ownAudio;
-            /* The sound grows with its track, but a small track keeps the band it had before. */
-            const audioBandH = Math.max(AUDIO_BAND_H, Math.round((clipHeight - INFO_H) * 0.3));
-            const previewH = Math.max(6, clipHeight - INFO_H - (soundBand ? audioBandH : 0));
+            const grade = visual && !textRow && !sticker && !laid ? cfMarkers.get(block.id) : undefined;
+            // Reuse a silent video's empty band. Keep actual waveforms, thumbnails and the title above the footer.
+            const room = clipHeight - INFO_H;
+            const gradeSpace = grade ? Math.min(16, Math.max(8, room - 6 - (bandAudio ? 8 : 0))) : 0;
+            const gradeBottom = Math.max(0, gradeSpace - 12);
+            const soundBottom = bandAudio ? clipHeight - gradeSpace : clipHeight;
+            const band = Math.max(AUDIO_BAND_H, Math.round(room * 0.3));
+            const audioBandH = grade && bandAudio ? Math.min(band, Math.max(8, room - gradeSpace - 6)) : band;
+            const pictureEnd = Math.min(clipHeight - gradeSpace, soundBottom - (soundBand ? audioBandH : 0));
+            // On a manually collapsed picture track, put the title over the thumbnail to keep the waveform and footer separate.
+            const thumbTop = grade && pictureEnd < INFO_H + 6 ? 0 : INFO_H;
+            const previewH = Math.max(6, pictureEnd - thumbTop);
             /* where its sound starts: the top of a video's audio band, or of a sound's waveform (a page's or a still's
                picture, which has none). The volume line is across it */
-            const soundTop = soundBand ? clipHeight - audioBandH : INFO_H;
+            const soundTop = soundBand ? soundBottom - audioBandH : INFO_H;
             /* the fade handles: on the bottom of the picture (a video's, where its audio band starts; a page's or a
                still's, just inside the clip's bottom), or on the top of a sound's waveform */
-            const fadeY = soundBand ? soundTop : visual ? clipHeight - FADE_DOT_INSET : INFO_H;
+            const fadeY = visual && gradeSpace ? pictureEnd - FADE_DOT_INSET : soundBand ? soundTop : visual ? clipHeight - FADE_DOT_INSET : INFO_H;
             /* the volume line: on the clip under the pointer, including silence, with nothing else on its edges */
             const volumeLine = pointed && !floating && !speeding && mode === 'select' && !track.locked && width > 18
               && Boolean(onEditBlocks && block.loc) && hasVolume(block) && (!visual || bandAudio) && !keys?.length;
@@ -4087,7 +4155,7 @@ export const Timeline = React.memo(function Timeline({
             const waveLevels = keyLine && keys ? { keys: clipKeys(keys, block), offsetMs: startMs - block.startMs, pxPerMs } : undefined;
             const keyLive = keyLine && pointed && !speeding && mode === 'select' && !track.locked && Boolean(onEditBlocks && block.loc);
             /* At silence/full scale the hit area must stay inside the clipped block, so the line can be grabbed. */
-            const lineY = Math.max(soundTop + 4, Math.min(clipHeight - 4, soundTop + volumeLineY(volume, clipHeight - soundTop)));
+            const lineY = Math.max(soundTop + 4, Math.min(soundBottom - 4, soundTop + volumeLineY(volume, soundBottom - soundTop)));
             /* the labels of a drag go over the picture on a video, and down over the waveform on a sound */
             const tipUp = soundTop > clipHeight / 2;
             const fadeTipUp = fadeY > clipHeight / 2;
@@ -4253,11 +4321,13 @@ export const Timeline = React.memo(function Timeline({
                 {width > NAMELESS_W ? (
                 <div
                   className="pointer-events-none absolute inset-x-0 top-0 flex items-center overflow-hidden px-1.5"
-                  style={{ height: textRow || sticker || laid ? '100%' : INFO_H }}
+                  style={thumbTop === 0 ? { height: Math.min(INFO_H, pictureEnd), zIndex: 1, background: 'rgba(0,0,0,0.5)' }
+                    : { height: textRow || sticker || laid ? '100%' : INFO_H }}
                 >
                   {/* pinned to the left of the view so a clip wider than the screen still says what it is (pinLabels,
                       on scroll: scrolling rebuilds nothing) */}
                   <span className="flex min-w-0 origin-left items-center gap-1" data-pin={left} data-pin-max={width - 48} data-zoom-keep="">
+
                     {compound && width > 14 ? (
                       <span data-clip-compound={nested ? 'timeline' : ''} role="img" aria-label={nested ?? t('plugin.cut.timeline.compoundClip')} className="flex shrink-0 items-center gap-0.5 text-white/90">
                         {nested ? <Film size={12} /> : <Layers size={12} />}
@@ -4351,7 +4421,7 @@ export const Timeline = React.memo(function Timeline({
                     endMs={bentAt ? bentFrom + endMs - startMs : intoOrigin + (endMs - startMs) * thumbSpeed}
                     pxPerMs={bentAt ? pxPerMs : pxPerMs / thumbSpeed}
                     sourceAt={bentAt}
-                    topOffset={INFO_H}
+                    topOffset={thumbTop}
                     height={previewH}
                     thumbWidthPx={THUMB_CELL_PX}
                     visiblePx={{ from: overHeads ? 0 : thumbWindow.from - left, to: thumbWindow.to - left }}
@@ -4364,7 +4434,7 @@ export const Timeline = React.memo(function Timeline({
                     data-zoom-keep=""
                     className="pointer-events-none absolute left-0 origin-top-left opacity-90"
                     style={{
-                      top: INFO_H,
+                      top: thumbTop,
                       height: previewH,
                       width: THUMB_CELL_PX,
                       backgroundImage: `url(${JSON.stringify(poster)})`,
@@ -4383,6 +4453,7 @@ export const Timeline = React.memo(function Timeline({
                     className="absolute inset-x-0 bottom-0"
                     style={{
                       height: audioBandH,
+                      bottom: clipHeight - soundBottom,
                       background: 'rgba(0,0,0,0.22)',
                     }}
                   >
@@ -4444,6 +4515,15 @@ export const Timeline = React.memo(function Timeline({
                 ) : null}
                 </div>
                 )}
+                {grade && gradeSpace > 0 && block.clipId && colorFilterTrack ? (
+                  <ShotMarker clipId={block.clipId} filters={grade} width={width} height={gradeSpace - gradeBottom} bottom={gradeBottom}
+                    interactive={!track.locked && mode === 'select'}
+                    onInspect={() => { setSelected([block.id]); colorFilterTrack.inspectShot(); }}
+                    onMenu={e => {
+                      if (grade.length === 1) cfOpenMenu(e, grade[0]!.filterId, block.clipId!);
+                      else cfOpenList(e.currentTarget, block.clipId!);
+                    }} />
+                ) : null}
                 {picked ? <SelectFrame width={width} speed={speeding} /> : null}
                 {chatNumbers.length ? <ChatNumbers numbers={chatNumbers} /> : null}
                 {/* handles on clips down to 6 px wide (short sounds zoomed out are often a dozen pixels), each never more
@@ -4478,7 +4558,7 @@ export const Timeline = React.memo(function Timeline({
                     title={`${t('plugin.cut.inspector.gainDb')} ${volumeText(volume)} · ${t('plugin.cut.timeline.volumeKeyHint')}`}
                     className="group/vol absolute z-[4] h-[7px] -translate-y-1/2 cursor-ns-resize"
                     style={{ top: lineY, left: trimHit(width), right: trimHit(width) }}
-                    onPointerDown={(e) => startVolume(e, block, h - soundTop)}
+                    onPointerDown={(e) => startVolume(e, block, h - soundTop - (clipHeight - soundBottom))}
                   >
                     <span aria-hidden className={`pointer-events-none absolute top-[3px] h-px origin-top transition-opacity [@media(min-resolution:2dppx)]:scale-y-50 ${volumeTip ? 'opacity-60' : 'opacity-30 group-hover/vol:opacity-60'}`}
                       style={{ left: -trimHit(width), right: -trimHit(width), background: '#fff' }} />
@@ -4492,10 +4572,10 @@ export const Timeline = React.memo(function Timeline({
                 ) : null}
                 {keyLine && keys ? (
                   <VolumeKeysLine keys={clipKeys(keys, block)} volume={volume} offsetMs={startMs - block.startMs} pxPerMs={pxPerMs} width={width}
-                    top={soundTop} height={clipHeight - soundTop} edge={trimHit(width)} live={keyLive} picked={keyPicked} held={Boolean(keysTip)} selected={picked}
+                    top={soundTop} height={soundBottom - soundTop} edge={trimHit(width)} live={keyLive} picked={keyPicked} held={Boolean(keysTip)} selected={picked}
                     label={t('plugin.cut.timeline.volumeKeys')} hint={t('plugin.cut.timeline.volumeKeyHint')}
-                    onKeyDown={(e, i) => startKey(e, block, i, clipHeight - soundTop)}
-                    onLineDown={(e) => startKeyLine(e, block, clipHeight - soundTop)}
+                    onKeyDown={(e, i) => startKey(e, block, i, soundBottom - soundTop)}
+                    onLineDown={(e) => startKeyLine(e, block, soundBottom - soundTop)}
                     onKeyMenu={(e, i) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -4643,6 +4723,7 @@ export const Timeline = React.memo(function Timeline({
             }}
           />
         ) : null}
+        </div>
       </div>
     );
     });
@@ -4654,6 +4735,7 @@ export const Timeline = React.memo(function Timeline({
     fadeOfBlock, fadeDrag, startFade, volumeDrag, startVolume, keysOfBlock, keysDrag, pickedKey, startKey, startKeyLine, transitions, transitionDrag, pickedTransition, onPickTransition, onTransition, startTransitionResize,
     nearFirst, nearLast, speedOn, hoveredBlock, clipLanes, layers, onEnterCompound, nestedWord, snap, allBlocks, onSeek, totalMs, transcribed, captionPick,
     movingClips, floatingScrollLeft, floatingScrollTop, headW, padTop, oneInHand, pickedMotionKey, motionKeyDrag, startMotionKey, motionKeys, headKey,
+    colorFilterTrack, cfMarkers, cfOpenList, cfOpenMenu,
   ]);
 
   const tickMarks = React.useMemo(() => ticks.map(({ ms, label }) => {
@@ -4696,7 +4778,7 @@ export const Timeline = React.memo(function Timeline({
           top: laneBoundaryY(tracks, assetHint.laneIndex, padTop),
         }];
       }
-      const top = trackSlotTop(tracks, assetHint.laneIndex, padTop);
+      const top = clipBandTop(tracks, assetHint.laneIndex, padTop);
       /* Match the clip band of the row it lands on. */
       const row = tracks[assetHint.laneIndex];
       const height = row ? baseRowH(row) : ownTrackHeight({ kind: laneKindForHint(assetHint.blockKind) });
@@ -4720,7 +4802,7 @@ export const Timeline = React.memo(function Timeline({
       const { block, laneIndex, zone } = p.dropTarget;
       const row = tracks[laneIndex];
       if (!row) return [];
-      const top = trackSlotTop(tracks, laneIndex, padTop);
+      const top = clipBandTop(tracks, laneIndex, padTop);
       const height = baseRowH(row);
       if (zone === 'replace') return [{ type: 'replace', startMs: block.startMs, endMs: block.endMs, top, height }];
       const at = zone === 'before' ? block.startMs : block.endMs;
@@ -5678,7 +5760,7 @@ export const Timeline = React.memo(function Timeline({
           >
             {cover && coverTrack && !coverTrack.folded ? (
               <div data-zoom-layer="cover" className="absolute left-0 z-10"
-                style={{ width: coverInset, top: trackSlotTop(tracks, coverLane, padTop), height: baseRowH(coverTrack) }}>
+                style={{ width: coverInset, top: clipBandTop(tracks, coverLane, padTop), height: baseRowH(coverTrack) }}>
                 <CoverTile tile={cover} size={COVER_TILE} className="absolute top-1/2 z-10 -translate-y-1/2" style={{ left: COVER_LEFT_GAP }} />
               </div>
             ) : null}
@@ -5723,7 +5805,7 @@ export const Timeline = React.memo(function Timeline({
                 ) : null}
                 {/* while trimming, rolling, slipping or sliding: how far, beside the edge in hand */}
                 {drag.preview?.tip && !drag.preview.landed ? (
-                  <GestureLabel tip={drag.preview.tip} left={Math.round(drag.preview.tip.atMs * pxPerMs)} top={trackSlotTop(tracks, drag.preview.tip.lane, padTop)} />
+                  <GestureLabel tip={drag.preview.tip} left={Math.round(drag.preview.tip.atMs * pxPerMs)} top={clipBandTop(tracks, drag.preview.tip.lane, padTop)} />
                 ) : null}
                 {marquee ? (
                   <div
@@ -5814,6 +5896,18 @@ export const Timeline = React.memo(function Timeline({
         <div aria-hidden inert className="pointer-events-none absolute inset-x-0 z-[50]" style={{ top: TOOLBAR_H + RULER_H + trackInset }}>
           {floatingClips}
         </div>
+      ) : null}
+
+      {colorFilterTrack ? (
+        <ColorFilterOverlayHost
+          overlay={cfOverlay}
+          onChange={setCfOverlay}
+          onClose={cfCloseOverlay}
+          entries={colorFilterTrack.entries}
+          clipChains={colorFilterTrack.clipChains}
+          pillKeys={cfPillKeys}
+          actions={colorFilterTrack.actions}
+        />
       ) : null}
 
       {hasLanes && onSkimPreview ? (

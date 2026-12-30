@@ -11,6 +11,7 @@
  *   keys          the keyboard shortcuts: the scheme in use and the custom ones (null: OpenFilm's). Kept as Studio's
  *                 page gives them, in shape only (keysOf); the page checks every action and key (ui/src/lib/keymap.ts).
  *   autoVersions  whether a project open in Studio saves versions of itself while it is worked on (auto-versions.mjs)
+ *   colorFilterDeleteNotify  whether deleting an AI filter pill on the timeline also triggers an immediate AI reply (default false)
  *   showAutoVersions  legacy visibility hint for older clients; the current history dialog uses its type filter
  *   libraryCategories  the library drawer's categories as the person arranged them (Settings › Advanced): their order and
  *                 the ones turned off, by name (null: OpenFilm's order, all on); the media always first and on
@@ -29,10 +30,10 @@ import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
-/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null, filesStay: boolean }} Prefs */
+/** @typedef {{ proxies: { on: boolean, height: 540 | 720 | 1080 }, seenVersion: string | null, projectsFolder: string | null, keys: Keys | null, autoVersions: boolean, showAutoVersions: boolean, colorFilterDeleteNotify: boolean, libraryCategories: LibraryCategories | null, packNames: Record<string, string> | null, hiddenItems: string[] | null, filesStay: boolean }} Prefs */
 
 /** Proxies on by default, at 720p; versions saved by the person only, and only theirs listed. */
-export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null, filesStay: false });
+export const DEFAULT_PREFS = /** @type {Prefs} */ ({ proxies: { on: true, height: 720 }, seenVersion: null, projectsFolder: null, keys: null, autoVersions: false, colorFilterDeleteNotify: false, showAutoVersions: false, libraryCategories: null, packNames: null, hiddenItems: null, filesStay: false });
 /* OpenFilm's version, as every version is (src/plugin-rules.mjs) */
 const VERSION = RULED_VERSION;
 export const PROXY_HEIGHTS = [540, 720, 1080];
@@ -107,7 +108,7 @@ export function hiddenItemsOf(raw) {
 
 /** What is kept, each field checked; anything missing or wrong is its default. @param {unknown} raw @returns {Prefs} */
 export function prefsOf(raw) {
-  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
+  const p = /** @type {{ proxies?: { on?: unknown, height?: unknown }, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, colorFilterDeleteNotify?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown } | null} */ (raw && typeof raw === 'object' ? raw : null);
   const folder = (/** @type {unknown} */ v) => (typeof v === 'string' && isAbsolute(v) ? resolve(v) : null);
   const height = Number(p?.proxies?.height);
   return {
@@ -119,6 +120,7 @@ export function prefsOf(raw) {
     projectsFolder: folder(p?.projectsFolder),
     keys: keysOf(p?.keys),
     autoVersions: p?.autoVersions === true,
+    colorFilterDeleteNotify: p?.colorFilterDeleteNotify === true,
     showAutoVersions: p?.showAutoVersions === true,
     libraryCategories: libraryCategoriesOf(p?.libraryCategories),
     packNames: packNamesOf(p?.packNames),
@@ -143,7 +145,7 @@ export function readPrefs() {
  */
 export function writePrefs(patch) {
   const now = readPrefs();
-  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
+  const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, colorFilterDeleteNotify?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
   const next = prefsOf({ ...now, ...asked, proxies: { ...now.proxies, ...(asked.proxies ?? {}) } });
   const at = file();
   let kept = {};

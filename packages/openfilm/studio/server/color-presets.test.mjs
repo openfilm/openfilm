@@ -40,6 +40,25 @@ test('a preset is saved with its files, renamed and deleted; a file several wear
   assert.throws(() => colorPresetFile(a.after[0].file), /No such file/);
 });
 
+test('an attached original is retained through rename and cleanup until its last derived LUT is gone', () => {
+  const derived = { path: LUT.path.replace('.cube', '~70-100.cube'), text: 'LUT_3D_SIZE 2\n' + '1 1 1\n'.repeat(8), originalText: LUT.text };
+  const a = saveColorPreset({ name: 'Base', after: [LUT] }).preset;
+  const b = saveColorPreset({ name: 'Protected', after: [derived] }).preset;
+  renameColorPreset(b.id, 'Skin');
+  deleteColorPreset(a.id);
+  const [saved] = readColorPresets();
+  assert.equal(saved.after.length, 1);
+  const [ref] = saved.after;
+  assert.equal(ref.originalFile, a.after[0].file);
+  assert.equal(colorPresetFile(ref.originalFile), LUT.text);
+  assert.equal(colorPresetFile(ref.file), derived.text);
+  assert.equal(stored().length, 2);
+  deleteColorPreset(b.id);
+  assert.deepEqual(stored(), []);
+  assert.throws(() => saveColorPreset({ after: [{ ...derived, originalText: 42 }] }), /original/i);
+  assert.throws(() => saveColorPreset({ after: [{ ...LUT, originalText: derived.text }] }), /original/i);
+});
+
 test('what is not a preset is refused, and left out of a list read', () => {
   assert.throws(() => saveColorPreset({ name: 'Empty' }), /Nothing to save/);
   assert.throws(() => saveColorPreset({ layer: 'not a color file' }), /layer/);

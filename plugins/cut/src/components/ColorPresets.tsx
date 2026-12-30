@@ -4,11 +4,12 @@
  * pointer on one shows the clip wearing it, a press puts it on, and the two small buttons over it rename it and delete
  * it (which can be taken back while the panel says so).
  */
+import { gradeZh } from '../i18n/grading.zh-CN.ts';
 import * as React from 'react';
-import type { useT } from 'openfilm/studio/react';
+import { useLanguage, type useT } from 'openfilm/studio/react';
 import { colorPresetFile, useColorPresets, type ColorPreset, type ColorPresetInput } from 'openfilm/studio';
 import type { Motion } from '@openfilm/film/page';
-import { clipLut, lookOf, lookPaths, lookTable, lookWrite, lutParts, throughTable, wearsLook, type ClipLook, type ColorClip, type ColorFilter, type ColorText, type ColorWrite } from '../lib/clip-color';
+import { lookOf, lookPaths, lookTable, lookWrite, missingLutOriginal, throughTable, wearsLook, type ClipLook, type ColorClip, type ColorFilter, type ColorText, type ColorWrite } from '../lib/clip-color';
 import { STANDARD, readColorTexts, type ColorHost } from '../lib/color-files';
 import { colorPropsOf, withoutKeysOf } from '../lib/color-keys';
 import { momentOf, withMotions } from '../lib/color-moment';
@@ -18,7 +19,13 @@ type T = ReturnType<typeof useT>;
 /** How long the pointer rests on one before the picture wears it, as with a filter (ms). */
 const TRY_AFTER = 90;
 
-const lookFrom = async (p: ColorPreset): Promise<ClipLook> => ({ layer: p.layer, ...(p.over ? { over: p.over } : {}), finish: p.finish, after: await Promise.all(p.after.map(async ({ path, file }) => ({ path, text: await colorPresetFile(file) }))) });
+const lookFrom = async (p: ColorPreset): Promise<ClipLook> => ({
+  layer: p.layer, ...(p.over ? { over: p.over } : {}), finish: p.finish,
+  after: await Promise.all(p.after.map(async ({ path, file, originalFile }) => ({
+    path, text: await colorPresetFile(file),
+    ...(originalFile ? { originalText: await colorPresetFile(originalFile) } : {}),
+  }))),
+});
 
 /** A name not taken: `base` and the first number free. */
 export function freeName(base: string, taken: readonly { name: string }[]): string {
@@ -28,8 +35,7 @@ export function freeName(base: string, taken: readonly { name: string }[]): stri
 
 /** The color of `clip` as a preset is saved: null when it has none. One that moves is saved as it is `at` seconds of the clip. */
 export async function presetOf(host: ColorHost, clip: ColorClip, name: string, moves: { motion: Motion; at: number; filter: (slug: string) => ColorFilter | null }): Promise<ColorPresetInput | null> {
-  const lut = clipLut(clip);
-  const text = await readColorTexts(host.projectId, [...lookPaths(clip), ...(lut ? [lutParts(lut).file] : [])]);
+  const text = await readColorTexts(host.projectId, lookPaths(clip));
   const now = momentOf(clip, moves.motion, moves.at, text, moves.filter, STANDARD);
   const look = lookOf(now.clip, (path) => now.files.find((f) => f.path === path)?.text ?? text(path));
   return look && { name, ...look, table: lookTable(look, STANDARD) };
@@ -66,6 +72,7 @@ export function ColorPresets({ clips, motions, text, ready, picture, fresh, show
   show: (w: ColorWrite) => void; write: (w: ColorWrite) => Promise<boolean>; revert: () => void;
 }) {
   const store = useColorPresets();
+  const lang = useLanguage();
   const latest = React.useRef({ clips, text, motions });
   latest.current = { clips, text, motions };
   const [gone, setGone] = React.useState<ColorPresetInput | null>(null);
@@ -115,6 +122,11 @@ export function ColorPresets({ clips, motions, text, ready, picture, fresh, show
           {t('plugin.cut.inspector.colorPresetGone').replace('{name}', gone.name)}{' '}
           <button type="button" className={fieldStyles.link} onClick={() => { setGone(null); doing(store.save(gone)); }}>{t('plugin.cut.inspector.colorPresetBack')}</button>
         </Note>
+      ) : null}
+      {clips.some((c) => missingLutOriginal(c, text)) ? (
+        <Note role="status">{lang.startsWith('zh')
+          ? gradeZh.originalUnavailable
+          : 'The original LUT is missing. The baked look still plays, but strength and skin protection cannot be adjusted.'}</Note>
       ) : null}
       {failed ? <Note bad>{t('plugin.cut.inspector.colorPresetFailed')}</Note> : null}
     </Section>

@@ -2472,6 +2472,11 @@ export const zhCN: Words = {
       part: {"recycle": "回收站", "library": "下载的模型和声音", "cache": "示例和图片缓存", "skills": "技能目录", "drafts": "社区草稿", "logs": "日志", "other": "设置和账号"},
       partNote: {"recycle": "删除的项目，{count} 个，可以还原或永久删除", "library": "本机模型、音色试听和社区目录", "cache": "看过的示例影片和图片，还有不再用到的旧下载", "skills": "技能的目录和装好的技能", "drafts": "还没发布的社区作品草稿", "logs": "出问题时用来排查", "other": "设置、密钥、账号"},
     },
+    colorFilter: {
+      group: "AI 调色留痕",
+      notifyReply: "删除 AI 滤镜后立即通知 AI 回应",
+      notifyReplyHint: "默认关闭：删除只在你下次发消息或 AI 下一步工具结果里告知 AI。开启后：若当前项目有 15 分钟内的活跃对话且没有正在回复的消息，会立即让 AI 知道并简短回应（连续删除会合并为一次通知）。",
+    },
     playback: {
       group: "播放",
       proxies: "为大体积素材生成代理",

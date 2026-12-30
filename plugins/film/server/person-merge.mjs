@@ -41,7 +41,7 @@ const holds = (/** @type {Track} */ t, /** @type {Set<string>} */ ids) => t.clip
  * track alike in the version before is that version's (the same object), so a version of a long film costs only what
  * changed; and versions are compared clip by clip as strings first (`compare`), which is quick.
  * @typedef {{ flags: string, captions: string, ids: string[], clips: string[] }} KeptTrack
- * @typedef {{ stage: string, tracks: KeptTrack[], keyframes: string }} KeptFilm
+ * @typedef {{ stage: string, tracks: KeptTrack[], keyframes: string, colorLayers?: string }} KeptFilm
  */
 
 /** `film` as kept, sharing what is alike with `before` (the version before it). @returns {KeptFilm} */
@@ -65,14 +65,16 @@ export function keepFilm(/** @type {FilmValue} */ film, /** @type {KeptFilm | nu
     return { flags, captions, ids, clips: clips.map((c) => old.get(c) ?? c) };
   });
   const keyframes = film.keyframes && Object.keys(film.keyframes).length ? canon(film.keyframes) : NONE;
-  return { stage: film.stage === undefined ? NONE : JSON.stringify(film.stage), tracks, keyframes: before?.keyframes === keyframes ? before.keyframes : keyframes };
+  const layers = film.colorLayers?.length ? { colorLayers: canon(film.colorLayers) } : {};
+  return { ...layers, stage: film.stage === undefined ? NONE : JSON.stringify(film.stage), tracks, keyframes: before?.keyframes === keyframes ? before.keyframes : keyframes };
 }
 
 /** A film kept back as its value. @returns {FilmValue} */
 export function keptValue(/** @type {KeptFilm} */ kept) {
   const tracks = kept.tracks.map((t) => /** @type {Track} */ ({ clips: t.clips.map((c) => JSON.parse(c)), ...Object.fromEntries(t.flags ? t.flags.split(' ').map((f) => [f, true]) : []), ...(t.captions ? { captions: JSON.parse(t.captions) } : {}) }));
   const keyframes = keptKeyframes(kept);
-  return { ...(kept.stage === NONE ? {} : { stage: JSON.parse(kept.stage) }), tracks, ...(keyframes ? { keyframes } : {}) };
+  const layers = kept.colorLayers ? { colorLayers: JSON.parse(kept.colorLayers) } : {};
+  return { ...layers, ...(kept.stage === NONE ? {} : { stage: JSON.parse(kept.stage) }), tracks, ...(keyframes ? { keyframes } : {}) };
 }
 /** A kept film's @keyframes, by name (undefined: none; a film kept before they were, too). @returns {Record<string, string> | undefined} */
 const keptKeyframes = (/** @type {KeptFilm} */ kept) => (kept.keyframes && kept.keyframes !== NONE ? JSON.parse(kept.keyframes) : undefined);
@@ -86,13 +88,13 @@ export function keptHash(/** @type {KeptFilm} */ kept) {
     if (!h) trackHashes.set(t, (h = hashOf(`${t.flags}\n${t.captions}\n${t.clips.join('\n')}`)));
     return h;
   };
-  return hashOf(`${kept.stage}\n${kept.keyframes ?? NONE}\n${kept.tracks.map(of).join('\n')}`);
+  return hashOf(`${kept.colorLayers ? kept.colorLayers + '\n' : ''}${kept.stage}\n${kept.keyframes ?? NONE}\n${kept.tracks.map(of).join('\n')}`);
 }
 /** How many clips a kept film has. */
 export const keptClips = (/** @type {KeptFilm} */ kept) => kept.tracks.reduce((n, t) => n + t.ids.length, 0);
 /** A kept film's size in bytes, as far as its strings go (`only`: just these tracks; `keyframes`: with its keyframes). */
 export const keptSize = (/** @type {KeptFilm} */ kept, /** @type {(t: KeptTrack) => boolean} */ only = () => true, keyframes = true) =>
-  kept.stage.length + (keyframes ? kept.keyframes?.length ?? 0 : 0) + kept.tracks.filter(only).reduce((n, t) => n + t.clips.reduce((m, c) => m + c.length, 0), 0);
+  kept.stage.length + (kept.colorLayers?.length ?? 0) + (keyframes ? kept.keyframes?.length ?? 0 : 0) + kept.tracks.filter(only).reduce((n, t) => n + t.clips.reduce((m, c) => m + c.length, 0), 0);
 
 /** @type {WeakMap<KeptTrack, string>} */
 const trackClips = new WeakMap();
@@ -125,6 +127,7 @@ export function compare(w, v, cache = {}) {
   for (const id of lone) apart.push(`clip\0${id}`);
   let n = 0;
   for (const id of lone) if (at.has(id)) n += 1 + (cache.changed?.get(id) ?? 0);
+  if (v.colorLayers !== w.colorLayers) { n++; apart.push('colorLayers'); }
   if (v.stage !== w.stage && !alike(parse(v.stage), parse(w.stage))) { n++; apart.push('stage'); }
   /* the @keyframes, by name: one there in one alone, or with another body, is a unit apart */
   if ((v.keyframes ?? NONE) !== (w.keyframes ?? NONE)) {
@@ -759,6 +762,9 @@ export function merge3(base, ours, theirs, doubt = new Set(), owns = (/** @type 
   /** @type {FilmValue} */
   let film = { tracks: tracks.filter((t) => t.clips.length) };
   /* the stage, the tracks' order and their flags */
+  const layers = pick(base.colorLayers, ours.colorLayers, theirs.colorLayers, doubt.has('colorLayers'), owns('colorLayers'));
+  if (layers.from === 'o' && !alike(layers.v, theirs.colorLayers)) kept.add('colorLayers');
+  if (layers.v !== undefined) film.colorLayers = structuredClone(/** @type {FilmValue['colorLayers']} */ (layers.v));
   const stage = pick(base.stage, ours.stage, theirs.stage, doubt.has('stage'), owns('stage'));
   if (stage.from === 'o' && !alike(stage.v, theirs.stage)) kept.add('stage');
   if (stage.v !== undefined) film = { stage: structuredClone(/** @type {FilmValue['stage']} */ (stage.v)), ...film };

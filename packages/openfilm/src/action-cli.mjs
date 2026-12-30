@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline/promises';
 import { actionHelp, actionNamed, actionTable, externalAction, InputError, inputFromWords, runAction, tellWritten } from './actions.mjs';
 import { projectAround } from './project-folder.mjs';
 import { whereNow } from './system-prompt.mjs';
+import { keptNote } from '../studio/client.mjs';
 
 /** The actions an agent here has: in the app, none of those only a terminal's (an action's `where`). One only the app's agents have says so itself. */
 const here = (/** @type {import('./actions.mjs').Action[]} */ table) => (whereNow() === 'app' ? table.filter((a) => a.where !== 'terminal') : table);
@@ -82,6 +83,13 @@ export async function runActionCommand(words, run, { cwd = process.cwd(), home, 
   /* a wrong command (no project, a word it does not take) is said on standard error; what it found, failed or not, on
      standard output, as the commands did */
   for (const line of answer.lines) (answer.usage ? say : out)(line);
+  /* The host adds edit notices to tool results itself. Standalone Cut commands deliver them here. */
+  if (action.plugin === 'cut' && action.name.startsWith('color-')) {
+    try {
+      const note = await keptNote(project || cwd);
+      if (note && note.line) { out(note.line); await note.said(); }
+    } catch { /* best-effort note: never turn a finished color action into a failure */ }
+  }
   return answer.ok ? 0 : answer.usage ? 2 : 1;
 }
 

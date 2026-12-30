@@ -34,11 +34,13 @@
  * Nothing is written into the film for this: the record is Studio's, in memory, and starts afresh when Studio does.
  */
 import { randomUUID } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { readFile, rm, writeFile } from 'node:fs/promises';
 import { basename, join, relative, sep } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { holding, replaceFile, tempPath } from 'openfilm/kernel/server/atomic';
+import { callLedgerSync } from 'openfilm/kernel/color-ledger-invoke';
 import { NONE, compare, hashOf, keepFilm, keptClips, keptHash, keptSize, keptValue, lineDistance, linesNew, mergeLines, mergeWrite } from './person-merge.mjs';
 
 /** @typedef {import('./ops.mjs').FilmValue} FilmValue @typedef {import('./ops.mjs').Op} Op @typedef {import('./person-merge.mjs').KeptFilm} KeptFilm */
@@ -102,7 +104,7 @@ const ABOUT_MS = 60 * 60 * 1000;
 const projects = new Map();
 /** What happened before what: the person's edits, agents asking for notes (a count, as two can fall in one ms). */
 let clock = 0;
-/** @type {Map<string, { root: string, agent: string, keys: string[], changed: string[], at: number, clock: number }>} notes given out, by their id (`changed`: the person's edits since the agent last had them; `clock`: when) */
+/** @type {Map<string, { root: string, agent: string, keys: string[], changed: string[], at: number, clock: number, colorAckThrough?: number }>} notes given out, by their id (`changed`: the person's edits since the agent last had them; `clock`: when) */
 const notes = new Map();
 /** where texts are kept aside before a merge is written (history.mjs keepAside) */
 let keep = async (/** @type {string} */ _root, /** @type {Record<string, string | Buffer>} */ _files, /** @type {string} */ _message) => {};
@@ -209,7 +211,7 @@ export function filmWritten(root, before, after, rev, { by } = {}) {
   if (before) {
     const had = keepFilm(before, was);
     /* not what Studio last had (a write of someone else's it did not merge): that is a version too */
-    if (!was || had.stage !== was.stage || had.keyframes !== was.keyframes || had.tracks.length !== was.tracks.length || had.tracks.some((t, i) => t !== was?.tracks[i])) addVersion(s, kept, { film: had });
+    if (!was || had.stage !== was.stage || had.keyframes !== was.keyframes || had.colorLayers !== was.colorLayers || had.tracks.length !== was.tracks.length || had.tracks.some((t, i) => t !== was?.tracks[i])) addVersion(s, kept, { film: had });
     was = had;
   }
   const now = keepFilm(after, was);
@@ -406,7 +408,7 @@ function inWorker(root, input) {
   const had = sent.get(root) ?? new Set();
   /** @type {Map<number, import('./person-merge.mjs').KeptTrack>} */
   const fresh = new Map();
-  const versions = input.versions.map((v) => ({ stage: v.stage, keyframes: v.keyframes, tracks: v.tracks.map((t) => {
+  const versions = input.versions.map((v) => ({ stage: v.stage, keyframes: v.keyframes, colorLayers: v.colorLayers, tracks: v.tracks.map((t) => {
     let n = trackIds.get(t);
     if (n === undefined) trackIds.set(t, (n = ++tracks));
     if (!had.has(n)) fresh.set(n, t);
@@ -474,6 +476,15 @@ export function filesWritten(root, before, after, _o = {}) {
  * @param {string} root @param {string} path @param {Buffer | null} theirs @returns {Buffer | null | undefined}
  */
 export function mergeFileWrite(root, path, theirs) {
+  const merge = planFileWrite(root, path, theirs);
+  merge?.commit();
+  return merge?.out;
+}
+
+/** A watcher may lose the race to publish a merge. Only remember its result once it is on disk.
+ * @param {string} root @param {string} path @param {Buffer | null} theirs
+ */
+function planFileWrite(root, path, theirs) {
   const s = projects.get(root);
   const kept = s?.files.get(path);
   /* Studio's own write, or one of the same bytes */
@@ -536,16 +547,28 @@ export function mergeFileWrite(root, path, theirs) {
     console.error(`Studio: a write of ${path} could not be merged, so the person's stands over it: ${/** @type {Error} */ (e).message}`);
     out = kept.ours;
   }
-  const was = kept.versions.some((v) => v.hash === (theirs == null ? '-' : hashOf(theirs)) && !v.over);
-  addVersion(s, kept, { data: theirs });
   if (same(out, theirs)) return take();
-  const written = kept.versions.find((v) => v.hash === (theirs == null ? '-' : hashOf(theirs)));
-  if (written && !was) written.over = true;
-  addVersion(s, kept, { data: out });
-  Object.assign(kept, { ours: out, seen: out });
-  s.said.set(`file\0${path}`, path);
-  s.told.delete(`file\0${path}`);
-  return out;
+  const commit = () => {
+    const hash = theirs == null ? '-' : hashOf(theirs);
+    const was = kept.versions.some((v) => v.hash === hash && !v.over);
+    addVersion(s, kept, { data: theirs });
+    const written = kept.versions.find((v) => v.hash === hash);
+    if (written && !was) written.over = true;
+    addVersion(s, kept, { data: out });
+    Object.assign(kept, { ours: out, seen: out });
+    s.said.set(`file\0${path}`, path);
+    s.told.delete(`file\0${path}`);
+  };
+  return { out, commit };
+}
+
+/** @param {string} path @param {Buffer | null} want */
+function stillOnDisk(path, want) {
+  try { return same(readFileSync(path), want); }
+  catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') return want == null;
+    throw e;
+  }
 }
 
 /**
@@ -556,22 +579,34 @@ export function mergeFileWrite(root, path, theirs) {
  * `follows`: the write finishes someone else's (a merge of an agent's write): Studio's turn journal counts it theirs,
  * not the person's (kernel atomic.mjs).
  * @param {string} path @param {string | Buffer | null} expect @param {string | Buffer | null} data
- * @param {{ follows?: boolean }} [o]
+ * @param {{ follows?: boolean, current?: () => boolean }} [o]
  */
-export async function replaceIfStill(path, expect, data, { follows = false } = {}) {
+export async function replaceIfStill(path, expect, data, { follows = false, current } = {}) {
   const tmp = data == null ? null : tempPath(path);
   let placed = false;
+  const changed = Symbol('stale merge');
   try {
     if (tmp) await writeFile(tmp, /** @type {string | Buffer} */ (data));
     return await holding(path, async () => {
       const now = await readFile(path).catch((e) => (e?.code === 'ENOENT' ? null : Promise.reject(e)));
       const want = bytes(expect);
-      if (!(same(now, want) || (want?.length === 0 && now == null))) return false;
-      if (tmp) await replaceFile(tmp, path, { follows });
-      else await rm(path, { force: true });
+      if (!(same(now, want) || (!current && want?.length === 0 && now == null))) return false;
+      if (current && !current()) return false;
+      /* The journal may await other work. Recheck a watcher's input at each actual rename attempt. */
+      const beforeRename = current ? () => {
+        if (!current() || !stillOnDisk(path, want)) throw changed;
+      } : undefined;
+      if (tmp) await replaceFile(tmp, path, { follows, beforeRename });
+      else {
+        beforeRename?.();
+        await rm(path, { force: true });
+      }
       placed = true;
       return true;
     });
+  } catch (e) {
+    if (e === changed) return false;
+    throw e;
   } finally {
     /* the bytes left on their way: a write that was not made (a rename puts them in place, and leaves nothing) */
     if (tmp && !placed) await rm(tmp, { force: true });
@@ -593,14 +628,23 @@ export function settleFiles(root, paths = null) {
     for (const path of paths ?? [...s.files.keys()]) {
       for (let tries = 0; tries < 10 && s.files.has(path); tries++) {
         const abs = join(root, path);
+        const kept = s.files.get(path), at = kept?.at;
+        const current = () => projects.get(root) === s && s.files.get(path) === kept && kept?.at === at;
         const theirs = await readFile(abs).catch((e) => (e?.code === 'ENOENT' ? null : undefined));
         if (theirs === undefined) break;
-        const out = mergeFileWrite(root, path, theirs);
-        if (out === undefined) break;
+        /* A later Studio edit (including undo) makes the old read stale, even when the bytes match again. */
+        if (!current()) continue;
+        if (same(theirs, /** @type {Buffer | null} */ (kept?.seen))) break;
+        if (!stillOnDisk(abs, theirs)) continue;
+        const merge = planFileWrite(root, path, theirs);
+        if (!merge) break;
         const name = basename(path);
-        await keepAside(root, { [`agent.${name}`]: theirs ?? '', [`merged.${name}`]: out ?? '' }, `Kept the person's edits over a write of ${path}`);
+        await keepAside(root, { [`agent.${name}`]: theirs ?? '', [`merged.${name}`]: merge.out ?? '' }, `Kept the person's edits over a write of ${path}`);
         /* written again meanwhile: that write is the one to merge */
-        if (await replaceIfStill(abs, theirs, out, { follows: true })) break;
+        if (await replaceIfStill(abs, theirs, merge.out, { follows: true, current })) {
+          if (current()) merge.commit();
+          break;
+        }
       }
     }
   }).catch((e) => { console.error(`Studio: the person's edits could not be merged: ${e.message}`); });
@@ -655,9 +699,50 @@ const INSIDE = /^(covers|parts)\/[^/]+(\/(covers|parts)\/[^/]+)*$/;
 const together = new Map();
 
 /** The note for `agent` about one project's own film.html and files (noteFor). @param {string} root @param {string} agent */
+/**
+ * Unread color ledger events (`<color_events>` block) for `agent`, from the persistent cursor in Rust.
+ * At-least-once: cursor only advances in `noteSaid` (or immediately when a brand-new agent's baseline is empty
+ * and there is nothing to deliver, which initializes its cursor without hiding any events). Fast path: projects
+ * with no color ledger files never spawn the sidecar, so ordinary `noteFor` callers are untouched.
+ */
+/** @param {string} root @param {string} agent @returns {{ line: string, ackThrough: number, styleClipIds: string[] } | null} */
+function colorUnreadForNote(root, agent) {
+  if (typeof agent !== 'string' || !agent) return null;
+  if (!existsSync(join(root, '.openfilm', 'color-filters.json')) && !existsSync(join(root, '.openfilm', 'color-events.jsonl'))) return null;
+  try {
+    const u = callLedgerSync(root, { op: 'unread', agentId: agent, limit: 8 }, { timeoutMs: 3000 });
+    if (!u || u.ok !== true) return null;
+    const maxSeq = Number(u.maxSeq ?? u.ackThroughSeq ?? 0);
+    if (u.isNewAgent === true) {
+      if (u.hasUnread === true && typeof u.line === 'string' && u.line) {
+        return { line: u.line, ackThrough: Number.isFinite(maxSeq) ? Math.max(0, maxSeq) : 0, styleClipIds: [] };
+      }
+      if (Number.isFinite(maxSeq) && maxSeq >= 0) {
+        callLedgerSync(root, { op: 'ack', agentId: agent, throughSeq: maxSeq }, { timeoutMs: 2000 });
+      }
+      return null;
+    }
+    if (u.hasUnread !== true || typeof u.line !== 'string' || !u.line) return null;
+    return {
+      line: u.line,
+      ackThrough: Number.isFinite(maxSeq) && maxSeq > 0 ? maxSeq : 0,
+      styleClipIds: Array.isArray(u.styleClipIds) ? /** @type {string[]} */ (u.styleClipIds).filter((x) => typeof x === 'string') : [],
+    };
+  } catch { return null; }
+}
+
+/** @param {string} root @param {string} agent */
 function noteOne(root, agent) {
+  const colorInfo = colorUnreadForNote(root, agent);
   const s = projects.get(root);
-  if (!s) return null;
+  if (!s) {
+    if (!colorInfo) return null;
+    const now0 = Date.now();
+    for (const [id, note] of notes) if (now0 - note.at > NOTE_MS) notes.delete(id);
+    const id = randomUUID();
+    notes.set(id, { root, agent, keys: [], changed: [], colorAckThrough: colorInfo.ackThrough, at: now0, clock: 0 });
+    return { id, line: colorInfo.line };
+  }
   const now = Date.now();
   const asked = s.asked.get(agent);
   const ask = ++clock;
@@ -670,23 +755,32 @@ function noteOne(root, agent) {
     if (v) v.anchor = true;
   }
   for (const [id, note] of notes) if (now - note.at > NOTE_MS) notes.delete(id);
-  const due = [...s.said].filter(([key]) => !s.told.get(key)?.has(agent));
+  const dueAll = [...s.said].filter(([key]) => !s.told.get(key)?.has(agent));
   const wrote = [...s.studio].filter(([, w]) => !w.told.has(agent) && ((asked !== undefined && asked < w.clock) || now - w.at < STUDIO_NOTE_MS));
   /* what else the person changed since the agent last had their edits, so it takes the project as it is now (one
      asking for the first time reads it as it is) */
   const from = s.seen.get(agent) ?? asked;
-  const named = new Set(due.map(([key]) => key));
+  const named = new Set(dueAll.map(([key]) => key));
   const since = from === undefined ? [] : [
     ...[...s.edited].filter(([key, at]) => at > from && !named.has(key)).map(([key]) => key),
     ...[...s.files].filter(([path, f]) => (f.at ?? 0) > from && !named.has(`file\0${path}`)).map(([path]) => `file\0${path}`),
   ];
-  const changed = [...new Set(since.map((key) => (key.startsWith('file\0') ? key.slice(5) : `${words(key)}${asNow(s, key)}`)))];
-  if (!due.length && !wrote.length && !changed.length) {
+  const coveredClips = colorInfo && colorInfo.styleClipIds.length ? new Set(colorInfo.styleClipIds) : null;
+  const isCoveredStyleKey = (/** @type {string} */ key) => {
+    if (!coveredClips) return false;
+    const [kind, cid] = key.split('\0');
+    if (!cid || !coveredClips.has(cid)) return false;
+    return (kind === 'field' && key.endsWith('\0style')) || (kind === 'style' && key.includes('--of-lut'));
+  };
+  const due = dueAll.filter(([key]) => !isCoveredStyleKey(key));
+  const sinceKept = since.filter((key) => !isCoveredStyleKey(key));
+  const changed = [...new Set(sinceKept.map((key) => (key.startsWith('file\0') ? key.slice(5) : `${words(key)}${asNow(s, key)}`)))];
+  if (!due.length && !wrote.length && !changed.length && !colorInfo) {
     s.seen.set(agent, ask);
     return null;
   }
   const id = randomUUID();
-  notes.set(id, { root, agent, keys: [...due.map(([key]) => key), ...wrote.map(([key]) => `studio\0${key}`)], changed: since, at: now, clock: ask });
+  notes.set(id, { root, agent, keys: [...due.map(([key]) => key), ...wrote.map(([key]) => `studio\0${key}`)], changed: sinceKept, at: now, clock: ask, ...(colorInfo ? { colorAckThrough: colorInfo.ackThrough } : {}) });
   const said = [...new Set(due.map(([, words]) => words))];
   /** @type {string[]} */
   const lines = [];
@@ -706,6 +800,7 @@ function noteOne(root, agent) {
   }
   /* Identify automatic edits explicitly so the agent can explain who made each change. */
   if (wrote.length) lines.push(`Done by OpenFilm itself, not by the person nor by you: ${wrote.map(([, w]) => w.line).join(' ')} If you mention it to the person, say OpenFilm did it automatically.`);
+  if (colorInfo) lines.unshift(colorInfo.line);
   return { id, line: lines.join(' ') };
 }
 
@@ -725,6 +820,9 @@ export function noteSaid(id) {
   const note = notes.get(id);
   if (!note) return false;
   notes.delete(id);
+  if (typeof note.colorAckThrough === 'number' && Number.isFinite(note.colorAckThrough) && note.colorAckThrough >= 0) {
+    try { callLedgerSync(note.root, { op: 'ack', agentId: note.agent, throughSeq: note.colorAckThrough }, { timeoutMs: 3000 }); } catch { /* unacked: delivered again next time */ }
+  }
   const s = projects.get(note.root);
   if (!s) return true;
   /* the person's edits up to the note are the agent's to know */
@@ -827,6 +925,7 @@ function words(/** @type {string} */ key) {
     case 'track': return `clip ${id} track`;
     case 'flag': return `a track ${name === 'hidden' ? 'shown or hidden' : name === 'muted' ? 'muted or not' : 'locked or not'}`;
     case 'captions': return `the caption track ${id}`;
+    case 'colorLayers': return 'the timed color layers';
     case 'keyframes': return `@keyframes ${id}`;
     case 'order': return 'the tracks\' order';
     case 'film': return 'film.html as a whole (your write could not be merged; it is kept aside in the project\'s history)';
@@ -844,6 +943,23 @@ const last = new Map();
 export const lastMerge = (/** @type {string} */ root, path = '') => last.get(path ? `${root}\0${path}` : root) ?? null;
 
 /** The film Studio has now, as far as the record knows (tests). */
+/**
+ * Of `paths` with a tracked record, the ones the disk does not yet hold as merged (mergeFileWrite's own test at its
+ * start: same(theirs, kept.seen) means nothing is left to write). Read-only, no merge started. @param {string} root @param {string[]} paths
+ */
+export async function unsettledFiles(root, paths) {
+  const s = projects.get(root);
+  if (!s) return [];
+  /** @type {string[]} */ const out = [];
+  for (const path of paths) {
+    const kept = s.files.get(path);
+    if (!kept) continue;
+    const disk = await readFile(join(root, path)).catch((e) => (e?.code === 'ENOENT' ? null : undefined));
+    if (disk === undefined || !same(bytes(disk), bytes(kept.seen))) out.push(path);
+  }
+  return out;
+}
+
 export const personFilm = (/** @type {string} */ root) => { const f = projects.get(root)?.film.film; return f ? keptValue(f) : null; };
 /** How many versions are kept of film.html, how many are anchors, their bytes, and their hashes (tests). */
 export const keptVersions = (/** @type {string} */ root) => {

@@ -12,7 +12,14 @@
     },
     "./testing": "./test/stage-of.mjs",
     "./nle": "./server/nle.mjs",
-    "./pages": "./server/film-pages.mjs"
+    "./pages": "./server/film-pages.mjs",
+    "./clip-motion": "./lib/clip-motion.mjs",
+    "./project-film": "./server/film.mjs",
+    "./color-state-rev": "./server/color-state-rev.mjs",
+    "./color-ledger-actions": "./server/color-ledger-actions.mjs",
+    "./person-edits": "./server/person-edits.mjs",
+    "./film-doc": "./lib/film-doc.mjs",
+    "./clip-look": "./src/lib/clip-look.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",

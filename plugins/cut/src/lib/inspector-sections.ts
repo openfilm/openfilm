@@ -54,6 +54,8 @@ const PLACES: Readonly<Record<string, InspectorPlace>> = {
   'source-part': { tab: 'speed' },
   'color-mine': { tab: 'color', page: 'filter' },
   filter: { tab: 'color', page: 'filter' },
+  'color-extra': { tab: 'color', page: 'basic' },
+  'color-extra-curves': { tab: 'color', page: 'curves' },
   'color-measured': { tab: 'color', page: 'basic' },
   adjust: { tab: 'color', page: 'basic' },
   'adjust-light': { tab: 'color', page: 'basic' },

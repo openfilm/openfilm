@@ -11,14 +11,9 @@ import * as React from 'react';
 import { RotateCcw } from 'lucide-react';
 import { wheelAt, wheelColor, type Wheel } from 'openfilm/color';
 
-/** Where red is round a wheel, as a vectorscope draws it (radians, counterclockwise from the right). */
-const RED_AT = (103 / 180) * Math.PI;
+import { angleOf, dragColor, hueOf, type WheelLock, type WheelPart } from './wheel-drag';
 /** How far in from the edge the puck reaches at its most, px: the ring stays clear. */
 const INSET = 9;
-
-/** The screen angle of a hue, and back. */
-const angleOf = (hue: number) => RED_AT + hue * 2 * Math.PI;
-const hueOf = (angle: number) => ((((angle - RED_AT) / (2 * Math.PI)) % 1) + 1) % 1;
 
 /** The color a wheel pushes toward at a hue (0–1 round from red), full: what its ring, and the color board, shows there. */
 export function hueColor(hue: number): [number, number, number] {
@@ -62,17 +57,20 @@ function useFace(size: number) {
 
 const signed = (v: number, d = 2) => { const r = Math.round(v * 10 ** d) / 10 ** d; return `${r > 0 ? '+' : r < 0 ? '−' : ''}${Math.abs(r).toFixed(d)}`; };
 
+const MODES = ['free', 'hue', 'strength'] as const;
+
 /**
  * One wheel, `size` px across. `readout` is what its line reads (by default the brightness as -1…1); `detail` what is
  * under its name (by default its red, green and blue against as they were).
  */
-export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], readout, detail, nav, disabled = false, onPreview, onCommit, onReset }: {
+export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], readout, detail, nav, disabled = false, locks, onPreview, onCommit, onReset }: {
+  locks?: { mode: WheelLock; change: (lock: WheelLock) => void; zh: boolean };
   wheel: Wheel; label: string; size?: number;
   /** Its keyframe mark, beside its name; `disabled`: it cannot be changed just now. */
   nav?: React.ReactNode; disabled?: boolean;
   /** The least and the most its line goes to (a tone zone's own: src/color/adjust ZONE_LIMIT). */
   limit?: readonly [number, number]; readout?: (w: Wheel) => string; detail?: (w: Wheel) => React.ReactNode;
-  onPreview: (w: Wheel) => void; onCommit: (w: Wheel) => void; onReset?: () => void;
+  onPreview: (w: Wheel, part: WheelPart) => void; onCommit: (w: Wheel, part: WheelPart) => void; onReset?: () => void;
 }) {
   const SIZE = size;
   const face = useFace(size);
@@ -82,38 +80,69 @@ export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], rea
   const a = angleOf(hue);
   const reach = SIZE / 2 - INSET;
   const px = SIZE / 2 + Math.cos(a) * far * reach, py = SIZE / 2 - Math.sin(a) * far * reach;
-  const drag = React.useRef<{ x: number; y: number; hue: number; far: number } | null>(null);
-  const set = (next: Wheel) => { setLive(next); onPreview(next); };
-  const commit = () => { if (live) onCommit(live); setLive(null); };
+  const mode = locks?.mode ?? 'free';
+  const centered = wheelColor(wheel).far < 0.0001;
+  React.useEffect(() => { if (centered && mode !== 'free') locks?.change('free'); }, [centered, mode, locks]);
+  const drag = React.useRef<{ x: number; y: number; u: number; v: number; hue: number; far: number; mode: WheelLock; moved: boolean } | null>(null);
+  const latest = React.useRef<Wheel | null>(null);
+  const set = (next: Wheel, part: WheelPart) => { latest.current = next; setLive(next); onPreview(next, part); };
+  const commit = (part: WheelPart) => {
+    if (latest.current) onCommit(latest.current, part);
+    latest.current = null;
+    setLive(null);
+  };
+  // A tap away from the puck previews immediately. A double-click must commit only the reset,
+  // not two competing writes at the tap position. Actual drags still commit on release.
+  const tap = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelTap = () => {
+    if (tap.current != null) clearTimeout(tap.current);
+    tap.current = null;
+  };
+  React.useEffect(() => cancelTap, []);
+  const flushTap = () => {
+    if (tap.current == null) return;
+    cancelTap();
+    commit('disc');
+  };
+  const center = () => {
+    cancelTap();
+    latest.current = null;
+    setLive(null);
+    onCommit(wheelAt(wheel, 0, 0), 'disc');
+  };
+  const push = (x: number, y: number) => {
+    const d = drag.current!;
+    const p = dragColor(d.mode, d.hue, d.far, x / reach, y / reach);
+    set(wheelAt(wheel, p.hue, p.far), 'disc');
+  };
 
   const down = (e: React.PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0) return;
+    cancelTap();
+    if (locks) e.currentTarget.focus({ preventScroll: true });
     e.currentTarget.setPointerCapture(e.pointerId);
-    drag.current = { x: e.clientX, y: e.clientY, hue, far };
-    /* a press away from the puck puts it there at once (not at the very middle: a double-click there puts it back) */
+    /* Shift starts from the puck even when pressed away from it. */
     const r = e.currentTarget.getBoundingClientRect();
     const dx = e.clientX - r.left - SIZE / 2, dy = SIZE / 2 - (e.clientY - r.top);
-    if (Math.hypot(e.clientX - r.left - px, e.clientY - r.top - py) > 8 && Math.hypot(dx, dy) > SIZE * 0.06) {
-      const f = Math.min(1, Math.hypot(dx, dy) / reach);
-      drag.current = { x: e.clientX, y: e.clientY, hue: hueOf(Math.atan2(dy, dx)), far: f };
-      set(wheelAt(w, hueOf(Math.atan2(dy, dx)), f));
-    }
+    const jump = !e.shiftKey && Math.hypot(e.clientX - r.left - px, e.clientY - r.top - py) > 8 && Math.hypot(dx, dy) > SIZE * 0.06;
+    drag.current = { x: e.clientX, y: e.clientY, hue, far, mode, moved: false, u: jump ? dx : px - SIZE / 2, v: jump ? dy : SIZE / 2 - py };
+    if (jump) push(dx, dy);
   };
   const move = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d) return;
+    d.moved = true;
     /* the puck follows the pointer, a fifth as far with Shift */
     const k = e.shiftKey ? 0.2 : 1;
-    const a0 = angleOf(d.hue);
-    const x = Math.cos(a0) * d.far * reach + (e.clientX - d.x) * k;
-    const y = Math.sin(a0) * d.far * reach - (e.clientY - d.y) * k;
-    set(wheelAt(w, hueOf(Math.atan2(y, x)), Math.min(1, Math.hypot(x, y) / reach)));
+    push(d.u + (e.clientX - d.x) * k, d.v - (e.clientY - d.y) * k);
   };
   const up = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!drag.current) return;
+    const { moved } = drag.current;
     drag.current = null;
     e.currentTarget.releasePointerCapture(e.pointerId);
-    commit();
+    if (locks && latest.current && !moved) tap.current = setTimeout(flushTap, 320);
+    else commit('disc');
   };
 
   /* the line under the wheel: how much brighter or darker, -1…1 for a gain of 0.01…1.99 */
@@ -124,11 +153,11 @@ export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], rea
     const l = line.current;
     if (!l) return;
     const m = Math.min(limit[1], Math.max(limit[0], l.m + ((e.clientX - l.x) / SIZE) * (e.shiftKey ? 0.2 : 1)));
-    set({ ...w, m: Math.round(m * 1000) / 1000 });
+    set({ ...w, m: Math.round(m * 1000) / 1000 }, 'line');
   };
-  const lineUp = (e: React.PointerEvent<HTMLDivElement>) => { if (!line.current) return; line.current = null; e.currentTarget.releasePointerCapture(e.pointerId); commit(); };
+  const lineUp = (e: React.PointerEvent<HTMLDivElement>) => { if (!line.current) return; line.current = null; e.currentTarget.releasePointerCapture(e.pointerId); commit('line'); };
 
-  const plain = far < 0.006;
+  const plain = far < (locks ? 0.0001 : 0.006);
   const mean = (w.r + w.g + w.b) / 3;
   const changed = !plain || Math.abs(w.m - 1) > 0.0005;
   /* the puck in the color it pushes toward, as bright as the ring */
@@ -151,16 +180,20 @@ export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], rea
       <div className="relative cursor-crosshair touch-none select-none rounded-full shadow-[0_1px_0_rgba(255,255,255,0.04),0_6px_18px_rgba(0,0,0,0.35)]"
         style={{ width: SIZE, height: SIZE, backgroundImage: `url(${face})`, backgroundSize: 'cover' }}
         onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        onDoubleClick={() => onCommit(wheelAt(w, 0, 0))} title={label}>
+        tabIndex={locks ? -1 : undefined} onBlur={flushTap} onKeyDown={flushTap} onDoubleClick={center} title={label}>
         <span className="pointer-events-none absolute left-1/2 top-1/2 h-px w-3 -translate-x-1/2 bg-white/20" />
         <span className="pointer-events-none absolute left-1/2 top-1/2 h-3 w-px -translate-y-1/2 bg-white/20" />
         <span className="pointer-events-none absolute left-1/2 top-1/2 rounded-full border border-white/[0.05]" style={{ width: reach, height: reach, transform: 'translate(-50%,-50%)' }} />
-        {!plain ? <svg className="pointer-events-none absolute inset-0" width={SIZE} height={SIZE}><line x1={SIZE / 2} y1={SIZE / 2} x2={px} y2={py} stroke="rgba(255,255,255,0.35)" strokeWidth="1" /></svg> : null}
+        {!plain ? <svg className="pointer-events-none absolute inset-0" width={SIZE} height={SIZE} stroke="rgba(255,255,255,0.55)" fill="none">
+          {mode === 'strength' && <circle cx={SIZE / 2} cy={SIZE / 2} r={reach * far} strokeDasharray="3 3" />}
+          {mode === 'hue' && <line x1={px} y1={py} x2={SIZE / 2 + reach * Math.cos(a)} y2={SIZE / 2 - reach * Math.sin(a)} strokeDasharray="3 3" />}
+          <line x1={SIZE / 2} y1={SIZE / 2} x2={px} y2={py} />
+        </svg> : null}
         <span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] border-white shadow-[0_0_0_1px_rgba(0,0,0,0.55),0_1px_4px_rgba(0,0,0,0.6)]"
           style={{ left: px, top: py, background: plain ? 'rgba(20,20,22,0.9)' : `rgb(${tone(pr)},${tone(pg)},${tone(pb)})` }} />
       </div>
       <div className="relative h-4 w-full cursor-ew-resize touch-none select-none" onPointerDown={lineDown} onPointerMove={lineMove} onPointerUp={lineUp} onPointerCancel={lineUp}
-        onDoubleClick={() => onCommit({ ...w, m: 1 })}>
+        onDoubleClick={() => onCommit({ ...w, m: 1 }, 'line')}>
         <span className="absolute left-0 right-0 top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/[0.08]" />
         <span className="absolute top-1/2 h-[2px] -translate-y-1/2 rounded-full bg-white/60"
           style={{ left: `${50 + Math.min(0, bright) * 50}%`, width: `${Math.abs(bright) * 50}%` }} />
@@ -177,6 +210,18 @@ export function ColorWheel({ wheel, label, size = 132, limit = [0.01, 1.99], rea
         )}
         <span className="text-[var(--text)]">{readout ? readout(w) : signed(bright)}</span>
       </div>
+      {locks && <div className="flex w-full flex-col items-center gap-1 text-[10px] text-[var(--text-muted)]">
+        <div role="group" aria-label={label} className="flex w-full rounded-[5px] bg-[var(--bg-field)] p-0.5">
+          {MODES.map((m, i) => {
+            const name = (locks.zh ? ['自由', '锁方向', '锁强度'] : ['Free', 'Lock hue', 'Lock strength'])[i]!;
+            return <button key={m} type="button" disabled={disabled || (m !== 'free' && centered)}
+              aria-label={name} aria-pressed={mode === m} title={centered && i ? (locks.zh ? '先将色点拖离中心' : 'Drag off center first') : name}
+              className="flex-1 whitespace-nowrap rounded-[4px] py-1 hover:text-[var(--text)] disabled:opacity-40 aria-pressed:bg-[var(--accent)] aria-pressed:text-white"
+              onClick={() => locks.change(m)}>{locks.zh ? name : ['Free', 'Hue', 'Power'][i]}</button>;
+          })}
+        </div>
+        <span className="tabular-nums">{plain ? (locks.zh ? '拖离中心可锁定' : 'Move to lock') : `${Math.round(hue * 360) % 360}° · ${Math.round(far * 1000) / 10}%`}</span>
+      </div>}
     </div>
   );
 }

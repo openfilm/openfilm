@@ -64,8 +64,8 @@ test('a slider is keyed where the playhead is and moves to what it is made at an
   /* the head: all of its rows at once, and all of them away again */
   const light = inspector.locator('section[data-section="adjust-light"]');
   await light.getByRole('button', { name: 'Keyframe everything in this group' }).click();
-  const seven = ['exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance'].map((k) => `color-${k}`);
-  await until(async () => { const k = await keys(); return seven.every((p) => k[p]?.some(([s]) => s === 1)); }, 'each has one');
+  const lightRows = ['exposure', 'contrast', 'soft-contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance'].map((k) => `color-${k}`);
+  await until(async () => { const k = await keys(); return lightRows.every((p) => k[p]?.some(([s]) => s === 1)); }, 'each has one');
   assert.deepEqual((await keys())['color-exposure'], [[0, 0], [1, 0.75], [2, 1.5]]);
   await light.getByRole('button', { name: 'Remove this keyframe' }).first().click();
   await until(async () => JSON.stringify(await keys()) === '{"color-exposure":[[0,0],[2,1.5]]}', 'and none');
@@ -107,7 +107,9 @@ test('a color, a curve, a wheel, a filter, a LUT and the finish each move by key
   await nav.getByRole('button', { name: 'Add a keyframe at the playhead' }).click();
   await until(async () => (await keys())['color-curve']?.length === 1, 'the curve keyed');
   await e.at(2);
-  const box = await inspector.locator('[data-key-row="color-curve"] canvas').boundingBox();
+  const canvas = inspector.locator('[data-key-row="color-curve"] canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
   await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.65);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.35, { steps: 4 });
@@ -266,7 +268,11 @@ test('a clip cut in two: each half goes on with the color it had, and is changed
   await e.at(1);
   await page.keyboard.press('ControlOrMeta+b');
   await until(async () => (await rows()).length === 2, 'two clips');
-  const other = (await rows())[1].clip.id, exposure = async (id) => adjustOf(await layer(id)).exposure;
+  const other = (await rows())[1].clip.id;
+  const exposure = async (id) => {
+    const path = chainOf(await style(id === 'one' ? 0 : 1)).find(p => p.startsWith('looks/shot-'));
+    return adjustOf(path ? await layer(path.slice('looks/shot-'.length, -4)) : null).exposure;
+  };
   assert.deepEqual(chainOf(await style(1)), chainOf(await style(0)), 'the same files yet');
   await e.pick(1);
   await e.at(1);
@@ -286,16 +292,93 @@ test('a clip cut in two: each half goes on with the color it had, and is changed
   await e.undo();
   await until(async () => (await e.text()) === before, 'one step back');
 
-  /* the first changed while the later still wears its file: the later stays, by a file of its own */
+  /* Only the first moves. The unselected half retains both its chain and the original bytes. */
+  const inherited = await style(1), original = await layer('one');
   await e.pick(0);
   await e.at(0.5);
   await e.type('color-exposure', -1);
   await until(async () => (await exposure('one')) === -1 && (await exposure(other)) === 1, 'each its own');
+  assert.equal(await style(1), inherited);
+  assert.equal(await layer('one'), original);
   await e.at(2);
   await e.shows((p) => near(p.flat(), later.flat(), 2), 'the later half as it was');
   await e.pick(1);
   await e.says('color-exposure', '1', 'and says so');
   await e.undo();
   await until(async () => (await e.text()) === before && (await exposure('one')) === 1, 'one step back for both');
+  assert.deepEqual(e.errors, []);
+});
+
+async function heldCurve(t) {
+  const e = await editor(t, [{ id: 'one', src: 'photo.png', time: [0, 4] }], 30);
+  const { page, inspector, until } = e;
+  const body = page.frameLocator('iframe[title="film"]:not([data-loading]):not([data-leaving])').first().locator('body');
+  // Hold only the 0.8 s sample. It is speculative at 2 s but needed at 1 s.
+  const hold = () => {
+    const send = Worker.prototype.postMessage;
+    Worker.prototype.postMessage = function (message, ...args) {
+      const { id, now } = message ?? {};
+      if (message?.moving && now?.curve?.length === 6 && now['red-hue']?.[0] === 40 && !window.releaseCurve) {
+        const receive = this.onmessage;
+        this.onmessage = event => {
+          if (event.data.id !== id) return receive.call(this, event);
+          this.onmessage = receive;
+          window.releaseCurve = () => receive.call(this, event);
+        };
+      }
+      if (window.releaseCurve && message?.moving && now?.curve?.length === 6 && now['red-hue']?.[0] === 0) {
+        this.addEventListener('message', event => { if (event.data.id === id) window.firstCurveReady = true; });
+      }
+      return send.call(this, message, ...args);
+    };
+  };
+  await page.addInitScript(hold);
+  await body.evaluate(hold);
+  await e.pick(0);
+  await e.open('Color', 'HSL');
+  const plain = await e.shows(p => near(p[0], [110, 110, 110], 3), 'the photo');
+  await e.at(0);
+  await e.mark('color-red-hue').click();
+  await e.at(2);
+  await e.type('color-red-hue', 100);
+  await until(async () => (await e.keys())['color-red-hue']?.length === 2, 'hue keyed');
+  await e.open('Color', 'Curves');
+  await e.at(0);
+  await inspector.locator('section[data-section="curves"] [data-key-nav]').getByRole('button', { name: 'Add a keyframe at the playhead' }).click();
+  await until(async () => (await e.keys())['color-curve']?.length === 1, 'curve keyed');
+  await e.at(2);
+  const canvas = inspector.locator('[data-key-row="color-curve"] canvas');
+  await canvas.scrollIntoViewIfNeeded();
+  const box = await canvas.boundingBox();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.65);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.35, box.y + box.height * 0.35, { steps: 4 });
+  await page.mouse.up();
+  await until(async () => (await e.keys())['color-curve']?.length === 2, 'second point');
+  const bright = await e.shows(p => p[0][0] > plain[0][0] + 30, 'the gray brighter');
+  await until(() => body.evaluate(() => Boolean(window.releaseCurve)), 'prefetch in flight');
+  return { e, body, plain, bright };
+}
+
+test('a prefetched curve table does not redraw the paused picture at an exact keyframe', { timeout: 120_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  const { e, body, bright } = await heldCurve(t);
+  await body.evaluate(() => {
+    const editor = window.__filmEditor, redraw = editor.redraw;
+    window.draws = 0;
+    editor.redraw = function (...args) { window.draws++; return redraw.apply(this, args); };
+    window.releaseCurve();
+  });
+  // At 2 s the blend is zero. Wait through the reply for index zero, which is not part of that blend.
+  await e.until(() => body.evaluate(() => window.firstCurveReady), 'the first sample returned');
+  assert.deepEqual(await e.patches(), bright);
+  assert.equal(await body.evaluate(() => window.draws), 0);
+  assert.deepEqual(e.errors, []);
+});
+
+test('a prefetched curve table that becomes necessary during a seek redraws the paused picture', { timeout: 120_000, skip: !hasFfmpeg && 'no ffmpeg' }, async (t) => {
+  const { e, body, plain, bright } = await heldCurve(t);
+  await e.at(1);
+  await body.evaluate(() => window.releaseCurve());
+  await e.shows((p) => p[0][0] > plain[0][0] + 10 && p[0][0] < bright[0][0] - 10, 'half way between');
   assert.deepEqual(e.errors, []);
 });

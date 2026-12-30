@@ -133,6 +133,46 @@ function project(...clips: ColorClip[]) {
 }
 const BALANCE = { whole: { slope: [1.1, 1.1, 1.1], offset: [-0.04, -0.05, -0.03], saturation: 1.1 }, strength: 80 };
 
+test('a personal preset moves the original and baked LUT to a new project, then remixes from the original at 40%', () => {
+  const original = { path: 'looks/luts/White-0123456789abcdef.cube', text: 'LUT_3D_SIZE 2\n' + '1 1 1\n'.repeat(8) };
+  const worn = lutAt(original, { strength: 70, skin: 100 });
+  const source = project({ id: 'a', style: `--of-lut: url(${worn.path})` });
+  source.files.set(original.path, original.text);
+  source.files.set(worn.path, worn.text);
+  const look = lookOf(source.clip('a'), source.text)!;
+  assert.equal(look.after.length, 1);
+  assert.equal(look.after[0]!.originalText, original.text);
+  const target = project({ id: 'b', style: undefined });
+  target.write(lookWrite([target.clip('b')], look, target.text, STANDARD));
+  assert.deepEqual(chainOf(target.clip('b').style), [worn.path]);
+  assert.equal(target.text(original.path), original.text);
+  assert.equal(target.text(worn.path), worn.text);
+  target.write(lutAmountWrite([target.clip('b')], target.text, (now) => ({ ...now, strength: 40 })));
+  const path = 'looks/luts/White-0123456789abcdef~40-100.cube';
+  assert.deepEqual(chainOf(target.clip('b').style), [path]);
+  const run = compile(parseCube(target.text(path)!));
+  const out = [0, 0, 0];
+  run(0, 0, 0, out);
+  assert.ok(out.every((v) => Math.abs(v - 0.4) < 1e-5), '40% of white on black, not 40% of 70%');
+  run(0.75, 0.5, 0.375, out);
+  assert.deepEqual(out, [0.75, 0.5, 0.375]);
+});
+
+test('a legacy baked-only preset still plays but the missing original is reported and cannot be remixed', async () => {
+  const { missingLutOriginal } = await import('./clip-color.ts');
+  for (const suffix of ['-k70', '~70-100']) {
+    const baked = { path: `looks/luts/White-0123456789abcdef${suffix}.cube`, text: 'LUT_3D_SIZE 2\n' + '0.7 0.7 0.7\n'.repeat(8) };
+    const target = project({ id: 'b', style: undefined });
+    target.write(lookWrite([target.clip('b')], { layer: null, after: [baked], finish: {} }, target.text, STANDARD));
+    const clip = target.clip('b');
+    assert.deepEqual(chainOf(clip.style), [baked.path]);
+    assert.equal(target.text(baked.path), baked.text);
+    assert.equal(missingLutOriginal(clip, target.text), true);
+    assert.equal(missingLutOriginal(clip, () => undefined), false);
+    assert.deepEqual(lutAmountWrite([clip], target.text, () => ({ strength: 40, skin: 0 })), { styles: [], files: [] });
+  }
+});
+
 test('a clip’s whole color is worn by another, what was measured of each one’s own picture staying its own', () => {
   const p = project({ id: 'a', style: 'opacity: 0.9; --of-grain: 0.4' }, { id: 'b', style: '--of-lut: url(looks/in-sony-slog3.ctf) url(looks/out-rec709.ctf); --of-vignette: 0.3' });
   const { text } = p;
@@ -189,40 +229,47 @@ test('a clip cut from a graded one has its color until either is changed: then e
 
   /* the later half changed: a file of its own, the first's as it was */
   const change = adjustWrite([half()], text, () => ({ exposure: -1 }), STANDARD);
-  assert.deepEqual(apartPaths(change, all()), []);
-  p.write(change);
+  assert.deepEqual(apartPaths(change, all()), ['looks/shot-a-2.ctf']);
+  p.write(keptApart(change, all(), text));
   assert.deepEqual([exposure('a'), exposure('a-2'), clipAdjust(half(), text).contrast], [1, -1, 20]);
   assert.deepEqual(chainOf(half().style), ['looks/in-rec709.ctf', 'looks/shot-a-2.ctf', 'looks/out-rec709.ctf']);
   assert.match(text('looks/shot-a-2.ctf')!, /id="shot-a-2"/);
   assert.equal(text('looks/shot-a.ctf'), first);
 
-  /* the first changed while the later still wears its file: that one is given it as it was */
+  /* The first changed while the later still wears its file. Only the first can move. */
   p.write({ styles: [{ id: 'a-2', style: p.clip('a').style! }], files: [] });
+  const inherited = half().style, priorHalf = text('looks/shot-a-2.ctf');
   const w = adjustWrite([p.clip('a')], text, () => ({ exposure: 2 }), STANDARD);
-  assert.deepEqual(apartPaths(w, all()), ['looks/shot-a-2.ctf', 'looks/shot-a.ctf']);
+  assert.deepEqual(apartPaths(w, all()), ['looks/shot-a.1.ctf']);
   p.write(keptApart(w, all(), text));
-  assert.deepEqual([exposure('a'), exposure('a-2'), wornPath(half())], [2, 1, 'looks/shot-a-2.ctf']);
+  assert.deepEqual([exposure('a'), exposure('a-2'), wornPath(half())], [2, 1, 'looks/shot-a.ctf']);
+  assert.equal(half().style, inherited);
+  assert.equal(text('looks/shot-a.ctf'), first);
+  assert.equal(text('looks/shot-a-2.ctf'), priorHalf);
   assert.equal(p.clip('c').style, undefined);
 
-  /* both in hand: each its own; nothing changed of one that wears another's: nothing written */
+  /* both in hand: each its own; a no-op on an inherited grade writes nothing */
   p.write({ styles: [{ id: 'a-2', style: p.clip('a').style! }], files: [] });
   assert.deepEqual(layerWrite([half()], text, 'own', (old) => old!, STANDARD), { styles: [{ id: 'a-2', style: p.clip('a').style! }], files: [] });
-  const both = adjustWrite([p.clip('a'), half()], text, (now) => ({ exposure: now.exposure + 1 }), STANDARD);
-  assert.deepEqual(both.files.map((f) => f.path), ['looks/shot-a.ctf', 'looks/shot-a-2.ctf']);
+  const both = keptApart(adjustWrite([p.clip('a'), half()], text, (now) => ({ exposure: now.exposure + 1 }), STANDARD), all(), text);
+  const exactWrites = (w: ColorWrite) => assert.deepEqual(w.files.map(f => f.path), ['looks/shot-a.2.ctf', 'looks/shot-x-612d32.ctf']);
+  exactWrites(both);
+  assert.throws(() => exactWrites({ ...both, files: [...both.files, both.files[0]!] }), assert.AssertionError);
   assert.equal(keptApart(both, all(), text), both);
   p.write(both);
   assert.deepEqual([exposure('a'), exposure('a-2')], [3, 3]);
 
-  /* one with a layer of its own over the other's, as a change of it was written before: the two made one */
-  p.write({ styles: [{ id: 'a-2', style: '--of-lut: url(looks/in-rec709.ctf) url(looks/shot-a.ctf) url(looks/shot-a-2.ctf) url(looks/out-rec709.ctf)' }], files: [] });
-  const names = () => elementsOf(text('looks/shot-a-2.ctf')!).length;
-  const had = names() + elementsOf(text('looks/shot-a.ctf')!).length;
+  /* A legacy two-layer chain on an unselected clip is left intact, including both files. */
+  const double = `--of-lut: url(looks/in-rec709.ctf) url(${wornPath(p.clip('a'))}) url(looks/shot-a-2.ctf) url(looks/out-rec709.ctf)`;
+  p.write({ styles: [{ id: 'a-2', style: double }], files: [] });
+  const bytes = chainOf(double).map(path => text(path));
   p.write(keptApart(adjustWrite([p.clip('a')], text, () => ({ exposure: 0 }), STANDARD), all(), text));
-  assert.deepEqual([names(), chainOf(half().style)], [had, ['looks/in-rec709.ctf', 'looks/shot-a-2.ctf', 'looks/out-rec709.ctf']]);
+  assert.equal(half().style, double);
+  assert.deepEqual(chainOf(half().style).map(path => text(path)), bytes);
 
   /* its color taken off */
   p.write({ styles: [{ id: 'a-2', style: p.clip('a').style! }], files: [] });
-  p.write(layerWrite([half()], text, 'own', () => newCtf('x'), STANDARD));
+  p.write(keptApart(layerWrite([half()], text, 'own', () => newCtf('x'), STANDARD), all(), text));
   assert.deepEqual([half().style ?? null, exposure('a-2'), clipAdjust(p.clip('a'), text).contrast], [null, 0, 20]);
 });
 

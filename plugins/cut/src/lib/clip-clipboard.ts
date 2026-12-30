@@ -11,8 +11,11 @@
  * compound clip's, a cover's) pastes only what was copied in it.
  */
 import * as React from 'react';
-import { mapClipSources, srcInto, srcOutOf, type Clip, type ClipboardTracks, type Op, type TimelineClipboardItem } from '@openfilm/film/page';
+import { clipIdFor, declarations, mapClipSources, srcInto, srcOutOf, withDeclarations, type Clip, type ClipboardTracks, type Op, type OutsideStep, type TimelineClipboardItem } from '@openfilm/film/page';
 import type { KeptCue } from '@openfilm/film/page';
+import { chainOf, isImportedLut, lutParts, ownIn, withChain } from 'openfilm/color';
+import { fixedLayers, recorded } from './match-path.mjs';
+import type { ColorFile } from './clip-color.ts';
 
 export type CopiedClips = {
   /** the project (timeline) the clips were copied in */
@@ -24,6 +27,8 @@ export type CopiedClips = {
   sourceTracks: ClipboardTracks;
   /** the clips as film.html had them then, by id */
   clips: ReadonlyMap<string, Clip>;
+  /** Read at copy time, even if the source is later cut, edited or closed. */
+  colors?: Promise<ReadonlyMap<string, string> | string>;
   /** the caption cues as their files had them then, by their clip id */
   cues: ReadonlyMap<string, KeptCue>;
   /** the film's keyframes then, by name (those the clips play go with them to another film) */
@@ -63,10 +68,110 @@ export function copiedFor(board: CopiedClips | null, project: string, folder: st
   return { board, moved: board.folder !== folder };
 }
 
-/** A clip copied in the film in `from`, as the film in `to` names its file. */
-export function clipMoved(clip: Clip, from: string, to: string): Clip {
-  if (from === to || typeof clip.src !== 'string') return clip;
-  return mapClipSources(clip, src => srcInto(srcOutOf(src, from), to));
+/** A query is not part of a file's name; a literal # is. */
+const filePath = (url: string) => url.split('?')[0]!;
+const importedLut = (url: string) => isImportedLut(url.replace(/#/g, '%23'));
+
+/** Only the effective chain names files, plus the originals that keep mixed LUTs editable. */
+export function copyColors(clips: Iterable<Clip>, read: (path: string) => Promise<{ text: string }>): CopiedClips['colors'] {
+  const urls = new Set<string>();
+  for (const clip of clips) for (const url of chainOf(clip.style)) {
+    urls.add(url);
+    if (importedLut(url)) urls.add(lutParts(filePath(url)).file);
+  }
+  if (!urls.size) return;
+  return Promise.all([...urls].map(async url => {
+    const path = filePath(url);
+    if (!/\.(ctf|clf|cube)$/i.test(path)) throw new Error(`Unsupported color file: ${url}`);
+    return [url, (await read(path)).text] as const;
+  })).then(rows => new Map(rows), (e: unknown) => e instanceof Error ? e.message : String(e));
+}
+
+type MovedColors = { id: string; paths: ReadonlyMap<string, string> };
+export type ColorCopy = { url: string; path: string };
+
+/** Reserve the same ids as insert, in insertion order. Keep transform basenames (input/output/filter roles),
+ * imported LUTs under looks/luts, and private files directly under looks. Every write is create-only. */
+export function movedColors(clip: Clip, used: Set<string>, files: ColorCopy[]): MovedColors {
+  const id = clipIdFor(clip.src, used);
+  used.add(id);
+  const paths = new Map<string, string>();
+  for (const url of new Set(chainOf(clip.style))) {
+    const source = filePath(url);
+    const name = source.split('/').pop()!;
+    const key = crypto.randomUUID();
+    const role = /^(shot|match)-.*\.ctf$/i.exec(name)?.[1]?.toLowerCase();
+    const lut = importedLut(url) ? lutParts(source) : null;
+    const path = role ? `looks/${role}-${key}.ctf` : lut ? `looks/luts/${key}-${name}` : `looks/paste-${key}/${name}`;
+    paths.set(url, path);
+    files.push({ url, path });
+    if (lut && lut.file !== source) {
+      const original = lut.file.split('/').pop()!;
+      files.push({ url: lut.file, path: `looks/luts/${key}-${original}` });
+    }
+  }
+  return { id, paths };
+}
+
+/** Nothing is written until every referenced file is available. The file journal owns retries and rollback. */
+export async function pasteWithColors(
+  snapshot: CopiedClips['colors'], files: ColorCopy[],
+  write: (files: ColorFile[]) => Promise<Required<OutsideStep> | string>,
+  captions: () => Promise<OutsideStep | null | string>,
+  edit: (step: OutsideStep) => Promise<string | null>,
+): Promise<string | null> {
+  const source = await snapshot;
+  if (typeof source === 'string') return source;
+  const writes: ColorFile[] = [];
+  for (const { url, path } of files) {
+    const text = source?.get(url);
+    if (text == null) return `Missing color file: ${url}`;
+    writes.push({ path, text, createOnly: true });
+  }
+  const colors = await write(writes);
+  if (typeof colors === 'string') return colors;
+  const cues = await captions();
+  if (typeof cues === 'string') return colors.rollback(cues);
+  const replay = async (direction: 'undo' | 'redo') => {
+    const why = await colors[direction]();
+    if (why || !cues) return why;
+    const failed = await cues[direction]();
+    return failed ? colors.rollback(failed, direction === 'undo' ? 'redo' : 'undo') : null;
+  };
+  const step = !cues ? colors : {
+    retryOnFailure: true, undo: () => replay('undo'), redo: () => replay('redo'),
+    rollback: async (why: string, direction: 'undo' | 'redo' = 'undo') => {
+      const failed = await cues[direction]();
+      return colors.rollback(failed ? `${why}\n${failed}` : why, direction);
+    },
+  };
+  const failed = await edit(step);
+  return failed ? step.rollback(failed) : null;
+}
+
+/** Media may refer back to the source folder. Grades require a complete local copy before insertion. */
+export function clipMoved(clip: Clip, from: string, to: string, colors?: MovedColors): Clip {
+  if (from === to) return clip;
+  const moved = typeof clip.src === 'string' ? mapClipSources(clip, src => srcInto(srcOutOf(src, from), to)) : { ...clip };
+  if (colors) moved.id = colors.id;
+  const chain = chainOf(clip.style);
+  if (!chain.length && !/--of-(shot|match)-file/.test(clip.style ?? '')) return moved;
+  const local = chain.map(url => {
+    const path = colors?.paths.get(url);
+    if (!path) throw new Error(`Missing color file: ${url}`);
+    return path;
+  });
+  const style = declarations(clip.style ?? '').filter(([p]) => p !== '--of-shot-file' && p !== '--of-match-file')
+    .map(([p, v]) => `${p}: ${v}`).join('; ');
+  const owner = (url?: string | null) => {
+    const path = url && colors?.paths.get(url);
+    return path ? `${encodeURIComponent(moved.id)} ${encodeURIComponent(path)}` : null;
+  };
+  moved.style = withDeclarations(withChain(style, local) ?? '', {
+    '--of-shot-file': owner(recorded(clip, 'shot', true) ?? ownIn(chain, clip.id)),
+    '--of-match-file': owner(fixedLayers(clip)[0]),
+  }) || undefined;
+  return moved;
 }
 
 /**

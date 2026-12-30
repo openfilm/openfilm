@@ -76,7 +76,8 @@ export function actionsOf(raw, plugin, folder, { own = false } = {}) {
   return Object.entries(/** @type {Record<string, any>} */ (raw)).flatMap(([name, a]) => {
     if (!isName(name) || !a || typeof a !== 'object') return [];
     const title = byLanguage(a.title);
-    const description = typeof a.description === 'string' ? a.description.trim().slice(0, 1000) : '';
+    const fullColorSchema = own && plugin === 'cut' && (name === 'color-get' || name === 'color-filter-apply');
+    const description = typeof a.description === 'string' ? a.description.trim().slice(0, fullColorSchema ? undefined : 1000) : '';
     if (!Object.keys(title).length || !description || !EFFECTS.includes(a.effects) || typeof a.run !== 'string' || !RUN.test(a.run)) return [];
     const input = a.input && typeof a.input === 'object' && !Array.isArray(a.input) && a.input.type === 'object' ? a.input : { type: 'object', properties: {}, additionalProperties: false };
     const [file, exported = 'default'] = a.run.split('#');

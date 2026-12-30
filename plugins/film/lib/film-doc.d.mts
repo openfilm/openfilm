@@ -116,7 +116,18 @@ export type FilmTrack = {
 /** A caption track's `<track>`: its WebVTT file, and the language and name it is shown by. */
 export type FilmCaptions = { src: string; kind: 'captions' | 'subtitles'; srclang?: string; label?: string };
 
+export type ColorStepKey = 'exposure' | 'contrast' | 'temperature' | 'tint' | 'soft-contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'fade';
+export type ColorLayerStep = {
+  id: string; key: ColorStepKey; value: number; enabled?: boolean; amount?: number;
+  origin: 'user' | 'agent' | 'unknown'; agentId?: string; editedByPerson?: boolean;
+};
+export type ColorLayer = { id: string; startMs: number; endMs: number; steps: ColorLayerStep[] };
+export declare const COLOR_STEP_KEYS: readonly ColorStepKey[];
+export declare function validColorLayers(value: unknown): value is ColorLayer[];
+export declare function activeColorLayers(layers: ColorLayer[], seconds: number): ColorLayer[];
+
 export type FilmDoc = {
+  colorLayers?: ColorLayer[];
   stage: { w: number; h: number };
   tracks: FilmTrack[];
   /** The `@keyframes` its clips move by, each name its body; none: not there. */
@@ -168,7 +179,7 @@ export declare const FINISH: Readonly<Record<'sharpen' | 'clarity' | 'grain' | '
 export declare const MASK_NUMBERS: readonly ['x', 'y', 'w', 'h', 'rotate', 'feather', 'radius'];
 /** The parts of a clip's color its keyframes move (`--color-<name>`), and how many numbers each is (0: a curve, its points' x and y in turn). */
 export declare const COLOR_NUMBERS: Readonly<Record<
-  | 'temperature' | 'tint' | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'
+  | 'temperature' | 'tint' | 'exposure' | 'contrast' | 'soft-contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'
   | `${'red' | 'orange' | 'yellow' | 'green' | 'cyan' | 'blue' | 'purple' | 'magenta'}-${'hue' | 'saturation' | 'lightness'}`
   | `saturation-${'shadows' | 'midtones' | 'highlights'}` | 'lift' | 'gamma' | 'gain' | `wheel-${'shadows' | 'midtones' | 'highlights'}` | 'curve' | `curve-${'red' | 'green' | 'blue'}` | 'filter' | 'lut' | `place-${'x' | 'y' | 'w' | 'h' | 'rotate' | 'feather' | 'radius'}`, 0 | 1 | 3 | 4>>;
 /** How many layers of a clip's own color may move, and have a finish and a place of their own. */

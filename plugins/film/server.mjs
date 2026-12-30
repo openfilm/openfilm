@@ -79,6 +79,7 @@ import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
 import { folderMoved as personEditsMoved, forgetWithin as forgetPersonEdits } from './server/person-edits.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
+import { colorLedgerGet, colorLedgerPost, scheduleColorLedgerReconcile, setColorLedgerEmitter } from './server/color-ledger-actions.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
 import { TIMELINES, TimelineError, createTimeline, deleteTimeline, listTimelines, makeMainTimeline, orderTimelines, renameTimeline, timelineEntries, timelineOuter } from './server/timelines.mjs';
 import { designedCoverFrame, retryFilmFrames } from './server/pageframes.mjs';
@@ -392,6 +393,7 @@ const STILL_BODY = 34 << 20;
 
 /** @param {import('openfilm/plugin-server').PluginStudio} studio @returns {Record<string, import('openfilm/plugin-server').PluginHandler>} */
 export default (studio) => {
+  setColorLedgerEmitter((root, ev) => studio.emit(root, ev));
   const root = async (/** @type {string} */ id) => (await studio.project(id)).path;
   /** A cover's route: its refusals (covers.mjs CoverFilmError) as the HTTP errors they are. `limit`: the largest body it
       reads (a moment as the app took it from the screen is larger than readJson's own). */
@@ -895,13 +897,22 @@ export default (studio) => {
       const at = await root(params.project);
       const { base = null, ops, undo } = /** @type {{ base?: string | null, ops?: import('./lib/film-core.mjs').Op[], undo?: boolean }} */ (await studio.readJson(req));
       try {
-        return await editProjectFilm(at, base, ops ?? [], { undo: undo === true });
+        const done = await editProjectFilm(at, base, ops ?? [], { undo: undo === true });
+        scheduleColorLedgerReconcile(at);
+        return done;
       } catch (e) {
         if (!(e instanceof EditError)) throw e;
         /* the person's view is out of date or the edit cannot be: the film as it is now goes with the reason */
         const now = await readProjectFilm(at);
         throw new studio.HttpError(e.kind === 'conflict' ? 409 : 422, e.message, { rev: now.rev, doc: now.doc });
       }
+    },
+    'GET /projects/:project/color-filters': async ({ params }) => colorLedgerGet(await root(params.project)),
+    'POST /projects/:project/color-filters': async ({ req, params }) => {
+      const at = await root(params.project);
+      const out = await colorLedgerPost(at, await studio.readJson(req), (ev) => studio.emit(at, ev));
+      if (!out.ok) throw new studio.HttpError(out.statusCode || 400, out.error || '调色滤镜操作失败', { code: out.code });
+      return out;
     },
     'GET /projects/:project/markers': async ({ params }) => ({ markers: await readMarkers(await root(params.project)) }),
     'PUT /projects/:project/markers': async ({ req, params }) => {

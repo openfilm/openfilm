@@ -8,7 +8,7 @@
  */
 import { chainOf, filterCtf, filterOfUrl, filterUrl, isImportedLut, withChain } from 'openfilm/color';
 import { FINISH_KEYS, LAYERS, declared, inLayer, placeAt, placeCss, placeOf, placeProp, withDeclarations, type Motion } from '@openfilm/film/page';
-import { clipFilter, clipLut, layerWrite, lutAt, lutParts, ownPath, wornPath, type ColorClip, type ColorFilter, type ColorText, type ColorWrite } from './clip-color.ts';
+import { clipFilter, clipLut, draftReader, fileSlot, layerWrite, lutAt, lutParts, ownPath, wornPath, type ColorClip, type ColorFile, type ColorFilter, type ColorText, type ColorWrite } from './clip-color.ts';
 import { colorPropsOf, isLayerProp, layerAt, layerOf, numbersAt, stillColor, type ColorProp } from './color-keys.ts';
 
 export const layerId = (clip: ColorClip, number = 1): string => ownPath(clip, number).split('/').pop()!.replace(/\.ctf$/, '');
@@ -19,8 +19,9 @@ export function together(writes: readonly (ColorWrite | null)[]): ColorWrite | n
   const motions: NonNullable<ColorWrite['motions']> = [];
   for (const w of writes) {
     if (!w) return null;
+    if (w.base) (out.base ??= []).push(...w.base);
     out.styles.push(...w.styles);
-    for (const f of w.files) if (!out.files.some((x) => x.path === f.path)) out.files.push(f);
+    for (const f of w.files) if (f.clipId !== undefined || !out.files.some((x) => x.path === f.path)) out.files.push(f);
     motions.push(...w.motions ?? []);
   }
   return motions.length ? { ...out, motions } : out;
@@ -41,10 +42,10 @@ export function withMotions(w: ColorWrite, clips: readonly ColorClip[], was: (cl
  * project's yet. `filter`: the library's filter by the name its file has (null: it is not there, and stays as its file
  * has it).
  */
-export function momentOf(clip: ColorClip, motion: Motion, at: number, text: ColorText, filter: (slug: string) => ColorFilter | null, standard: Readonly<Record<string, string>>): { clip: ColorClip; files: { path: string; text: string }[] } {
+export function momentOf(clip: ColorClip, motion: Motion, at: number, text: ColorText, filter: (slug: string) => ColorFilter | null, standard: Readonly<Record<string, string>>): { clip: ColorClip; files: ColorFile[] } {
   const moving = colorPropsOf(motion);
   if (!moving.length) return { clip, files: [] };
-  const files: { path: string; text: string }[] = [];
+  const files: ColorFile[] = [];
   let style = clip.style;
   const now = (prop: ColorProp) => numbersAt(motion, prop, at)?.[0];
   const its = moving.filter(isLayerProp);
@@ -52,7 +53,12 @@ export function momentOf(clip: ColorClip, motion: Motion, at: number, text: Colo
     const path = wornPath({ ...clip, style }, n);
     /* one put over the first that is not there any more has nothing to move */
     if (n > 1 && !chainOf(style).includes(path)) continue;
-    const layer = layerAt(text(path) ?? null, motion, at, layerId(clip, n), n);
+    const layer = layerAt(text(path, clip.id) ?? null, motion, at, layerId(clip, n), n);
+    if (layer != null) {
+      const w = layerWrite([{ ...clip, style }], text, 'own', () => layer, standard, n);
+      files.push(...w.files.filter((f) => !files.some((x) => fileSlot(x) === fileSlot(f))));
+      style = w.styles[0]!.style ?? undefined;
+    }
     if (layer != null) {
       const w = layerWrite([{ ...clip, style }], text, 'own', () => layer, standard, n);
       files.push(...w.files.filter((f) => !files.some((x) => x.path === f.path)));
@@ -89,18 +95,20 @@ export function momentOf(clip: ColorClip, motion: Motion, at: number, text: Colo
 
 /** `w` as the picture shows it before it is written: each clip whose color moves as it would be at `at` of it (lib/clip-color draftOf draws a color that stands). */
 export function momentWrite(w: ColorWrite, clips: readonly ColorClip[], was: (clip: ColorClip) => Motion, at: (clip: ColorClip) => number, text: ColorText, filter: (slug: string) => ColorFilter | null, standard: Readonly<Record<string, string>>): ColorWrite {
-  const given = new Map(w.files.map((f) => [f.path, f.text]));
-  const read: ColorText = (path) => given.get(path) ?? text(path);
-  const files = new Map(given), styles = [...w.styles];
+  const files = new Map(w.files.map(f => [fileSlot(f), f]));
+  const read = draftReader(files, text), styles = [...w.styles];
   for (const clip of clips) {
     const i = styles.findIndex((s) => s.id === clip.id), moved = w.motions?.find((m) => m.id === clip.id)?.motion;
     if (i < 0 && !moved) continue;
     const motion = moved ?? was(clip);
-    if (!colorPropsOf(motion).length) continue;
+    if (!colorPropsOf(motion).length) {
+      if (i < 0 && moved) styles.push({ id: clip.id, style: clip.style ?? null });
+      continue;
+    }
     const then = momentOf({ id: clip.id, style: (i < 0 ? clip.style : styles[i]!.style) ?? undefined }, motion, at(clip), read, filter, standard);
-    for (const f of then.files) files.set(f.path, f.text);
+    for (const f of then.files) files.set(fileSlot(f), f);
     const style = { id: clip.id, style: then.clip.style ?? null };
     if (i < 0) styles.push(style); else styles[i] = style;
   }
-  return { styles, files: [...files].map(([path, t]) => ({ path, text: t })) };
+  return { styles, files: [...files.values()] };
 }

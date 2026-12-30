@@ -355,9 +355,11 @@ function stepFocus(from: HTMLInputElement, back: boolean): void {
  * is -20 where the field goes below zero (`min` under 0, or none), and 20 less where it does not (field-input.ts).
  */
 export function NumField({
-  label, prefix, word, value, onCommit, onPreview, onRevert, step = 1, min, max, unit, placeholder, ctx, format, bare, disabled, trailing,
+  label, prefix, word, value, valueAttrs, describedBy, onCommit, onPreview, onRevert, step = 1, min, max, unit, placeholder, ctx, format, bare, disabled, trailing,
 }: {
   label: string;
+  valueAttrs?: Record<`data-${string}`, string | undefined>;
+  describedBy?: string;
   /** The mark at the left, the drag handle: a letter or a small glyph (the label's first letter by default). */
   prefix?: React.ReactNode;
   /** The whole label as the mark, for fields whose first letter says nothing (Start, Duration, In point, Speed). */
@@ -461,6 +463,12 @@ export function NumField({
   const commit = () => {
     /* left as it was shown: nothing typed (a timecode shows frames, and reading it back would move a time to one) */
     if (raw === shown(num) && !previewed.current) return;
+    /* A slider's asynchronous commit can arrive while its number has focus. Text nobody typed here is the old
+       outside value, not an edit: follow the new value instead of writing the old one back on blur. */
+    if (!typed.current && !previewed.current) {
+      setRaw(mixed ? '' : shown(num));
+      return;
+    }
     const apply = textApply();
     if (!apply) { revert(); return; }
     finish(apply);
@@ -482,11 +490,29 @@ export function NumField({
   };
   /* the whole field is dragged, not only its mark: a press that does not move puts the caret in it; once it is there,
      the pointer is the text's */
+  const cancelDrag = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    setDragging(false);
+    revert();
+  };
+  React.useEffect(() => {
+    if (!dragging) return;
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !drag.current) return;
+      e.preventDefault();
+      e.stopPropagation();
+      cancelDrag();
+    };
+    window.addEventListener('keydown', escape, true);
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [dragging]);
   const scrubProps = {
     onPointerDown: (e: React.PointerEvent<HTMLSpanElement>) => {
       if (e.button !== 0 || disabled || e.currentTarget.closest('fieldset:disabled')) return;
       if (e.target === inputRef.current && document.activeElement === inputRef.current) return;
       e.preventDefault();
+      if (document.activeElement instanceof HTMLInputElement && document.activeElement.hasAttribute('data-insp-field')) document.activeElement.blur();
       drag.current = { x: e.clientX, start: standing(), moved: false };
       e.currentTarget.setPointerCapture(e.pointerId);
     },
@@ -511,11 +537,8 @@ export function NumField({
       }
       finish(scrubTo(d, e.clientX - d.x, { shift: e.shiftKey, alt: e.altKey }));
     },
-    onPointerCancel: () => {
-      drag.current = null;
-      setDragging(false);
-      revert();
-    },
+    onPointerCancel: cancelDrag,
+    onLostPointerCapture: cancelDrag,
   };
   const mark = prefix ?? (word ? label : label.slice(0, 1));
   const shownUnit = unit && raw !== '' && !/[a-z%°×:]$/i.test(raw) ? unit : null;
@@ -532,6 +555,7 @@ export function NumField({
           inputMode="decimal"
           data-insp-field
           aria-label={label}
+          aria-describedby={describedBy}
           value={raw}
           disabled={disabled}
           placeholder={mixed ? t('plugin.cut.inspector.mixed') : placeholder}
@@ -582,7 +606,7 @@ export function NumField({
           }}
           className={`${styles.input} ${styles.quiet} ${disabled || focused ? '' : styles.scrub}`}
         />
-        <span aria-hidden className={styles.shown}>{raw}{shownUnit ? <i>{shownUnit}</i> : null}</span>
+        <span aria-hidden className={styles.shown} {...valueAttrs}>{raw}{shownUnit ? <i>{shownUnit}</i> : null}</span>
         </span>
         {trailing}
       </div>
@@ -733,7 +757,7 @@ export function MetricField({
  * everything a number field takes.
  */
 export function SliderField({
-  label, title, nameless = false, value, min, max, neutral = min, reset = neutral, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth, onPreview, onCommit, onRevert, disabled, placeholder, nav, aux, format, ctx, row,
+  label, title, nameless = false, value, min, max, neutral = min, reset = neutral, centerNeutral = false, step = 1, unit, fieldMin, fieldMax, fieldWidth, onPreview, onCommit, onRevert, disabled, placeholder, nav, aux, format, ctx, row, limitedPreview, rangeAttrs, valueAttrs, coalesceClicks,
 }: {
   label: string;
   /** What it does, said under the pointer (its name without one). */
@@ -769,28 +793,56 @@ export function SliderField({
   ctx?: FieldContext;
   /** Which property's row it is (`data-key-row`). */
   row?: string;
+  /** The actual position when a linked adjustment reaches a limit before the pointer does. */
+  limitedPreview?: number;
+  /** A double click on a step must reset it in one undo entry. Drags still commit immediately. */
+  coalesceClicks?: boolean;
+  /** Keep the inspector's accessibility and automation hooks on the actual controls. */
+  rangeAttrs?: Record<`data-${string}`, string | undefined> & { 'aria-label'?: string; 'aria-describedby'?: string };
+  valueAttrs?: Record<`data-${string}`, string | undefined>;
 }) {
   const mixed = value === MIXED;
   const num = typeof value === 'number' ? value : undefined;
   const [slide, setSlide] = React.useState<number | null>(null);
   const centred = neutral > min && neutral < max;
   /* nothing to show (no filter on): the slider is empty */
-  const shown = Math.min(max, Math.max(min, slide ?? num ?? (centred ? neutral : min)));
+  const previewed = slide == null ? null : limitedPreview ?? slide;
+  const shown = Math.min(max, Math.max(min, previewed ?? num ?? (centred ? neutral : min)));
   /* arrow keys: a write per press would be a write, a repaint and an undo step each; write 400 ms after the last */
-  const keyTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const settleTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const held = React.useRef(false);
-  const settle = (n: number | null) => {
-    if (keyTimer.current) { clearTimeout(keyTimer.current); keyTimer.current = null; }
-    if (n != null && (n !== num || mixed)) onCommit(n, () => n);
+  const clickX = React.useRef<number | null>(null);
+  // A preview can already be reflected in value when the pointer is released.
+  const pending = React.useRef<{ start?: number; value: number } | null>(null);
+  const cancelled = React.useRef(false);
+  const settle = (commit = true) => {
+    if (settleTimer.current) { clearTimeout(settleTimer.current); settleTimer.current = null; }
+    const change = pending.current;
+    pending.current = null;
     setSlide(null);
+    if (!change) return;
+    if (commit && (change.value !== change.start || mixed)) onCommit(change.value, () => change.value);
+    else onRevert?.();
   };
-  React.useEffect(() => () => { if (keyTimer.current) clearTimeout(keyTimer.current); }, []);
+  const settleLater = (delay: number) => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+    settleTimer.current = setTimeout(() => settle(), delay);
+  };
+  const cancelPointer = () => {
+    if (!held.current) return;
+    held.current = false;
+    cancelled.current = true;
+    settle(false);
+  };
+  React.useEffect(() => () => { if (settleTimer.current) clearTimeout(settleTimer.current); }, []);
   const balanced = centerNeutral && centred;
   const side = (positive: boolean) => positive ? max - neutral : neutral - min;
   const position = (n: number) => (n - neutral) / side(n >= neutral);
   const pct = (n: number) => balanced ? 50 + 50 * position(n) : ((n - min) / (max - min || 1)) * 100;
   const preview = (value: number) => {
     const n = balanced ? Math.max(min, Math.min(max, round3(Math.round(value / step) * step))) : value;
+    if (pending.current) pending.current.value = n;
+    else pending.current = { start: num, value: n };
     setSlide(n);
     onPreview?.(n, () => n);
   };
@@ -798,11 +850,14 @@ export function SliderField({
   const to = centred ? Math.max(pct(neutral), pct(shown)) : pct(shown);
   const putBack = (event: React.MouseEvent) => {
     if (disabled || event.currentTarget.closest('fieldset:disabled')) return;
-    setSlide(null);
-    onCommit(reset, () => reset);
+    if (pending.current) {
+      pending.current.value = reset;
+      settle();
+    } else onCommit(reset, () => reset);
   };
   return (
-    <div className={`${styles.row} ${nameless ? styles.whole : ''} ${disabled ? styles.off : ''}`} {...(row ? { 'data-key-row': row } : {})}>
+    <div className={`${styles.row} ${nameless ? styles.whole : ''} ${disabled ? styles.off : ''}`} {...(row ? { 'data-key-row': row } : {})}
+      data-slider-state={mixed && previewed == null ? 'mixed' : Math.abs((previewed ?? num ?? neutral) - neutral) >= step / 2 ? 'adjusted' : undefined}>
       {nav}
       {nameless ? null : <div className={styles.name}><span title={title ?? label} onDoubleClick={putBack}>{label}</span>{aux}</div>}
       <div className={styles.slide} style={fieldWidth ? { '--in-number': `${fieldWidth}px` } as React.CSSProperties : undefined}>
@@ -819,16 +874,33 @@ export function SliderField({
             {...(balanced ? { 'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': shown, 'aria-valuetext': [shown, unit].join(' ').trim() } : {})}
             disabled={disabled}
             aria-label={label}
-            onPointerDown={() => { held.current = true; }}
+            {...rangeAttrs}
+            onPointerDown={e => {
+              if (e.button !== 0) return;
+              if (settleTimer.current) { clearTimeout(settleTimer.current); settleTimer.current = null; }
+              clickX.current = coalesceClicks ? e.clientX : null;
+              cancelled.current = false;
+              held.current = true;
+              e.currentTarget.setPointerCapture(e.pointerId);
+            }}
             onChange={(e) => {
               /* Let go, the browser says so once more, after the value is settled. It writes a number shorter than
                  React does, which React takes for a new one: taken here, the slider would stay on it. */
-              if (e.nativeEvent.type === 'change') return;
+              if (e.nativeEvent.type === 'change' || cancelled.current) return;
               const at = Number(e.target.value);
               const n = balanced ? neutral + at * side(at >= 0) : at;
               preview(held.current && centred && Math.abs(pct(n) - pct(neutral)) < 1.2 ? neutral : n);
             }}
             onKeyDown={(e) => {
+              if (e.key === 'Escape' && (held.current || pending.current)) {
+                e.preventDefault();
+                e.stopPropagation();
+                if (held.current) cancelPointer();
+                else settle(false);
+                return;
+              }
+              if (held.current) return;
+              cancelled.current = false;
               if (!balanced) return;
               const delta = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1
                 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1
@@ -837,22 +909,32 @@ export function SliderField({
               e.preventDefault();
               preview(shown + step * delta);
             }}
-            onPointerUp={() => { held.current = false; settle(slide); }}
-            onPointerCancel={() => { held.current = false; }}
-            onKeyUp={() => {
-              if (keyTimer.current) clearTimeout(keyTimer.current);
-              const n = slide;
-              keyTimer.current = setTimeout(() => settle(n), 400);
+            onPointerMove={e => {
+              if (clickX.current !== null && e.clientX !== clickX.current) clickX.current = null;
             }}
-            onBlur={() => { held.current = false; if (keyTimer.current) settle(slide); }}
+            onPointerUp={e => {
+              held.current = false;
+              if (pending.current && clickX.current === e.clientX) settleLater(300);
+              else settle();
+              clickX.current = null;
+            }}
+            onPointerCancel={cancelPointer}
+            onLostPointerCapture={cancelPointer}
+            onKeyUp={() => {
+              if (held.current || !pending.current) return;
+              settleLater(400);
+            }}
+            onBlur={() => { if (held.current) cancelPointer(); else settle(); }}
             onDoubleClick={putBack}
             className={styles.range}
           />
         </div>
         <NumField
           bare
-          label={label}
-          value={slide ?? value}
+          label={rangeAttrs?.['aria-label'] ?? label}
+          describedBy={rangeAttrs?.['aria-describedby']}
+          valueAttrs={valueAttrs}
+          value={previewed ?? value}
           unit={unit}
           step={step}
           min={fieldMin ?? min}

@@ -124,8 +124,8 @@ function freeName(/** @type {string} */ dir, /** @type {string} */ name) {
 /** A Windows cover may still be open while its last poster is served. Only the
  * configured trash directory uses this move. Never replace a name claimed
  * during a retry, or move an item substituted at the original path.
- * @param {string} from @param {string} to */
-async function moveOnWindows(from, to) {
+ * @param {string} from @param {string} to @param {() => void} [beforeMove] */
+async function moveOnWindows(from, to, beforeMove) {
   const original = lstatSync(from, { bigint: true });
   await renameWithRetry(from, to, undefined, {
     delayMs: 25, // 12 attempts over 1.65 s
@@ -135,6 +135,7 @@ async function moveOnWindows(from, to) {
         throw Object.assign(new Error('The item changed while moving it to the trash'), { code: 'ESTALE' });
       if (lstatSync(dest, { throwIfNoEntry: false }))
         throw Object.assign(new Error('An item in the trash already has this name'), { code: 'EEXIST' });
+      beforeMove?.();
       renameSync(source, dest);
     },
   });
@@ -144,11 +145,12 @@ async function moveOnWindows(from, to) {
  * Move `from` to `to`; from another disk, which rename cannot cross, a copy under a name of its own, given `to` only
  * once whole and never over what is there, and then the original removed. A copy that fails removes only its own part.
  * Once `to` is whole a failed removal is `copied`: the item is in the trash, and what is left of the original stays.
+ * @param {() => void} [beforeMove]
  */
-async function moveInto(/** @type {string} */ from, /** @type {string} */ to) {
+async function moveInto(/** @type {string} */ from, /** @type {string} */ to, beforeMove) {
   try {
-    if (process.platform === 'win32') await moveOnWindows(from, to);
-    else await rename(from, to);
+    if (process.platform === 'win32') await moveOnWindows(from, to, beforeMove);
+    else { beforeMove?.(); await rename(from, to); }
     return;
   }
   catch (e) { if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EXDEV') throw e; }
@@ -160,26 +162,27 @@ async function moveInto(/** @type {string} */ from, /** @type {string} */ to) {
   } finally {
     await rm(part, { recursive: true, force: true });
   }
-  try { await rm(from, { recursive: true }); }
+  try { beforeMove?.(); await rm(from, { recursive: true }); }
   catch (e) { throw Object.assign(/** @type {Error} */ (e), { copied: true }); }
 }
 
-/** @param {string} path an absolute path */
-export async function moveToTrash(path) {
+/** @param {string} path an absolute path @param {() => void} [beforeMove] checked immediately before the move */
+export async function moveToTrash(path, beforeMove) {
   /* tests (and anyone who wants deletes kept elsewhere) name the folder that stands for the trash */
   if (process.env.OPENFILM_TRASH_DIR) {
     const dir = process.env.OPENFILM_TRASH_DIR;
     await mkdir(dir, { recursive: true });
     const to = join(dir, freeName(dir, basename(path)));
-    if (process.platform !== 'win32') return moveInto(path, to);
+    if (process.platform !== 'win32') return moveInto(path, to, beforeMove);
     const key = to.toLowerCase();
     moving.add(key);
-    try { await moveInto(path, to); }
+    try { await moveInto(path, to, beforeMove); }
     finally { moving.delete(key); }
     return;
   }
   if (process.platform === 'win32') {
     try {
+      beforeMove?.();
       await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', RECYCLE], { env: { ...process.env, OPENFILM_TRASH: path }, windowsHide: true });
     } catch (e) {
       const { code, stdout } = /** @type {{ code?: unknown, stdout?: string }} */ (e);
@@ -191,16 +194,18 @@ export async function moveToTrash(path) {
     return;
   }
   if (process.platform === 'darwin' && existsSync(MAC_TRASH)) {
+    beforeMove?.();
     await run(MAC_TRASH, [path]);
     return;
   }
   if (process.platform === 'darwin') {
     const dir = join(homedir(), '.Trash');
     await mkdir(dir, { recursive: true });
-    try { await rename(path, join(dir, freeName(dir, basename(path)))); }
+    try { beforeMove?.(); await rename(path, join(dir, freeName(dir, basename(path)))); }
     catch (e) {
       /* on another disk the file belongs in that disk's own trash, which the Finder knows */
       if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EXDEV') throw e;
+      beforeMove?.();
       await run('osascript', ['-e', 'on run argv', '-e', 'tell application "Finder" to delete (POSIX file (item 1 of argv) as alias)', '-e', 'end run', path]);
     }
     return;
@@ -221,7 +226,7 @@ export async function moveToTrash(path) {
       if (/** @type {NodeJS.ErrnoException} */ (e).code === 'EEXIST') continue;
       throw e;
     }
-    try { await moveInto(path, join(files, name)); }
+    try { await moveInto(path, join(files, name), beforeMove); }
     catch (e) {
       if (!(/** @type {{ copied?: boolean }} */ (e).copied)) await rm(record, { force: true });
       throw e;

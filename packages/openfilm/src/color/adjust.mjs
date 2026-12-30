@@ -6,6 +6,7 @@
  *   temperature, tint     -100…100   white balance: warmer (red up, blue down), more magenta (green down)
  *   exposure              -4…4 stops
  *   contrast              -100…100   about mid grey
+ *   soft-contrast         -100…100   the same midtone slope, rolling off near black and white
  *   highlights, shadows   -100…100   the bright and the dark parts brighter or darker
  *   whites, blacks        -100…100   the very brightest and the very darkest
  *   brilliance            -100…100   the middle of the picture brighter or darker, its ends where they are
@@ -31,7 +32,7 @@
  */
 import { parseCtf } from './ctf.mjs';
 import { cdlXml, elementsOf, hueCurveXml, liftGammaGainXml, newCtf, primaryXml, rgbCurveXml, setOp, toneXml } from './edit.mjs';
-import { HUE_CURVE_SPLINE, isIdentityCurve } from './bspline.mjs';
+import { HUE_CURVE_SPLINE, isIdentityCurve, validateCurve } from './bspline.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
 const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
@@ -41,11 +42,11 @@ const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean}
   return text.slice(a, b);
 };
 
-/** @typedef {'temperature' | 'tint' | 'exposure' | 'contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'} AdjustKey */
+/** @typedef {'temperature' | 'tint' | 'exposure' | 'contrast' | 'soft-contrast' | 'highlights' | 'shadows' | 'whites' | 'blacks' | 'brilliance' | 'saturation' | 'vibrance' | 'fade'} AdjustKey */
 /** @typedef {Record<AdjustKey, number>} Adjust */
 
 /** The sliders: white balance, then light, then color, then the faded print. */
-export const ADJUST_KEYS = /** @type {readonly AdjustKey[]} */ (['temperature', 'tint', 'exposure', 'contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'saturation', 'vibrance', 'fade']);
+export const ADJUST_KEYS = /** @type {readonly AdjustKey[]} */ (['temperature', 'tint', 'exposure', 'contrast', 'soft-contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'saturation', 'vibrance', 'fade']);
 
 /** Each slider's range and step. */
 export const ADJUST_RANGE = /** @type {Record<AdjustKey, { min: number, max: number, step: number }>} */ ({
@@ -53,6 +54,7 @@ export const ADJUST_RANGE = /** @type {Record<AdjustKey, { min: number, max: num
   tint: { min: -100, max: 100, step: 1 },
   exposure: { min: -4, max: 4, step: 0.05 },
   contrast: { min: -100, max: 100, step: 1 },
+  'soft-contrast': { min: -100, max: 100, step: 1 },
   highlights: { min: -100, max: 100, step: 1 },
   shadows: { min: -100, max: 100, step: 1 },
   whites: { min: -100, max: 100, step: 1 },
@@ -79,6 +81,8 @@ export const FADE_OP = 'adjust-fade';
  * operations of other names (an agent's `balance`) stay where they are.
  */
 const ORDER = [ADJUST_OP, PRIMARY_OP, TONE_OP, CURVES_OP, HUE_OP, HSL_OP, ZONE_SATURATION_OP, VIBRANCE_OP, FADE_OP];
+/** Fixed intra-layer operation order, also part of the color order contract. */
+export const LAYER_OP_ORDER = /** @type {readonly string[]} */ (ORDER);
 /** `text` with its operation `name` as `xml` (null: taken out), in its place. @param {string} text @param {string} name @param {string | null} xml */
 function put(text, name, xml) {
   if (!xml) return setOp(text, name, null);
@@ -163,7 +167,13 @@ export function adjustOf(text) {
     out.contrast = round(Math.log2(p.contrast.m) / CONTRAST_LOG2 * 100, 10);
     out.saturation = round((p.saturation - 1) * 100, 10);
   }
-  if (t) for (const k of TONE_KEYS) out[k] = within(round((t[TONE_ZONE[k]].m - 1) / TONE_SPAN[TONE_ZONE[k]] * 100, 10), -100, 100);
+  if (t) {
+    for (const k of TONE_KEYS) out[k] = within(round((t[TONE_ZONE[k]].m - 1) / TONE_SPAN[TONE_ZONE[k]] * 100, 10), -100, 100);
+    // GradingTone's SContrast is specified by a master, not directly by its slope (grading.mjs).
+    const delta = t.scontrast - 1;
+    const slope = delta > 0 ? 1 / (1 - 0.8125 * delta) : 1 + 0.71875 * delta;
+    out['soft-contrast'] = within(round(Math.log2(slope) / CONTRAST_LOG2 * 100, 10), -100, 100);
+  }
   const v = opNamed(text, VIBRANCE_OP);
   if (v?.type === 'gradingHueCurve') {
     const at = /** @type {number[][]} */ (v.satSat.points).find((pt) => Math.abs(pt[0] - VIBRANCE[0][0]) < 1e-4);
@@ -207,6 +217,11 @@ export function withAdjust(text, set, id = 'shot') {
   const tone = toneOf(text);
   /** @type {Record<string, any>} */
   const zones = tone ? { blacks: tone.blacks, shadows: tone.shadows, midtones: tone.midtones, highlights: tone.highlights, whites: tone.whites, scontrast: tone.scontrast } : {};
+  if ('soft-contrast' in set) {
+    // Invert sContrastCurve's two branches to match normal contrast around the default pivot.
+    const slope = 2 ** (now['soft-contrast'] / 100 * CONTRAST_LOG2);
+    zones.scontrast = round(1 + (slope > 1 ? (1 - 1 / slope) / 0.8125 : (slope - 1) / 0.71875), 1e6);
+  }
   for (const k of TONE_KEYS) {
     const z = TONE_ZONE[k];
     if (!(k in set) && tone) continue;
@@ -403,6 +418,12 @@ export function curvesOf(text) {
 export function withCurves(text, set, id = 'shot') {
   const all = { ...curvesOf(text), ...set };
   const bent = RGB_CURVES.filter((k) => !isIdentityCurve({ points: all[k], slopes: all[k].map(() => 0) }, 'rgb'));
+  for (const k of bent) {
+    const slopes = all[k].map(() => 0);
+    validateCurve({ points: all[k], slopes }, 'rgb', k);
+    const f32 = all[k].map(([x, y]) => /** @type {[number, number]} */ ([Math.fround(Number(x.toPrecision(7))), Math.fround(Number(y.toPrecision(7)))]));
+    validateCurve({ points: f32, slopes }, 'rgb', k);
+  }
   return put(text ?? newCtf(id), CURVES_OP, bent.length ? rgbCurveXml(CURVES_OP, Object.fromEntries(bent.map((k) => [k, { points: all[k] }]))) : null);
 }
 
@@ -416,6 +437,12 @@ export function hueCurvesOf(text) {
 export function withHueCurves(text, set, id = 'shot') {
   const all = { ...hueCurvesOf(text), ...set };
   const bent = HUE_CURVES.filter((k) => !isIdentityCurve({ points: all[k], slopes: all[k].map(() => 0) }, HUE_CURVE_SPLINE[k]));
+  for (const k of bent) {
+    const slopes = all[k].map(() => 0);
+    validateCurve({ points: all[k], slopes }, HUE_CURVE_SPLINE[k], k);
+    const f32 = all[k].map(([x, y]) => /** @type {[number, number]} */ ([Math.fround(Number(x.toPrecision(7))), Math.fround(Number(y.toPrecision(7)))]));
+    validateCurve({ points: f32, slopes }, HUE_CURVE_SPLINE[k], k);
+  }
   return put(text ?? newCtf(id), HUE_OP, bent.length ? hueCurveXml(HUE_OP, Object.fromEntries(bent.map((k) => [k, { points: all[k] }]))) : null);
 }
 

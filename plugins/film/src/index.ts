@@ -30,6 +30,7 @@ import { filmThumb } from './lib/covers.ts';
 /* the film library's own words (i18n/), said as `plugin.film.…` */
 addPluginWords('film', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 export * from './model';
+export { localLimits, localSteps, localValue, pickedHue, readLocalColor } from '../lib/local-color.mjs';
 
 /* played */
 export * from './player/player';
@@ -103,6 +104,7 @@ export const filmApi = {
   startFilm: (id: string) => film().post<{ rev: string }>(`${p(id)}/film`),
   /** put back the last version of this film.html that read whole (refused 404 when none is saved) */
   restoreLastGoodFilm: (id: string) => film().post<{ rev: string }>(`${p(id)}/film/restore-last-good`),
+  get colorFileGroups() { return projectCalls.colorFileGroups; },
   get readPage() { return projectCalls.readPage; },
   get writePage() { return projectCalls.writePage; },
   /** a compound clip's film written in a folder of its own under parts/: that folder */

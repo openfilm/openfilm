@@ -18,18 +18,25 @@ import { parseColorTransform } from './ctf.mjs';
 import { bake } from './ops.mjs';
 import { draftBaker } from './draft.mjs';
 import { movingGrade } from './moving.mjs';
-import { pictureCube } from './page-grade.mjs';
+import { pageLut, pictureCube, stillHasHsl } from './page-grade.mjs';
 import { placedGrade } from './placed.mjs';
 
 /** The grades that move asked for last, by their keys, and how many are kept (each its first steps' points). @type {Map<string, ReturnType<typeof movingGrade> | ReturnType<typeof placedGrade>>} */
 const moved = new Map();
 const KEPT = 4;
-/** @param {{ key: string, files: Parameters<typeof placedGrade>[0], size: number, picture?: boolean, view?: number | null }} asked */
-function gradeOf({ key, files, size, picture, view }) {
-  const grade = moved.get(key) ?? (files.some((f) => f.placed != null) ? placedGrade(files, { size, picture, view }) : movingGrade(files, { size, picture }));
-  moved.delete(key);
-  moved.set(key, grade);
-  if (moved.size > KEPT) moved.delete(/** @type {string} */ (moved.keys().next().value));
+function gradeOf({ key, files, size, picture, view = null, hsl }) {
+  const ck = JSON.stringify([key, size, Boolean(picture), view, hsl ?? null]);
+  let grade = moved.get(ck);
+  if (!grade) {
+    grade = (files.some((f) => f.placed != null) || view != null)
+      ? placedGrade(files, { size, picture, view })
+      : movingGrade(files, { size, picture, hsl });
+    moved.set(ck, grade);
+    if (moved.size > KEPT) moved.delete(moved.keys().next().value);
+  } else {
+    moved.delete(ck);
+    moved.set(ck, grade);
+  }
   return grade;
 }
 
@@ -72,15 +79,22 @@ self.onmessage = async ({ data: { id, files, size = 33, texts: drafts = {}, pict
   try {
     if (draft) { bakeDraft({ id, clip, draft }); return; }
     if (moving) {
-      const made = gradeOf(moving).at(now), { data, ...how } = made instanceof Float32Array ? { data: made } : made;
-      self.postMessage({ id, size: moving.size, ...how, data }, [data.buffer]);
+      const grade = gradeOf(moving), made = grade.at(now);
+      if (made instanceof Float32Array) {
+        const { at, ...grid } = grade;
+        self.postMessage({ id, ...grid, data: made }, [made.buffer]);
+      } else {
+        const { data, ...how } = made;
+        self.postMessage({ id, ...how, data }, [data.buffer]);
+      }
       return;
     }
     const texts = await Promise.all(files.map((url) => drafts[url] ?? fetch(url, { cache: 'no-store' }).then((r) => { if (!r.ok) throw new Error(`${url}: ${r.status}`); return r.text(); })));
     const names = files.map((url) => new URL(url, location.href).pathname);
     if (picture) {
-      const { data } = pictureCube(texts.map((text, i) => ({ name: names[i], text })), size);
-      self.postMessage({ id, size, data }, [data.buffer]);
+      const grade = texts.map((text, i) => ({ name: names[i], text }));
+      const cube = stillHasHsl(grade) ? pageLut(grade, size) : pictureCube(grade, size);
+      self.postMessage({ id, ...cube }, [cube.data.buffer]);
       return;
     }
     const ops = texts.flatMap((text, i) => parseColorTransform(text, names[i]));

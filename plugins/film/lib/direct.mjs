@@ -21,6 +21,7 @@ import { extname, join } from 'node:path';
 import { readVtt, subtitleLayout } from './captions.mjs';
 import { clipFade, clipOutsideRanges, clipSpan, FINISH, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 import { resolveClips } from './film-videos.mjs';
+import { withoutGradeOwnership } from './grade-delivery.mjs';
 import { acquireNvencSlot, FRAMES_709, hardwareDecoding } from 'openfilm/kernel/encoders';
 import { guessedColors } from 'openfilm/kernel/seekable';
 import { ffmpegRate, footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
@@ -231,7 +232,7 @@ export async function layersOf(film, root, entry, graded, timeline, renderRanges
       /* no fade, and no effect a host makes of its custom properties (a cutout, a retouch, a place in 3D), but a grade:
          its graded copy is the picture */
       const luts = lutsOf(clip);
-      if (clipFade(clip) || /--(of|fx)-/.test(`${clip.style ?? ''}`.replace(/--of-lut\s*:[^;]*;?/g, ''))) continue;
+      if (clipFade(clip) || /--(of|fx)-/.test(withoutGradeOwnership(clip.style).replace(/--of-lut\s*:[^;]*;?/g, ''))) continue;
       if (/^[a-z][a-z0-9+.-]*:|^\/\//i.test(clip.src)) continue;
       if (!present.has(layer.file) && !existsSync(layer.file)) continue;
       present.add(layer.file);

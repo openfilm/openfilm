@@ -21,10 +21,11 @@
  */
 import { followVideo } from './video-effects.mjs';
 import { decodedPicture } from './vision-preview.mjs';
+import { samplePictureLut } from './color/page-grade.mjs';
 
 /** @typedef {{ place: number | null, lo: number[], hi: number[] }} Stage */
 /** @typedef {{ key: string, masks: Map<number, HTMLCanvasElement>, finish: { filter: string, mask: HTMLCanvasElement }[] }} Places the places of a grade's layers as they are now, drawn, by the layers' numbers; `finish`: the filters drawn in some of them after; `key`: what all of it is */
-/** @typedef {{ size: number, data: Float32Array, key: string, over?: { data: Float32Array, key: string, stages?: Stage[] } | null, k?: number, moving?: string, stages?: Stage[], view?: boolean, places?: Places }} Lut a 3D LUT: size³ RGB triples, red fastest (`.cube` order), named by `key`; `over`, another of its size, `k` (0–1) of it mixed in; `moving`, which color that moves it is a moment of; `stages`: it is a table for each part of a grade (color/placed.mjs), `view`: that shows what a layer works on */
+/** @typedef {{ size: number, data: Float32Array, key: string, domain?: 'cct', range?: readonly number[], over?: { data: Float32Array, key: string, stages?: Stage[] } | null, k?: number, moving?: string, stages?: Stage[], view?: boolean, places?: Places }} Lut a 3D LUT: size³ RGB triples, red fastest (`.cube` order), named by `key`; `over`, another of its size, `k` (0–1) of it mixed in; `moving`, which color that moves it is a moment of; `stages`: it is a table for each part of a grade (color/placed.mjs), `view`: that shows what a layer works on */
 
 /** A picture drawn live is at most this many pixels on its long side: enough for any preview, and it keeps 4K at full speed. */
 export const LIVE_SIDE = 1920;
@@ -39,8 +40,28 @@ const fragment = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 uv; out vec4 color;
 uniform sampler2D picture; uniform sampler3D lut; uniform sampler3D over; uniform float size; uniform float k;
+uniform float cctMode; uniform vec2 cctRange;
+vec3 cctToSrgb(vec3 y) {
+  vec3 lo = max((y - 0.0729055341958355) / 10.5402377416545, vec3(0.));
+  vec3 hi = max(exp2(y * 17.52 - 9.72), vec3(0.));
+  vec3 outLin = mix(lo, hi, step(vec3(0.155251141552511), y));
+  vec3 srgb = mix(outLin * 12.92, 1.055 * pow(max(outLin, vec3(1e-8)), vec3(1. / 2.4)) - 0.055, step(vec3(0.0031308), outLin));
+  return clamp(srgb, 0., 1.);
+}
 void main() {
   vec4 p = texture(picture, uv);
+  if (cctMode > 0.5) {
+    /* a still's picture: sRGB→ACEScct before lookup into an ACEScct-grid LUT, ACEScct→sRGB after (pageLut) */
+    vec3 c = clamp(p.rgb, 0., 1.);
+    vec3 lin = mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), step(vec3(0.04045), c));
+    vec3 cct = mix(lin * 10.5402377416545 + 0.0729055341958355, (log2(max(lin, vec3(1e-8))) + 9.72) / 17.52, step(vec3(0.0078125), lin));
+    vec3 u = clamp((cct - cctRange.x) / (cctRange.y - cctRange.x), 0., 1.);
+    vec3 at = u * ((size - 1.) / size) + .5 / size;
+    vec3 seen = cctToSrgb(texture(lut, at).rgb);
+    if (k > 0.) seen = mix(seen, cctToSrgb(texture(over, at).rgb), k);
+    color = vec4(seen, p.a);
+    return;
+  }
   vec3 at = clamp(p.rgb, 0., 1.) * ((size - 1.) / size) + .5 / size;
   vec3 seen = texture(lut, at).rgb;
   if (k > 0.) seen = mix(seen, texture(over, at).rgb, k);
@@ -154,6 +175,12 @@ function useLut(at, lut) {
   bindLut(gl, lut, gl.TEXTURE1);
   if (lut.over && k > 0) bindLut(gl, { ...lut.over, size: lut.size }, gl.TEXTURE2);
   gl.uniform1f(uniform('size'), lut.size);
+  const range = lut.domain === 'cct' && lut.range;
+  const cm = uniform('cctMode');
+  if (cm) {
+    gl.uniform1f(cm, range ? 1 : 0);
+    if (range) gl.uniform2f(uniform('cctRange'), range[0], range[1]);
+  }
   gl.uniform1f(uniform('k'), k);
   if (!parts) return true;
   /* a place not known yet has none of the picture */
@@ -338,9 +365,29 @@ let laid;
 const stills = new Map();
 const STILLS_KEPT = 3;
 /** A still through `lut`, `side` pixels on its long side at most, in the shared canvas (see paint). @param {HTMLImageElement} img @param {Lut} lut @param {number} side */
+function paintStillCpu(img, lut, side) {
+  const fit = Math.min(1, side / Math.max(img.naturalWidth, img.naturalHeight));
+  laid ??= document.createElement('canvas');
+  const w = laid.width = Math.max(1, Math.round(img.naturalWidth * fit));
+  const h = laid.height = Math.max(1, Math.round(img.naturalHeight * fit));
+  const ctx = /** @type {CanvasRenderingContext2D} */ (laid.getContext('2d', { willReadFrequently: true }));
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, w, h);
+  const image = ctx.getImageData(0, 0, w, h), px = image.data, a = [0, 0, 0], b = [0, 0, 0];
+  const over = lut.over && { size: lut.size, data: lut.over.data, range: lut.range }, k = over ? lut.k ?? 0 : 0;
+  for (let i = 0; i < px.length; i += 4) {
+    samplePictureLut(lut, px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, a);
+    if (over && k) samplePictureLut(over, px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, b);
+    for (let c = 0; c < 3; c++) px[i + c] = (a[c] + k * (b[c] - a[c])) * 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  return laid;
+}
+
+/** A still through `lut`, `side` pixels on its long side at most, in the shared canvas (see paint). @param {HTMLImageElement} img @param {Lut} lut @param {number} side */
 function paintStill(img, lut, side) {
   const at = context();
-  if (!at || at.gl.isContextLost()) return null;
+  if (!at || at.gl.isContextLost()) return paintStillCpu(img, lut, side);
   const { gl, canvas } = at;
   const own = sizeOf(img);
   const fit = Math.min(1, Math.min(side, gl.getParameter(gl.MAX_TEXTURE_SIZE)) / Math.max(own.w, own.h));

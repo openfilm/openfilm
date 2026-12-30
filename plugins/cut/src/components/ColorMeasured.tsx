@@ -9,7 +9,8 @@ import * as React from 'react';
 import { ImagePlus, X } from 'lucide-react';
 import type { useT } from 'openfilm/studio/react';
 import { BALANCE_OP, MATCH_OP, measuredOf, newCtf, withMeasured, type Cdl } from 'openfilm/color';
-import { layerWrite, lit, ownPath, wornPath, type ColorClip, type ColorText, type ColorWrite } from '../lib/clip-color';
+import { clearMatchWrite } from '../lib/match-layer';
+import { composeColorWrites, layerWrite, lit, ownPath, wornPath, type ColorClip, type ColorText, type ColorWrite } from '../lib/clip-color';
 import { STANDARD, type ColorHost } from '../lib/color-files';
 import { readPicture } from '../lib/auto-color';
 import { measureAuto, measureEach, measureMatch, type MatchTo } from '../lib/measure-color';
@@ -79,7 +80,13 @@ export function ColorMeasured({ clips, number, text, ready, host, show, write, r
   };
 
   /* a match is tried on the picture while the pointer rests on what it would be made to, and written by a press */
-  const matchWrite = (of: Map<string, Cdl>, now: typeof latest.current, like: string) => measuredWrite(now.clips, now.text, MATCH_OP, (c) => ({ whole: of.get(c.id), strength: 100, like }), number);
+  const matchWrite = (of: Map<string, Cdl>, now: typeof latest.current, like: string) => {
+    const matched = now.clips.filter((c) => of.has(c.id));
+    return composeColorWrites(matched, [
+      () => measuredWrite(matched, now.text, MATCH_OP, (c) => ({ whole: of.get(c.id), strength: 100, like }), number),
+      clearMatchWrite,
+    ], now.text);
+  };
   const trying = React.useRef<number | undefined>(undefined);
   React.useEffect(() => () => window.clearTimeout(trying.current), []);
   const tryOn = (to: MatchTo | null) => {

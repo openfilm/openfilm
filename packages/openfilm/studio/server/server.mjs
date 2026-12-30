@@ -25,6 +25,7 @@ import { readdir, readFile, symlink } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { execFile, spawn } from 'node:child_process';
 import { readPage, writePage } from './page-text.mjs';
+import { colorFileGroups } from './color-file-groups.mjs';
 import { beginIn, beginning } from './begin.mjs';
 import { pagePicture } from './page-picture.mjs';
 import { checkActionPaths } from './project-paths.mjs';
@@ -71,6 +72,7 @@ import { pickFiles, pickFolder } from './folder-picker.mjs';
 import { PROXY_HEIGHTS, readPrefs, writePrefs } from './prefs.mjs';
 import { deleteBeautyPreset, readBeautyPresets, renameBeautyPreset, saveBeautyPreset } from './beauty-presets.mjs';
 import { MAX_COLOR_PRESET_BODY, colorPresetFile, deleteColorPreset, readColorPresets, renameColorPreset, saveColorPreset } from './color-presets.mjs';
+import { lookPresetsRoute } from './look-presets.mjs';
 import { ensurePlayback, previewPlaying, proxyScan, readyProxy } from './proxies.mjs';
 import { stopVisionDownloads } from '../../src/vision-assets.mjs';
 import { npmOpenfilm, olderThanThis } from '../client.mjs';
@@ -138,6 +140,7 @@ import { speechRoute } from './speech.mjs';
 import { localModelsRoute } from './local-models.mjs';
 import { agentWriteRoute } from './agent-write.mjs';
 import { clipToolsRoute } from './clip-tools.mjs';
+import { colorProvenanceRoute } from './color-provenance.mjs';
 import { createAsks, getRoute, subtitleTranscriber, subtitleTranslator } from './get.mjs';
 import { chosenFolder, locations, savedRoot, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { doctor } from '../../src/doctor.mjs';
@@ -1300,6 +1303,10 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
       }
       if (parts.length === 2 && req.method === 'DELETE') return json(res, 200, deleteColorPreset(parts[1]));
     }
+    /* Custom color look presets, shared across every project (look-presets.mjs) */
+    if (parts[0] === 'look-presets') {
+      if (await lookPresetsRoute(parts.slice(1), req, res)) return;
+    }
     /* where new projects go (src/locations.mjs): the folder, its default, and its disk's free space; a POST opens it
        in the system's file manager */
     if (parts[0] === 'locations' && parts.length === 1 && req.method === 'GET') return json(res, 200, locations());
@@ -2279,6 +2286,8 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
     if (await agentWriteRoute(req, res, rest, askAgent, project.path)) return;
     /* a clip trimmed, its sound or its shots taken out, cropped: on this computer (clip-tools.mjs) */
     if (await clipToolsRoute(req, res, project.path, rest)) return;
+    // A preset command must see the same merged files as the viewer before reporting success.
+    if (await colorProvenanceRoute(req, res, project.path, rest)) return;
     if (!rest) {
       /* `folder`: the project's files on the film's origin, where the preview loads them */
       if (req.method === 'GET') {
@@ -2765,6 +2774,7 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
       const name = (await readdir(project.path).catch(() => [])).find((n) => README.test(n));
       return json(res, 200, name ? { path: name, ...(await readPage(project.path, name)) } : { path: 'README.md', text: '', rev: null });
     }
+    if (rest === 'color-file-groups' && req.method === 'POST') return json(res, 200, colorFileGroups(project.path, await readJson(req)));
     /* a page as text, read and written by what Studio writes into a page (layers pasted, page-text.mjs) */
     if (rest === 'page' && req.method === 'GET') return json(res, 200, await readPage(project.path, url.searchParams.get('path')));
     if (rest === 'page' && req.method === 'PUT') {

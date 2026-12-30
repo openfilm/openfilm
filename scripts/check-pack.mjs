@@ -119,6 +119,17 @@ try {
       if (manifest.license !== 'MIT') problem(name, 'expected MIT for OpenFilm');
       verifyPackageNotices((file) => listed.has(file) ? read(file, null) : null);
 
+      // A local pack builds the host helper. The npm release must also serve the other desktop targets.
+      const targets = new Set([`${process.platform}-${process.arch}`]);
+      if (process.argv.includes('--release')) {
+        for (const target of ['darwin-arm64', 'linux-x64', 'win32-x64']) targets.add(target);
+      }
+      for (const target of targets) {
+        const file = `bin/color-ledger/${target}/openfilm-color-ledger${target.startsWith('win32-') ? '.exe' : ''}`;
+        if (!listed.has(file)) problem(name, `missing color ledger ${file}`);
+        else if (!read(file, null).equals(readFileSync(join(pkgDir, file)))) problem(name, `changed color ledger ${file}`);
+      }
+
       // These are loaded dynamically. The JS fallback can mask a broken package.
       for (const file of ['src/hevc-index.wasm', 'src/hevc-index.win32-x64.node', 'plugins/film/lib/hevc-preview-surfaces.mjs']) {
         if (!listed.has(file)) problem(name, `missing HEVC preview dependency ${file}`);

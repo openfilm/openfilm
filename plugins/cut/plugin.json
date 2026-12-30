@@ -373,6 +373,440 @@
             "additionalProperties": false
           },
           "run": "add.mjs#add"
+        },
+        "color-get": {
+          "title": {
+            "en": "Read clip color state",
+            "zh-CN": "读取片段调色状态"
+          },
+          "description": "Read a clip's current structured color parameters (adjust sliders plus hsl, curves, hueCurves, wheels), chain order, available LUT internal ids (availableLuts[].id), available library filters (availableFilters[].id), reference shot-match state (match.applied/layer/cdl), provenance history, and stateRev. Always call this before color-filter-apply to get baseRev. Response also carries compact `ledger` (filters per target clip including enabled/editedByPerson/origin, untrackedLayers to leave alone, avoid and recentRemoved of AI styles the user deleted, bounded unreadEvents and ackThroughSeq). Every AI-initiated color change must go through `color-filter-apply` (color-set is retired and always refused); manual shot-*.ctf corrections belong to the person in Studio's inspector. ledger.filters also includes each entry baseParams (current base parameters after any user manual card parameter edits), and unreadEvents carries user filter.params hand-tune records with paramKey, from/to (or point counts) and at timestamp.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": { "type": "string", "minLength": 1 },
+              "clipIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+            },
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorGet"
+        },
+        "color-preset-list": {
+          "title": { "en": "List color presets", "zh-CN": "列出调色预设" },
+          "description": "List official and personal looks in this Studio library. Pass the selected id as presetId to color-filter-apply (kind='add') with clipId/clipIds and baseRev from color-get.",
+          "effects": "read",
+          "input": { "type": "object", "properties": {}, "additionalProperties": false },
+          "run": "color-actions.mjs#colorPresetList"
+        },
+        "color-preset-save": {
+          "title": { "en": "Save clip color preset", "zh-CN": "保存片段调色预设" },
+          "description": "Capture one clip's current non-neutral adjustments, curves, wheels, HSL, library filter and imported LUT into My Presets. For varying filter or LUT strength, pass clipTime in seconds from the start of the clip. Does not overwrite an existing preset or edit the film.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": { "type": "string", "minLength": 1 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "clipTime": { "type": "number", "minimum": 0, "description": "Playhead time in seconds relative to the clip start." }
+            },
+            "required": ["clipId", "name"],
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorPresetSave"
+        },
+        "color-preset-delete": {
+          "title": { "en": "Delete a personal color preset", "zh-CN": "删除个人调色预设" },
+          "description": "Remove a personal look by its exact id from this Studio library across projects. Official looks and already applied grades are unchanged.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": { "presetId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" } },
+            "required": ["presetId"],
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorPresetDelete"
+        },
+        "color-set": {
+          "title": {
+            "en": "Deprecated: use color-filter-apply (color-set is refused)",
+            "zh-CN": "已停用：请改用 color-filter-apply（color-set 一律拒绝）"
+          },
+          "description": "RETIRED for agents: every call is refused before writing anything. color-set used to write the manual looks/shot-<clipId>.ctf layer directly, which bypassed the color ledger and left no timeline capsule. Use `color-filter-apply` for every AI-initiated color change (kind='add' with sliders, curves, hsl, hueCurves, wheels, presetId, lut/lutStrength, amount, label and reason creates a ledger-backed looks/fx-<id>.ctf capsule; kind='amount'/'toggle'/'rename'/'remove'/'restore' manage existing capsules). The person's manual shot-*.ctf edits belong to Studio's inspector; library filters (filter/filterAmount/removeFilter), reference shot matching (matchReference/matchStrength/protectSkin/removeMatch) and removeLut are inspector-only for humans. Legacy input keys are accepted by the schema only so old callers reach this refusal message.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": { "type": "string", "minLength": 1 },
+              "clipIds": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+              "baseRev": { "type": "string", "minLength": 1 },
+              "lut": { "type": "string", "pattern": "^[0-9a-fA-F]{16,64}$" },
+              "lutStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "filter": { "type": "string", "minLength": 1 },
+              "filterAmount": { "type": "number", "minimum": 0, "maximum": 1 },
+              "removeFilter": { "type": "boolean" },
+              "matchReference": { "type": "string", "minLength": 1 },
+              "matchStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "protectSkin": { "type": "boolean" },
+              "removeMatch": { "type": "boolean" },
+              "presetId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "reason": { "type": "string", "maxLength": 200 },
+              "temperature": { "type": "number", "minimum": -100, "maximum": 100 },
+              "tint": { "type": "number", "minimum": -100, "maximum": 100 },
+              "exposure": { "type": "number", "minimum": -4, "maximum": 4 },
+              "contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+              "soft-contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+              "highlights": { "type": "number", "minimum": -100, "maximum": 100 },
+              "shadows": { "type": "number", "minimum": -100, "maximum": 100 },
+              "whites": { "type": "number", "minimum": -100, "maximum": 100 },
+              "blacks": { "type": "number", "minimum": -100, "maximum": 100 },
+              "brilliance": { "type": "number", "minimum": -100, "maximum": 100 },
+              "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+              "vibrance": { "type": "number", "minimum": -100, "maximum": 100 },
+              "fade": { "type": "number", "minimum": 0, "maximum": 100 },
+              "removeLut": { "type": "boolean" },
+              "hsl": {
+                "type": "object",
+                "properties": {
+                  "red": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "orange": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "yellow": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "green": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "cyan": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "blue": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "purple": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false },
+                  "magenta": { "type": "object", "properties": { "hue": { "type": "number", "minimum": -100, "maximum": 100 }, "saturation": { "type": "number", "minimum": -100, "maximum": 100 }, "lightness": { "type": "number", "minimum": -100, "maximum": 100 } }, "additionalProperties": false }
+                },
+                "additionalProperties": false
+              },
+              "curves": {
+                "type": "object",
+                "properties": {
+                  "master": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "red": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "green": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "blue": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } }
+                },
+                "additionalProperties": false
+              },
+              "hueCurves": {
+                "type": "object",
+                "properties": {
+                  "hueHue": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "hueSat": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "hueLum": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "lumSat": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } },
+                  "satSat": { "type": "array", "minItems": 2, "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } } }
+                },
+                "additionalProperties": false
+              },
+              "wheels": {
+                "type": "object",
+                "properties": {
+                  "shadows": { "type": "object", "properties": { "r": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "g": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "b": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "m": { "type": "number", "minimum": 0.2, "maximum": 1.8 } }, "additionalProperties": false },
+                  "midtones": { "type": "object", "properties": { "r": { "type": "number", "minimum": 0.1, "maximum": 1.9 }, "g": { "type": "number", "minimum": 0.1, "maximum": 1.9 }, "b": { "type": "number", "minimum": 0.1, "maximum": 1.9 }, "m": { "type": "number", "minimum": 0.1, "maximum": 1.9 } }, "additionalProperties": false },
+                  "highlights": { "type": "object", "properties": { "r": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "g": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "b": { "type": "number", "minimum": 0.2, "maximum": 1.8 }, "m": { "type": "number", "minimum": 0.2, "maximum": 1.8 } }, "additionalProperties": false }
+                },
+                "additionalProperties": false
+              }
+            },
+            "required": ["baseRev"],
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorSet"
+        },
+        "color-filter-apply": {
+          "title": { "en": "Apply AI color filter entry", "zh-CN": "应用 AI 调色滤镜条目" },
+          "description": "The ONLY agent action that may change clip color grading (color-set is retired and always refused). Applies a look as an independent timeline color-filter entry (looks/fx-<id>.ctf before manual shot-*.ctf) recorded in the color ledger; it shows as a capsule on the color strip with strength slider, toggle and delete. Always call color-get on the same clipIds first for baseRev and ledger (entries, editedByPerson, avoid/recentRemoved). kind='add': presetId and/or baseParams and/or sliders/hsl/curves/wheels/hueCurves (these work without presetId), plus label and reason. For a full restyle (换风格) pass replacePureAi: true — pure unedited AI entries are superseded, but hand-tuned AI filters, user entries, manual shot-*.ctf adjustments and untracked layers are never replaced (preservedHandTuned). Other kinds: remove, restore, toggle (enabled), amount (0..1, from immutable baseParams), rename (label), move (direction -1 or 1), replace-style (official presetId, enabled final style only). Select the affected clipId or clipIds explicitly. Respect locked steps. Requires baseRev. Unsupported still clips are refused with code='still-unsupported'. Before adjusting an existing entry with editedByPerson=true (AI hand-tuned by the person), you MUST read its current baseParams and manual changes via color-get / <color_events> and preserve them: kind='amount' and kind='toggle' recompute from current baseParams without touching baseParams, and replacePureAi/replaceFilterIds never overwrite editedByPerson entries. Never reuse stale pre-hand-tune baseParams or preset defaults to overwrite parameters the person manually set.",
+          "effects": "write",
+          "input": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["add", "remove", "toggle", "amount", "restore", "rename", "move", "replace-style"]
+              },
+              "direction": { "type": "integer", "enum": [-1, 1] },
+              "baseRev": { "type": "string", "minLength": 1 },
+              "clipId": { "type": "string", "minLength": 1 },
+              "clipIds": {
+                "type": "array",
+                "minItems": 1,
+                "items": { "type": "string", "minLength": 1 }
+              },
+              "allVisual": { "type": "boolean" },
+              "allClips": { "type": "boolean" },
+              "filterId": { "type": "string", "minLength": 1 },
+              "label": { "type": "string", "minLength": 1, "maxLength": 60 },
+              "presetId": { "type": "string", "pattern": "^[A-Za-z0-9_-]{1,64}$" },
+              "amount": { "type": "number", "exclusiveMinimum": 0, "maximum": 1 },
+              "enabled": { "type": "boolean" },
+              "reason": { "type": "string", "maxLength": 200 },
+              "replaceFilterIds": {
+                "type": "array",
+                "items": { "type": "string" }
+              },
+              "replacePureAi": { "type": "boolean" },
+              "styleBatch": { "type": "string", "maxLength": 80 },
+              "groupScope": {
+                "type": "string",
+                "enum": ["clip", "film"]
+              },
+              "baseParams": { "type": "object" },
+              "lut": { "type": "string", "pattern": "^[0-9a-fA-F]{16,64}$" },
+              "lutStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "hsl": {
+                "type": "object",
+                "properties": {
+                  "red": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "orange": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "yellow": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "green": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "cyan": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "blue": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "purple": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "magenta": {
+                    "type": "object",
+                    "properties": {
+                      "hue": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+                      "lightness": { "type": "number", "minimum": -100, "maximum": 100 }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "curves": {
+                "type": "object",
+                "properties": {
+                  "master": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "red": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "green": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "blue": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "hueCurves": {
+                "type": "object",
+                "properties": {
+                  "hueHue": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "hueSat": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "hueLum": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "lumSat": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  },
+                  "satSat": {
+                    "type": "array",
+                    "minItems": 2,
+                    "items": {
+                      "type": "array",
+                      "minItems": 2,
+                      "maxItems": 2,
+                      "items": { "type": "number" }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              },
+              "wheels": {
+                "type": "object",
+                "properties": {
+                  "shadows": {
+                    "type": "object",
+                    "properties": {
+                      "r": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "g": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "b": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "m": { "type": "number", "minimum": 0.2, "maximum": 1.8 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "midtones": {
+                    "type": "object",
+                    "properties": {
+                      "r": { "type": "number", "minimum": 0.1, "maximum": 1.9 },
+                      "g": { "type": "number", "minimum": 0.1, "maximum": 1.9 },
+                      "b": { "type": "number", "minimum": 0.1, "maximum": 1.9 },
+                      "m": { "type": "number", "minimum": 0.1, "maximum": 1.9 }
+                    },
+                    "additionalProperties": false
+                  },
+                  "highlights": {
+                    "type": "object",
+                    "properties": {
+                      "r": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "g": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "b": { "type": "number", "minimum": 0.2, "maximum": 1.8 },
+                      "m": { "type": "number", "minimum": 0.2, "maximum": 1.8 }
+                    },
+                    "additionalProperties": false
+                  }
+                },
+                "additionalProperties": false
+              },
+              "filterAmount": { "type": "number", "minimum": 0, "maximum": 1 },
+              "matchStrength": { "type": "number", "minimum": 0, "maximum": 1 },
+              "temperature": { "type": "number", "minimum": -100, "maximum": 100 },
+              "tint": { "type": "number", "minimum": -100, "maximum": 100 },
+              "exposure": { "type": "number", "minimum": -4, "maximum": 4 },
+              "contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+              "soft-contrast": { "type": "number", "minimum": -100, "maximum": 100 },
+              "highlights": { "type": "number", "minimum": -100, "maximum": 100 },
+              "shadows": { "type": "number", "minimum": -100, "maximum": 100 },
+              "whites": { "type": "number", "minimum": -100, "maximum": 100 },
+              "blacks": { "type": "number", "minimum": -100, "maximum": 100 },
+              "brilliance": { "type": "number", "minimum": -100, "maximum": 100 },
+              "saturation": { "type": "number", "minimum": -100, "maximum": 100 },
+              "vibrance": { "type": "number", "minimum": -100, "maximum": 100 },
+              "fade": { "type": "number", "minimum": 0, "maximum": 100 }
+            },
+            "required": ["kind", "baseRev"],
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorFilterApply"
+        },
+        "color-measure": {
+          "title": {
+            "en": "Measure graded frame metrics",
+            "zh-CN": "测量调色后画面数值"
+          },
+          "description": "Measure factual display-code color metrics on a clip's graded frame (luma p0.5/p99.5%, clippedPct, crushedPct, 3-band R-G and B-G balance, and 123-degree skin-line offset/share). Returns pure numeric facts without subjective judgment.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "clipId": { "type": "string", "minLength": 1 },
+              "sourceTime": { "type": "number", "minimum": 0 }
+            },
+            "additionalProperties": false
+          },
+          "run": "color-actions.mjs#colorMeasure"
         }
       },
       "shortcuts": {

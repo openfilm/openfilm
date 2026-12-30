@@ -1,0 +1,42 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mixCubeText, mixProtectedCubeText } from 'openfilm/color';
+
+for (const skin of [0, 100]) test(`legacy LUT AI save verifies the original and keeps skin ${skin}`, async t => {
+  const project = mkdtempSync(join(tmpdir(), 'of-old-lut-'));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  const before = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = join(project, 'home');
+  t.after(() => {
+    if (before === undefined) delete process.env.OPENFILM_HOME;
+    else process.env.OPENFILM_HOME = before;
+  });
+  const { colorPresetSave } = await import('../color-actions.mjs');
+  const white = 'LUT_3D_SIZE 2\n' + '1 1 1\n'.repeat(8);
+  const sha = 'e356b4d648113cbbf866675e737214a7735eb0d2e963a6af012005ff898be435';
+  const base = 'looks/luts/White-e356b4d648113cbb.cube';
+  const source = base.replace('.cube', `~75-${skin}.cube`);
+  const path = `looks/luts/of-${skin ? 'd0f6956fd211dfa6' : '7bd550f3dcbc16e0'}.cube`;
+  const layerPath = 'looks/fx-one.ctf';
+  const entry = { filterId: 'one', layerPath, linkedAfterUrls: [source], amount: 0.5 };
+  const tinted = mixProtectedCubeText(white, 75, skin);
+  mkdirSync(join(project, 'looks/luts'), { recursive: true });
+  mkdirSync(join(project, '.openfilm'));
+  writeFileSync(join(project, 'film.html'), `<!doctype html><html><head><meta name="viewport" content="width=1920, height=1080"></head><body><section><video id="one" src="assets/a.mp4#t=0,4" at="0" style="--of-lut: url(${layerPath}) url(${path})"></video></section></body></html>`);
+  writeFileSync(join(project, '.openfilm/color-filters.json'), JSON.stringify({ entries: { one: entry } }));
+  writeFileSync(join(project, source), tinted);
+  writeFileSync(join(project, path), mixCubeText(tinted, 0.5));
+  const save = () => colorPresetSave({ clipId: 'one', name: `Old ${skin}` }, { project });
+  const missing = await save();
+  assert.equal(missing.ok, false);
+  assert.match(missing.lines.join(' '), /LUT/);
+  writeFileSync(join(project, base), white);
+  const saved = await save();
+  assert.ok(saved.ok, saved.lines.join(' '));
+  const lut = saved.data.preset.lut;
+  assert.deepEqual([lut.name, lut.strength, lut.skin, lut.sha256], ['White.cube', 0.375, skin, sha]);
+  assert.equal(readFileSync(join(process.env.OPENFILM_HOME, 'look-preset-luts', `${sha}.cube`), 'utf8'), white);
+});
