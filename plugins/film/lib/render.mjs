@@ -118,9 +118,10 @@ async function chipFormat(ext, size, fps) {
   if (Math.min(size.w, size.h) < 64 || (large && (process.platform !== 'win32' || ext !== '.mp4' || Math.max(size.w, size.h) > 8192))) return null;
   const have = await encoders();
   if (ext === '.mp4') {
-    const encoder = await hardwareEncoder(large ? 'hevc' : 'h264', have, process.platform, process.platform === 'win32' ? size : undefined);
+    const qualitySize = process.platform === 'win32' || process.platform === 'linux' ? size : undefined;
+    const encoder = await hardwareEncoder(large ? 'hevc' : 'h264', have, process.platform, qualitySize);
     if (!encoder) return null;
-    const quality = await holdsQuality(encoder, process.platform === 'win32' ? size : undefined) ? /** @type {const} */ ('high') : undefined;
+    const quality = await holdsQuality(encoder, qualitySize) ? /** @type {const} */ ('high') : undefined;
     return { encoder, format: mp4Delivery(encoder, size, fps, quality) };
   }
   if (ext === '.mov') {

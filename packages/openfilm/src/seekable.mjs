@@ -725,8 +725,10 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
   const gop = Math.max(1, Math.round(need.fps * COPY_GOP_S));
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}${extname(out)}`;
   /* all but lossless: about 19 Mbps at 1080p and 30 fps; the chip's encoder keeps the source's color tags only
-     when told them */
-  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3 / (need.previewRatio ?? 1) ** 2));
+     when told them. Cap extreme small-picture bitrates at four bits per pixel per frame for hardware VBR. */
+  const pixels = (need.w * need.h) || 1920 * 1080;
+  const ratio = need.previewRatio ?? 1;
+  const bits = Math.min(120e6, Math.max(4e6, pixels * need.fps * 0.3 / ratio ** 2), Math.max(100e3, pixels * need.fps * 4 / ratio ** 2));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
   /** @type {Awaited<ReturnType<typeof prepareParts>> | undefined} */
