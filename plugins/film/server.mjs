@@ -200,11 +200,11 @@ export async function poster(root, folder, width) {
  * A page's frame asked `clear` is drawn on nothing (WebP), to lie over another (Screening's strip), else on black.
  * @param {string} root
  * `look`: a clip's changes to draw a page with, when it is no clip of the film (a saved clip's picture).
- * @param {{ what: string | null, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
+ * @param {{ what: string | null, signal?: AbortSignal, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
  *   look?: { overrides: unknown[] | null, size: { w: number, h: number } | null } }} ask
  * @returns {Promise<{ json: unknown } | { picture: Buffer, changing: boolean } | null>}
  */
-export async function derive(root, { what, path: at, folder, folderOf, params, look: given }) {
+export async function derive(root, { what, signal, path: at, folder, folderOf, params, look: given }) {
   if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(factsRefused) };
   if (what === 'wave' && nestedFilmSrc(at)) {
     const outerRoot = compoundOuter(root);
@@ -232,7 +232,7 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
     const stage = (what === 'frame' || at !== FILM_PAGE) && !look?.size ? await filmStageOf(root) : null;
     const size = look?.size ?? (stage && !(stage.w === 1920 && stage.h === 1080) ? stage : null);
     const picture = await pageFrame(root, folder, at, what === 'poster' ? -1 : Number(params.get('ms')), what === 'poster' ? 480 : Number(params.get('w')),
-      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1', params.get('kept') === '1').catch(drawRefused);
+      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1', params.get('kept') === '1', at === FILM_PAGE ? signal : undefined).catch(drawRefused);
     return { picture, changing: true };
   }
   return null;
@@ -606,6 +606,11 @@ export default (studio) => {
         askingAgain.set(params.id, queuing);
       }
       return queuing;
+    },
+    'POST /projects/:project/exports/:id/seeking': async ({ params }) => {
+      const project = await studio.project(params.project);
+      exports.seeking(project.id, params.id);
+      return {};
     },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
       const project = await studio.project(params.project);

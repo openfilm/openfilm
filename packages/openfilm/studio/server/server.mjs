@@ -2785,8 +2785,13 @@ export async function startStudio({ port = 4747, key, agentSessions, openBrowser
          loads, which the address cannot say, so it is asked again each time, an unchanged one answered in a word (304) */
       const folder = pages.folderUrl(project);
       const derived = async () => {
+        const stop = what === 'frame' ? new AbortController() : null;
+        if (stop) {
+          if (res.destroyed) stop.abort();
+          else res.once('close', () => { if (!res.writableEnded) stop.abort(); });
+        }
         for (const { value: derive } of await fromPlugins('derive')) {
-          const made = typeof derive === 'function' ? await derive(project.path, { what, path: at, folder, folderOf: (/** @type {string} */ root) => pages.folderUrl({ id: project.id, path: root }), params: url.searchParams }) : null;
+          const made = typeof derive === 'function' ? await derive(project.path, { what, signal: stop?.signal, path: at, folder, folderOf: (/** @type {string} */ root) => pages.folderUrl({ id: project.id, path: root }), params: url.searchParams }) : null;
           if (made) return made;
         }
         return null;

@@ -489,7 +489,15 @@ function requireListedProgramFiles(context) {
 async function installerPackageListing(setup) {
   const program = await createRequire(require.resolve('electron-builder'))('app-builder-lib/out/toolsets/7zip').getPath7za();
   const read = (/** @type {string[]} */ args) => execFileSync(program, args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  const inside = [...read(['l', '-slt', setup]).matchAll(/^Path = (.*\.7z)\r?$/gm)].map((m) => m[1]);
+  const listing = read(['l', '-slt', setup]);
+  // The standalone Windows 7za lacks the NSIS handler. It opens the embedded
+  // 7z directly, so there is no outer app.7z entry to extract a second time.
+  const header = listing.split(/\r?\n-{10}\r?\n/, 1)[0];
+  if (/^Type = 7z\r?$/m.test(header) && /^Offset = [1-9]\d*\r?$/m.test(header)) {
+    await verifyInstallerLicenses(setup, packedResources, NAME, arch);
+    return listing;
+  }
+  const inside = [...listing.matchAll(/^Path = (.*\.7z)\r?$/gm)].map((m) => m[1]);
   if (inside.length !== 1) throw new Error(`${setup} holds ${inside.length} packages (.7z) where it was built with one`);
   const at = join(work, 'installer-package');
   rmSync(at, { recursive: true, force: true });

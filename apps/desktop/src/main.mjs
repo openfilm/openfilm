@@ -15,7 +15,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { problemsFile, recordProblem } from 'openfilm/problems';
-import { engineFeatures, engineSwitches } from 'openfilm/engine';
+import { configureEngine } from './engine.mjs';
 import { libraryDefault } from 'openfilm/kernel/locations';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
@@ -95,14 +95,7 @@ let titlebarZoom = 1;
 /** Let Studio paint the title bar and its bottom edge under the Windows buttons. Match the other icons (--text-muted). */
 const overlayColours = (t) => ({ color: '#00000000', symbolColor: t === 'dark' ? '#a3a3a3' : '#525252', height: windowsButtonsHeight(titlebarZoom) });
 
-/* The engine's switches, the same as exports draw with (the `openfilm` package's src/engine.mjs, used by host.mjs
-   launch): HTML-in-Canvas, pages rastered on the GPU, and on a Mac Skia Graphite with a 2D canvas flushed in small
-   batches. Chromium keeps only the last `--enable-features`, so the engine's join any given before. */
-for (const [name, value] of engineSwitches()) app.commandLine.appendSwitch(name, value);
-if (engineFeatures().length) {
-  const features = app.commandLine.getSwitchValue('enable-features');
-  app.commandLine.appendSwitch('enable-features', [features, ...engineFeatures()].filter(Boolean).join(','));
-}
+configureEngine(app.commandLine);
 /* The preview is drawn, and its videos decoded, by the graphics chip: on a computer with two (a laptop's own beside a
    stronger one) the stronger one, as an editor asks of it, where Chromium by itself takes the one that saves power. A
    chip Chromium knows to be faulty is still left out (its blocklist stays). */

@@ -1,7 +1,7 @@
 // Continue on a scrub decoder while its HTML player is parked. The
 // demuxer has proved each seek list against this revision of the source.
 // No frame is reused from a previous visit to the same timeline position.
-const WINDOW = 6;
+export const PLAYBACK_WINDOW = 6;
 const BLOCK = 2 * 1024 ** 2;
 const MAX_PACKET = 12 * 1024 ** 2;
 
@@ -196,21 +196,35 @@ export function playbackPlan(index, shown, end) {
   return feed[0]?.key && visible.length ? { feed, visible } : null;
 }
 
-async function readWindow(lane, feed, i, signal) {
+export async function readWindow(lane, feed, i, signal) {
   const start = feed[i].offset;
   let end = start + feed[i].size;
-  if (end - start > MAX_PACKET) throw Error("Oversize HEVC sample");
+  if (end - start > MAX_PACKET) throw Error("Oversize video sample");
   for (let j = i + 1; j < feed.length; j++) {
     const next = feed[j].offset + feed[j].size;
     if (next - start > BLOCK) break;
     end = next;
   }
   const range = start + "-" + (end - 1);
-  const response = await fetch(lane.src, {
+  const request = () => fetch(lane.src, {
     headers: { Range: "bytes=" + range },
     cache: "no-store",
     signal,
   });
+  // One transient failure of a local media read should not tear down a
+  // synchronized decoder group. Replay only this idempotent range, within
+  // the same cancellation scope. Never retry a revision or framing mismatch.
+  let response;
+  try {
+    response = await request();
+  } catch (error) {
+    if (signal.aborted || !(error instanceof TypeError)) throw error;
+  }
+  if (!response || ([408, 502, 503, 504].includes(response.status) && !response.headers.has("retry-after"))) {
+    await response?.body?.cancel().catch(() => {});
+    signal.throwIfAborted();
+    response = await request();
+  }
   if (
     response.status !== 206 ||
     response.headers.get("x-openfilm-media-id") !== lane.index.identity ||
@@ -218,15 +232,16 @@ async function readWindow(lane, feed, i, signal) {
       "bytes " + range + "/" + lane.index.bytes ||
     Number(response.headers.get("content-length")) !== end - start
   ) {
-    throw Error("HEVC source changed");
+    void response.body?.cancel().catch(() => {});
+    throw Error("Video source changed");
   }
   const bytes = new Uint8Array(await response.arrayBuffer());
-  if (bytes.length !== end - start) throw Error("Short HEVC range");
+  if (bytes.length !== end - start) throw Error("Short video range");
   return { bytes, start, end };
 }
 
-export function playback(lane, { feed, visible }, valid, startup = 1) {
-  const { decoder, shown, writer } = lane;
+export function playback(lane, { feed, visible, decoder = lane.decoder, submitted = 0, buffered = [], validate }, valid, startup = 1) {
+  const { shown, writer } = lane;
   const end = visible.at(-1);
   const queue = [];
   const ready = Promise.withResolvers();
@@ -235,7 +250,6 @@ export function playback(lane, { feed, visible }, valid, startup = 1) {
   let block,
     loading = false,
     writing = false,
-    submitted = 0,
     consumed = 0,
     decoded = 0,
     cursor = 0;
@@ -265,7 +279,7 @@ export function playback(lane, { feed, visible }, valid, startup = 1) {
     if (loading || signal.aborted || cursor >= feed.length) return;
     loading = true;
     try {
-      while (cursor < feed.length && submitted - consumed < WINDOW) {
+      while (cursor < feed.length && submitted - consumed < PLAYBACK_WINDOW) {
         const p = feed[cursor];
         if (!block || p.offset + p.size > block.end) {
           block = null;
@@ -276,6 +290,7 @@ export function playback(lane, { feed, visible }, valid, startup = 1) {
         const at = p.offset - block.start;
         if (at < 0 || at + p.size > block.bytes.length)
           throw Error("Invalid HEVC packet");
+        validate?.(new DataView(block.bytes.buffer), at, p.size, p.key);
         decoder.decode(
           new EncodedVideoChunk({
             type: p.key ? "key" : "delta",
@@ -302,7 +317,7 @@ export function playback(lane, { feed, visible }, valid, startup = 1) {
       frame.close();
       return;
     }
-    if (queue.length >= WINDOW || !valid(frame, lane.index, visible[decoded])) {
+    if (queue.length >= PLAYBACK_WINDOW || !valid(frame, lane.index, visible[decoded])) {
       frame.close();
       close();
       return;
@@ -383,6 +398,7 @@ export function playback(lane, { feed, visible }, valid, startup = 1) {
       void pump();
     }
   }
+  for (const frame of buffered) output(frame.clone());
   void pump();
   return {
     ready: ready.promise,

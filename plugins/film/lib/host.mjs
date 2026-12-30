@@ -6,6 +6,7 @@ import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { previewPackets } from './hevc-preview-packets.mjs';
+import { avcPreviewIndexes } from './avc-preview-index.mjs';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -92,7 +93,7 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
 const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
-  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
+  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs', 'avc-preview.mjs']);
 /* read as the host starts, as the timeline and film-doc.mjs above are: they are one set, each asking the others for what
    it needs by name, and one read later, after an update put new files in their place, asks the old ones for a name they
    do not have, and no film is drawn until the app starts again */
@@ -180,6 +181,8 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   /** @type {Map<string, string>} */
   const photos = new Map();
   const packets = previewPackets();
+  const avcIndex = avcPreviewIndexes();
+  let avcRequests = 0;
   const files = folderServer(root, {
     headers: extraHeaders, missed, parallelMedia, everyPicture, pageIdentity: Boolean(snapshot) && !clipView && inject === PAGE_INJECT,
     prepare: (file, query, source, response) => {
@@ -298,13 +301,23 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(OVERRIDES);
       return true;
     }
-    if (path.endsWith('/__film/hevc-index') || path.endsWith('/__film/hevc-packets')) {
+    if (path.endsWith('/__film/avc-index') || path.endsWith('/__film/hevc-index') || path.endsWith('/__film/hevc-packets')) {
       const address = query?.get('of') ?? '';
+      const avc = path.endsWith('/__film/avc-index');
+      if (avc && (avcRequests >= 12 || query?.getAll('of').length !== 1)) {
+        res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
+        return true;
+      }
+      if (avc) {
+        avcRequests++;
+        res.once('close', () => { avcRequests--; });
+      }
       const samples = path.endsWith('/__film/hevc-packets');
       const stop = new AbortController();
       const cancel = () => stop.abort();
       res.once('close', cancel);
       void probeMedia(root, address, async file => {
+        if (avc) return avcIndex(file, stop.signal);
         if (!/\.(mov|mp4|m4v)$/i.test(file)) return null;
         if (samples) {
           const frame = query?.get('frame');

@@ -9,7 +9,7 @@ import { gradeDevice } from 'openfilm/kernel/seekable';
 import { filmHtml } from './film-doc.mjs';
 import { exactRate } from './rate.mjs';
 import { render } from './render.mjs';
-import { CompositeError, compositeCommands, cudaDelivery } from './cuda-compositor.mjs';
+import { CompositeError, compositeCommands, compositeFeed, cudaDelivery } from './cuda-compositor.mjs';
 
 const size = { w:640, h:360 };
 const fps = exactRate(30);
@@ -50,6 +50,48 @@ test('the native command stream retains B-frame order, repeated samples, 64-bit 
   range.size = 34;
   frames[0].push(layer);
   assert.throws(commands,CompositeError);
+});
+
+const feeding = (options = {}) => {
+  const frames = Array.from({ length: 25 }, () => [{ movie: 0, params: Array(56).fill(1) }]);
+  const input = { limited709:true, width:640, height:360, stamps:Array(frames.length).fill(0),
+    description:Buffer.from([1,100,0,31,255,225,0,2,103,1,1,0,2,104,1]).toString('base64'),
+    packets:[{offset:0,size:10,pts:0,key:true}] };
+  return compositeFeed({ ranges:[{ input, offset:0, size:10 }], frames }, [], Array(frames.length).fill(-1), options);
+};
+
+test('Studio seek scheduling leaves the command bytes intact, including with no progress reports', async () => {
+  const direct = feeding();
+  assert.equal(direct.commands[Symbol.asyncIterator], undefined);
+  const before = [...direct.commands];
+  const held = feeding({ seeking: () => false });
+  assert.deepEqual(await Array.fromAsync(held.commands), before);
+  let waiting = true;
+  const seen = [];
+  const busy = feeding({ seeking: () => waiting, onFrames: n => seen.push(n) });
+  const after = [];
+  for await (const data of busy.commands) {
+    after.push(data);
+    if (after.length === 5) waiting = false;
+    if (after.length === 25) busy.onFrames(1);
+    if (after.length === 33) busy.onFrames(8);
+    if (after.length === 49) busy.onFrames(16);
+  }
+  assert.deepEqual(seen, [1,8,16]);
+  assert.deepEqual(after, before);
+});
+
+test('cancel a Studio seek delay or a full native input window without waiting for the GPU', async () => {
+  for (const waiting of [false, true]) {
+    const stop = new AbortController();
+    const { commands } = feeding({ seeking: () => waiting, signal: stop.signal });
+    const amount = waiting ? 1 : 1 + 16 * 2;
+    for (let n = 0; n < amount; n++) assert.equal((await commands.next()).done, false);
+    const pending = commands.next();
+    stop.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.equal((await commands.next()).done, true);
+  }
 });
 
 const required = process.env.OPENFILM_REQUIRE_CUDA_COMPOSITE === '1';

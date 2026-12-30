@@ -18,7 +18,7 @@ import { COLOR_MOVES, STILL_COLOR, betweenTimes, colorMotion, copyLutsOf, placed
 import { movingChain, ownIn, ownNumbers } from './color/chain.mjs';
 import { clearFill, drawFill, fillLook, fillNow, fillShown, fills, hideFill } from './video-fill.mjs';
 import { dropKept, keepPicture } from './kept-picture.mjs';
-import { clearKept, pointerClock, cuePreviews, decodesPreviews, previewStats, needsPlayerCue, rollPreviews, holdPreview, indexing, indexPreview, invalidateComposite, lastPicture, leavePreview, linger, lingers, outdated, parked, passed, pending, playerMisses, previewable, previewKept, previewSurface as decoderSurface, resumePlayer, seekingNative, seekPreviews, settlePreviews, showPreview, unlinger } from './hevc-preview.mjs';
+import { clearKept, pointerClock, cuePreviews, decodesPreviews, previewStats, needsPlayerCue, rollingAvc, rollPreviews, holdPreview, indexedAvc, shortAvcCue, indexing, indexPreview, invalidateComposite, lastPicture, leavePreview, linger, lingers, outdated, parked, passed, pending, playerMisses, previewable, previewKept, previewSurface as decoderSurface, prioritizePlayback, redirectPreview, resumePlayer, seekingNative, seekPreviews, settlePreviews, showPreview, unlinger } from './hevc-preview.mjs';
 
 /* the file as written (without what the host puts in it), read as every reader reads it. A load Studio drops while it
    reads (the film loaded again behind the picture) has the read cut: it reads again a moment later, which a page
@@ -1180,7 +1180,7 @@ const ARRIVE_MS = 120;
 // Replacing every outstanding UHD seek on key repeat can starve the
 // decoder indefinitely. Use the loaded video's dimensions so a light
 // proxy of a 4K original still seeks immediately.
-const waitForStep = (v, seeks) => v.seeking && (seeks || v.videoWidth * v.videoHeight >= 3840 * 2160);
+const waitForStep = (v, seeks = false) => v.seeking && (seeks || v.videoWidth * v.videoHeight >= 3840 * 2160);
 /** What the host of an editor's preview says of seeking the video `href` (folder-server.mjs): where it is slow, or null for nowhere. */
 async function askSeeks(href, signal) {
   if (EXACT_HOST || !window.filmHost?.studioPreview || new URL(href, location.href).origin !== location.origin) return null;
@@ -2564,7 +2564,7 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
      and on the screen (see linger) */
   if (only && kind === 'video') {
     const sight = inSight(opened, keep);
-    for (const c of opened) if (!keep.has(c) && !cueing.has(c) && c.el.readyState < 2 && !c.el.error && !sight.has(c) && previewSurface(c) === c.el && !pending(c.el)) rest(c);
+    for (const c of opened) if (!keep.has(c) && !cueing.has(c) && c.el.readyState < 2 && !c.el.error && !sight.has(c) && previewSurface(c) === c.el && !pending(c.el) && !indexedAvc(c)) rest(c);
   }
   /* the rest: videos far off rest, and the farthest while too many are awake (pages: only then, and never more than
      may stay open, a scrub's included) */
@@ -2644,6 +2644,20 @@ function prepareScrub(t) {
   }
 }
 const canScrub = (t) => !pageClips.some((c) => !c.child && activeAt(c, t));
+// Replacing a seek repeatedly can keep a long GOP's decoder at the key frame.
+// A later pointer needs to wait only for players it would interrupt. Recheck
+// that set as each decoder finishes, including a cut on just one camera.
+function pendingScrub(t, reconsider) {
+  if (shownT !== t || playsNow || document.hidden || !canScrub(t)) return null;
+  const pending = [];
+  for (const c of videoClips) {
+    const seek = c.glancing;
+    if (!seek || c.lastWant !== seek.want || !activeAt(c, t) || !waitForStep(c.el)) continue;
+    pending.push(to => c.glancing === seek && activeAt(c, to));
+    void seek.done.then(reconsider, reconsider);
+  }
+  return pending.length ? to => pending.some(holds => holds(to)) : null;
+}
 function prepareSeekPages(t) {
   clearTimeout(settleNear);
   for (const c of pagesAwake) {
@@ -4137,7 +4151,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     // Pages have their own parallel seek protocol and must not wait here.
     // A drag copy has its own muted player. drawClip uses the normal leavePreview
     // handoff before showing it. Never interrupt a pending group or sample an effect.
-    let prepared, surfaces, light;
+    let prepared, surfaces, light, localCue = false;
     if (dragCopies.ready && scrub && how.moving && !renderOn && !EXACT_HOST && !INSIDE &&
         !document.hidden && !seekingNative() && !previewKept()) {
       for (const c of videoClips) {
@@ -4149,15 +4163,17 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
     if (live && !playing && !renderOn && !EXACT_HOST && !document.hidden && (window.filmHost?.reuseWakeFrame || window.filmHost?.macScrub)) {
       const targets = new Map();
       for (const c of videoClips) {
-        if (light?.has(c) || !activeAt(c,t) || !c.seen || c.glancing || cueing.has(c) || c.graded || drawnHere(c) ||
+        if (light?.has(c) || !activeAt(c,t) || (!c.seen && !(scrub && how.moving && indexedAvc(c))) || c.glancing || cueing.has(c) || c.graded || drawnHere(c) ||
             !previewable(c) || fills(c) || videoEffectsOn(c)) continue;
         targets.set(c, pictureSourceAt(c, t));
       }
-      if (targets.size) {
+      const nudge = window.filmHost.seekNudge ?? 0;
+      localCue = targets.size > 0 && scrub && how.moving && [...targets].every(([c, want]) => shortAvcCue(c, want, nudge));
+      if (targets.size && !localCue) {
         /* on again before the clips that came on meanwhile were drawn: their surfaces show from here */
         for (const c of targets.keys()) c.shown = true;
         const share = scrub && how.moving && sharedCut(targets, t);
-        surfaces = await seekPreviews(targets, () => turn === watched, window.filmHost.seekNudge ?? 0, scrub && how.moving, share, onAt(t));
+        surfaces = await seekPreviews(targets, () => turn === watched, nudge, scrub && how.moving, share, onAt(t));
         if (turn !== watched) return false;
       }
     }
@@ -4166,7 +4182,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
       const pending = [];
       for (const c of videoClips) if (activeAt(c, t) && !soundOnly(c.el)) {
         if (surfaces?.has(c) || light?.has(c)) continue;
-        const want = seekFor(c, pictureSourceAt(c, t), passing);
+        const want = seekFor(c, pictureSourceAt(c, t), passing && !localCue);
         (prepared ??= new Map()).set(c, want);
         pending.push(glance(c, want, true));
       }
@@ -5396,6 +5412,13 @@ function describe(c, el) {
 
 window.__filmEditor = {
   canScrub,
+  canRecoverFrame(from, to) {
+    return rollingAvc() && pictureClips.every(c =>
+      !(c.pictureAt > from && c.pictureAt <= to) && !(c.pictureEnd > from && c.pictureEnd <= to));
+  },
+  redirectScrub(t) {
+    return canScrub(t) && redirectPreview(c => activeAt(c, t) ? pictureSourceAt(c, t) : null);
+  },
   prepareScrub(t) {
     pointerClock.sample(t);
     prepareScrub(t);
@@ -5411,8 +5434,10 @@ window.__filmEditor = {
   previewSurface,
   previewStats,
   cuePreviews,
+  prioritizePlayback,
   needsPlayerCue,
   seekingNative,
+  pendingScrub,
   /**
    * For Studio's stage (plugins/film/server/stage.js): the clips as loaded, a clip placed by a box not kept yet (null: by
    * its own again), `updated`, which the stage sets to hear of each update made in place, and `woke`, to hear of a page

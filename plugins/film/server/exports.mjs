@@ -1895,6 +1895,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   // by its request and never appears in the delivery tray, completion notifications or export log.
   /** @type {WeakMap<ExportJob, (job: ExportJob) => void>} */
   const previews = new WeakMap();
+  /** @type {WeakMap<ExportJob, () => void>} Only the current render attempt can receive a seek hint. */
+  const seekHints = new WeakMap();
   const repeatSession = randomUUID();
   let received = 0;
   /** @type {Map<number, { project: string, abort: AbortController }>} requests still reading before their batch can be admitted */
@@ -2205,6 +2207,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             /* a look at a range, on the way to exporting it: one browser, beside the editor */
             ...(previews.has(job) ? { workers: 1 } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), ...start, out, signal,
             onProgress: frames(job, share, job.framesDone),
+            onSeekHint: (/** @type {(() => void) | null} */ send) => send ? seekHints.set(job, send) : seekHints.delete(job),
             /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
             onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
             onWorkerLimit: (/** @type {number} */ n) => { browsers = Math.max(browsers, n); onBrowsers(n); routes.onWorkerLimit?.(n); },
@@ -2395,7 +2398,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         if (destination) monitor = await observeStage(part, destination, (proof) => { observed.proof = proof; });
         /** @type {[number, number][] | null} The ranges actually drawn, at the output's rate and within the film. */
         let selectedRanges = null;
-        const renderPart = () => renderTo(job, target, part, { ...opts, existingOutputDir: !!destination, ...(target === root ? { resumeAs: out } : {}) }, signal,
+        const renderPart = () => renderTo(job, target, part, { ...opts, stagedOutput: true, existingOutputDir: !!destination, ...(target === root ? { resumeAs: out } : {}) }, signal,
           { destination, prepared });
         update(job, { out: part, outputs: [part] });
         try {
@@ -4703,6 +4706,11 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       return { subtitles: info ? filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length : 0,
         captionTracks: Boolean(info?.tracks) };
     },
+    /** @param {string} project @param {string} id */
+    seeking(project, id) {
+      const job = jobs.find(j => j.id === id && j.project === project && j.status === 'running');
+      if (job) seekHints.get(job)?.();
+    },
     /** Whether an export is being prepared, waiting or running. @param {string} [id] */
     busy: (id) => id === undefined ? preparing.size > 0 || work.size > 0
       : [...preparing.values()].some((request) => request.project === id)
@@ -4741,15 +4749,18 @@ function startVideoWorker() {
  * @returns {Promise<{ out: string, encoder: string, lines: string[], ranges?: [number, number][] }>}
  */
 function render(args, opts, prepared) {
-  const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, onChunkRoute, onMediaCopy, onWorkerLimit, onKept, ...rest } = opts;
+  const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, onChunkRoute, onMediaCopy, onWorkerLimit, onKept, onSeekHint, ...rest } = opts;
   return new Promise((done, fail) => {
     if (signal?.aborted) return fail(new Error('cancelled'));
     const child = prepared?.take() ?? startVideoWorker();
+    if (process.platform === 'win32') onSeekHint?.(() => {
+      if (child.connected && !signal?.aborted) child.send({ type: 'seeking' }, () => {});
+    });
     let said = '';
     child.stderr?.on('data', (d) => { said = (said + d).slice(-4000); process.stderr.write(d); });
     let settled = false;
     /** @param {() => void} end */
-    const settle = (end) => { if (settled) return; settled = true; signal?.removeEventListener('abort', cancel); end(); };
+    const settle = (end) => { if (settled) return; settled = true; onSeekHint?.(null); signal?.removeEventListener('abort', cancel); end(); };
     function cancel() {
       if (child.connected) child.send({ type: rest.resumeAs && signal.reason === STUDIO_SHUTDOWN ? STUDIO_SHUTDOWN : 'cancel' });
       /* its browsers and encoders with it: on Windows ending a process leaves its children running */

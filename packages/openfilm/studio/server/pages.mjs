@@ -200,12 +200,12 @@ export function projectsServer({ editorOrigin, rootOf, sources = () => [] }) {
     // Film's native index and packet requests carry the camera's full URL
     // pathname. Strip exactly this request's project prefix just as for path,
     // preserving escaping for the folder server's single decode.
-    if (plain.endsWith('/__film/hevc-index') || plain.endsWith('/__film/hevc-packets')) {
+    if (plain.endsWith('/__film/avc-index') || plain.endsWith('/__film/hevc-index') || plain.endsWith('/__film/hevc-packets')) {
       const of = url.searchParams.get('of') ?? '';
       const base = `/p/${match[1]}`;
       const media = of.slice(base.length);
       let allowed = false;
-      try { allowed = of.startsWith(base + '/') && servable(entry.root, decodeURIComponent(media)); } catch { /* invalid path */ }
+      try { allowed = url.searchParams.getAll('of').length === 1 && of.startsWith(base + '/') && servable(entry.root, decodeURIComponent(media)); } catch { /* invalid path */ }
       if (!allowed) { res.writeHead(404, headers).end('not found'); return; }
       url.searchParams.set('of', media);
     }

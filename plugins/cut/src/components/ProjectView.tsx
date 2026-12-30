@@ -6108,7 +6108,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       </button>
     </Tooltip>
     </>)}
-    <ExportTray ref={exportTrayRef} projectId={projectId} onError={showError} timelines={timelinesHere.all} />
+    <ExportTray ref={exportTrayRef} projectId={projectId} onError={showError} timelines={timelinesHere.all}
+      waitingForSeek={() => !!preview.current?.waitingForSeek?.()} />
   </>), [barDoes, exportAway, exportOpen, timelinesHere.all, projectId, showError, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const stageW = stage.w, stageH = stage.h, filmClips = film.film?.tracks.reduce((n, tr) => n + tr.clips.length, 0) ?? 0;
   /* what the edit knows of the film, said on the project's card: its length, its picture's size, its rate, its clips */

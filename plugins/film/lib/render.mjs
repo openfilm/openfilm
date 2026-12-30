@@ -2,7 +2,7 @@
 // over the shutter for motion blur, encoded with tagged BT.709 color, and muxed with the mix of the film's sounds.
 import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statfsSync, statSync, writeFileSync } from 'node:fs';
 import { availableParallelism, freemem, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { clipKind, FILM_FILE } from './film-doc.mjs';
@@ -10,6 +10,7 @@ import { acquireNvencSlot, alphaCompositeFilter, alternateWindowsEncoder, broken
 import { BrowserMemoryError, memoryError } from 'openfilm/kernel/browser-memory';
 import { composeChip, composes } from 'openfilm/kernel/compose';
 import { warmWindowsStorage } from 'openfilm/kernel/media-tools';
+import { removeFile, replaceFile, tempPath } from 'openfilm/kernel/server/atomic';
 import { DRAW_LIST } from './draw-list.mjs';
 import { pageRead } from './page-read.mjs';
 import { repeatMedia } from './repeat-media.mjs';
@@ -43,14 +44,14 @@ import { captureTiles } from './windows-atlas.mjs';
 import { encodeSurface, surfaceConfig, SurfaceError } from './surface-encoder.mjs';
 import { gradeDelivery, gradeShot, GradeDeliveryError } from './grade-delivery.mjs';
 import { preferSurface, surfaceDevice } from './surface-video.mjs';
-import { checkedSurfaceHash, checkedCompositeHash, checkHlgDelivery } from './surface-check.mjs';
+import { checkedSurfaceHash, checkedCompositeHash, checkMp4Delivery } from './surface-check.mjs';
 import { patchGraph, planMotion } from './windows-motion.mjs';
 import { metalPages } from './metal-pages.mjs';
 import { encodeWindows, prepareWindows } from './windows-compositor.mjs';
 import { CompositeError, cudaDelivery, encodeCuda } from './cuda-compositor.mjs';
 import { main10Eligible, main10Session } from './hdr-compositor.mjs';
 import { createWindowsIndex } from './windows-pictures.mjs';
-import { nv12Readers, runReadPairs, uhdReaders, watchReadBudget } from './windows-readers.mjs';
+import { fitsPair, nv12Readers, runReadPairs, uhdReaders, watchReadBudget } from './windows-readers.mjs';
 import { browserLimit, canOverlapRecording, drawingGate, pageQueues, phoneFeedback, phoneSample, runPhone, sourceBudget, verifiedMain10 } from './windows-schedule.mjs';
 
 /**
@@ -129,13 +130,37 @@ async function chipFormat(ext, size, fps) {
   return null;
 }
 
-/** `from` renamed `to`, if the system lets it now: not onto another disk, nor a file Windows still holds a moment. @param {string} from @param {string} to */
-function moved(from, to) {
+/**
+ * Never let a cancelled mux or failed delivery check truncate the last good movie.
+ * Studio already owns a private staging file (and may watch its open descriptor on
+ * an external drive). Otherwise write beside the destination for an atomic rename.
+ * @param {string} out
+ * @param {{single?: string, staged?: boolean, signal?: AbortSignal}} options
+ * @param {(file: string) => Promise<void>} mux
+ * @param {(file: string) => Promise<void>} verify
+ */
+export async function saveRender(out, { single, staged, signal }, mux, verify) {
+  const beforeRename = () => signal?.throwIfAborted();
+  const publish = (/** @type {string} */ file) => replaceFile(file, out, { metadataOnly: true, beforeRename });
+  beforeRename();
+  if (single) {
+    await verify(single);
+    try { return await publish(single); }
+    catch (error) {
+      if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EXDEV') throw error;
+      signal?.throwIfAborted();
+    }
+  }
+  const file = staged ? out : tempPath(join(dirname(out), '.openfilm')) + extname(out);
   try {
-    renameSync(from, to);
-    return true;
-  } catch {
-    return false;
+    await mux(file);
+    signal?.throwIfAborted();
+    await verify(file);
+    beforeRename();
+    if (!staged) await publish(file);
+  } catch (error) {
+    if (!staged) await removeFile(file, { force: true }).catch(() => {});
+    throw error;
   }
 }
 
@@ -794,6 +819,11 @@ async function renderPicture(args, opts, requestSurface, app) {
   const unsupported = [];
   const filmText = timeline === undefined ? '' : hash(Buffer.from(timeline));
   const planned = plannedFor(outDir(dir, 'render'), opts.resumeAs ?? out, filmText) ?? browserCount(f1 - f0);
+  // Measure during planning only. Missing or ambiguous GPU telemetry leaves a single native reader.
+  let nativeLoad;
+  const nativeSizing = tryCompose && process.platform === 'win32' && requestSurface && nativeRaster && encoder.endsWith('_nvenc')
+    && opts.cudaComposite !== false && process.env.OPENFILM_CUDA_COMPOSITE !== '0' && Number(opts.workers ?? 2) > 1
+    ? watchReadBudget(opts.signal ?? new AbortController().signal) : null;
   const composing = tryCompose
     ? await composeFilm({ browser, site, entry, root, dir, renderer, calibration, nativeHlg: opts.hdr === 'hlg', pageFacts: scale === 1 ? pageFacts : undefined,
       residentNVENC: nativeRaster && /^(h264|hevc)_nvenc$/.test(encoder) && !opts.fine && !opts.keepsChange && !selection && !pool,
@@ -804,6 +834,9 @@ async function renderPicture(args, opts, requestSurface, app) {
         if (!opts.signal?.aborted && !(error instanceof PagePlanningTimeout) && !(error instanceof BrowserMemoryError)) return null;
         try { await probe.close(); } finally { await pool?.give(lent, { retire: true }); }
         throw error;
+      }).finally(() => {
+        nativeLoad = nativeSizing?.read();
+        nativeSizing?.close();
       })
     : null;
   if (!composing) {
@@ -1181,6 +1214,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     // Older manifests could miss reads from an original or an external source.
     externalCheckpoint: 1, originalReads: 1,
     ...(shortAMF ? { amfSingleWindow: 1 } : {}),
+    ...(composing?.film.layers.some(l => l.kind === 'still' && l.motion) ? { fractionalStillMotion: 1 } : {}),
     ...(composing?.film.layers.some(l => l.cudaResident) ? { cudaResident: composing.film.layers.filter(l => l.cudaResident).map(l => l.id) } : {}),
     ...(directGrade ? { gradeDelivery: [2, directGrade.key, directGrade.device, directGrade.quality] } : {}),
     ...(main10 ? { main10: [1,hlg,chunks.map(c=>[c.a,c.b])] } : {}),
@@ -1889,7 +1923,7 @@ async function renderPicture(args, opts, requestSurface, app) {
                     if (windowsGPU) {
                       remaining -= c.b - c.a;
                       const encoding = cudaComposite
-                        ? encodeCuda({ ...plan, ...ink }, store.drawing(c), { ...how, windowsIndex, acceptStream })
+                        ? encodeCuda({ ...plan, ...ink }, store.drawing(c), { ...how, windowsIndex, acceptStream, seeking: opts.seeking })
                         : encodeWindows({ ...plan, ...ink }, store.drawing(c), { ...how, browser: engine, stage, reuse: true, windowsIndex });
                       encodes.push(encoding.catch(() => {}));
                       // The compositor and the overlay tab have separate contexts. Give
@@ -1960,7 +1994,7 @@ async function renderPicture(args, opts, requestSurface, app) {
       /** @type {Map<string, string>} the captions' pictures made so far, by the cues in them */
       const pictures = new Map();
       /* the pages' pictures over the composed chunks, drawn one after another from now on, while the first are composed */
-      if (composing) for (const c of read) for (const pic of composedPlans.get(c)?.pictures ?? []) composing.picture(pic.at, pic.state).catch(() => {});
+      if (composing) for (const c of read) for (const pic of composedPlans.get(c)?.pictures ?? []) composing.picture(pic.at, pic.state, !main10).catch(() => {});
       /* the chunks read or composed here, each by an ffmpeg of its own. With the graphics chip's encoder (its own
          circuit) the processor's share is the filters, and a few run at once; x264 and x265 take every core alone,
          and two at once come to less than one (a 4K master: 11 frames a second against 13) */
@@ -1985,13 +2019,22 @@ async function renderPicture(args, opts, requestSurface, app) {
       const storage = process.platform === 'win32' && composing && readQueue.length > 1
         ? sourceBudget(new Set(composing.film.layers.flatMap(l => l.kind === 'video' && l.file ? [l.file] : [])))
         : { limit: 3, fast: false };
-      if (main10 && storage.fast && budget().cores>=8 && !left.length && !plans.size) {
-        together = Math.min(2, opts.startWith ?? Infinity, Math.max(1, readerSlots));
+      if (main10) {
+        // The title page is shared. Each native encoder uploads only one title at a time
+        // (composite.h), but the host keeps all titles. Reserve both budgets separately.
+        together = 1;
+        if (storage.fast && nativeLoad && budget().cores >= 8 && !left.length && !plans.size) {
+          const units = [...composedPlans.values()].map(plan => Math.ceil(composeMemory(
+            { ...plan, pictures: plan.pictures.slice(0, 1) }, size, true) / (256 * 1024 ** 2))).sort((a,b) => b - a);
+          if (units.length >= 2 && fitsPair(units[0], units[1], nativeLoad)) {
+            together = Math.max(1, Math.min(2, opts.startWith ?? Infinity, Number(opts.workers ?? 2)));
+          }
+        }
       }
       together = Math.min(together, storage.limit);
       // Three 4K parts composed at once took 2–4 GB each, and the machine's memory with them (#646). As many start as
       // the memory free now holds (composeMemory), past what is kept for the person's own apps and the browsers beside.
-      const heaviest = Math.max(0, ...read.flatMap((c) => { const p = composedPlans.get(c); return p ? [composeMemory(p, size)] : []; }));
+      const heaviest = Math.max(0, ...read.flatMap((c) => { const p = composedPlans.get(c); return p ? [composeMemory(p, size, !!main10)] : []; }));
       const room = heaviest && (mac || together > 1) ? budget().available - RESERVE - (left.length ? workers * each : 0) : 0;
       if (together > 1 && heaviest) together = Math.min(together, Math.max(1, Math.floor(room / heaviest)));
       // Where not even one fits, a dense graph keeps to a few threads there too, and its decoders' memory with them.
@@ -2029,12 +2072,15 @@ async function renderPicture(args, opts, requestSurface, app) {
             let cached = false;
             /* composed here: the pages' pictures over it, each drawn once, alone, the first time it is on */
             try {
-              /** @type {Map<number, string>} */
               const over = new Map();
-              for (const pic of made.pictures) over.set(pic.state, await composing.picture(pic.at, pic.state));
+              for (const pic of made.pictures) {
+                const picture = composing.picture(pic.at, pic.state, !main10);
+                // The native camera indexes and display tables can load while Chromium paints the titles.
+                over.set(pic.state, main10 ? picture : await picture);
+              }
               const how = { size, scale, rate, format: f, pictures: over, signal: stop.signal, onFrames: tell, roomy };
               if (main10) {
-                await main10(made,store.drawing(c),{...how,acceptStream,timeoutMs:opts.encoderTimeoutMs});
+                await main10(made,store.drawing(c),{...how,acceptStream,timeoutMs:opts.encoderTimeoutMs,seeking:opts.seeking});
               } else if (composeInputs(made) > COMPOSE_INPUTS) {
                 const parts = composeParts(composing.film, composing.states, f0, c.a, c.b, fps, end);
                 await composeWindow(parts, composing.film, store.drawing(c), { ...how, encoderTimeoutMs: opts.encoderTimeoutMs });
@@ -2339,7 +2385,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     const needsJoin = over || parts.length > 1 || sound || after.length;
     if (!needsJoin) opts.onPhase?.('saving');
     const joining = performance.now();
-    if (needsJoin || !moved(parts[0], out)) {
+    await saveRender(out, { single: needsJoin ? undefined : parts[0], staged: opts.stagedOutput, signal: opts.signal }, async (file) => {
       /* names, not paths: concat reads them beside the list, and a path can hold a `'` (C:\\Users\\O'Brien) */
       if (parts.length > 1) {
         // Dense cuts can split on fractional seconds. Concat otherwise takes each container's rounded duration.
@@ -2354,7 +2400,7 @@ async function renderPicture(args, opts, requestSurface, app) {
       // FFmpeg resolves concat entries as URLs. A # or ? in an absolute list path
       // cuts off its directory, so open the list from inside the chunk folder.
       const video = parts.length > 1 ? ['-f', 'concat', '-safe', '0', '-i', 'list.txt'] : ['-i', parts[0]];
-      const joined = (/** @type {string[]} */ codec) => [...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, out];
+      const joined = (/** @type {string[]} */ codec) => [...video, ...(sound ? ['-i', sound, '-map', '0:v', '-map', '1:a'] : []), ...codec, ...after, file];
       const how = { signal: opts.signal, ...(parts.length > 1 ? { cwd: work } : {}) };
       let encoded = false;
       if (over) {
@@ -2372,7 +2418,7 @@ async function renderPicture(args, opts, requestSurface, app) {
               const input = [...chip, '-hwaccel_output_format', 'videotoolbox_vld'];
               const direct = joined(['-pix_fmt', '+videotoolbox_vld', ...ceiling.video, '-c:a', 'copy']);
               await encodeGraph([...input, ...direct], { ...how, timeoutMs: opts.encoderTimeoutMs });
-              videoToolboxJoin = await framesIn(out, opts.signal) === total;
+              videoToolboxJoin = await framesIn(file, opts.signal) === total;
             }
           } catch (error) {
             if (opts.signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
@@ -2384,8 +2430,11 @@ async function renderPicture(args, opts, requestSurface, app) {
         opts.onPhase?.('muxing');
         await ffmpeg(joined(['-c', 'copy']), how).done;
       }
-    }
-    if (hlg) await checkHlgDelivery(out, {size,rate,count:total,signal:opts.signal});
+    }, async (file) => {
+      if (extname(out).toLowerCase() === '.mp4') {
+        await checkMp4Delivery(file, { size, rate, count: total, signal: opts.signal, hlg, audio: !!sound });
+      }
+    });
     if (timing) timing.joinMs = Math.round(performance.now() - joining);
     failed = false;
   } finally {
@@ -2530,11 +2579,19 @@ export const decoderMemory = ({ w, h }) => (w > 0 && h > 0 ? w * h : 1920 * 1080
  * What one ffmpeg composing `plan` at `size` holds at most: each video's reader (decoderMemory), each still decoded,
  * the frames between its filters and its encoder's (a 2160×2880 part of one camera held 345 MB on a Mac, 56 bytes a
  * pixel), and each picture of the pages over it, taken whole (10 bytes a pixel: decoded, then laid over).
- * @param {import('./compose.mjs').Plan} plan @param {{ w: number, h: number }} size
+ * @param {import('./compose.mjs').Plan} plan @param {{ w: number, h: number }} size @param {boolean} [main10]
  */
-export function composeMemory(plan, size) {
+export function composeMemory(plan, size, main10 = false) {
   let bytes = size.w * size.h * (56 + 10 * plan.pictures.length);
-  for (const { layer } of plan.pieces) bytes += layer.kind === 'video' ? decoderMemory(layer.own) : layer.own.w * layer.own.h * 8;
+  // Main 10 opens a decoder on first use and closes it at lastFrame (native-grade/composite.h).
+  // A piece is contiguous. Keep charging all stills and pictures, and every reader in an FFmpeg graph.
+  const decoders = [];
+  for (const { layer, first, frames } of plan.pieces) {
+    if (layer.kind !== 'video') bytes += layer.own.w * layer.own.h * 8;
+    else if (main10) decoders.push({ ...layer.own, at: first, end: first + frames });
+    else bytes += decoderMemory(layer.own);
+  }
+  if (main10) bytes += peakDecoderMemory(decoders);
   return bytes;
 }
 
