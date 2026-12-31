@@ -68,6 +68,25 @@ test('signed-out Account offers agent, media and MCP setup without billing or a 
     await nav.getByRole('button', { name: 'Account', exact: true }).click();
     await settings.getByRole('button', { name: /connect via MCP/i }).click();
     await settings.getByRole('heading', { name: 'MCP', level: 2, exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'detached' });
+
+    /* what needs an account is there without one, and asks for a sign-in once it is pressed */
+    const asks = async (reason) => {
+      await page.locator(`[data-sign-in-ask="${reason}"] [data-sign-in-later]`).click();
+      await page.locator('[data-sign-in-ask]').waitFor({ state: 'detached' });
+    };
+    await page.locator('[data-sidebar-account]').click();
+    const groups = menu.locator('[data-account-row="community"]');
+    await groups.hover();
+    assert.equal(await page.locator('[data-community-menu]').count(), 0);
+    await groups.click();
+    await asks('group');
+    await page.locator('[data-navigation-page="projects"]').click();
+    await page.locator('[data-projects-new] [aria-haspopup="menu"]').click();
+    await page.getByRole('menuitem', { name: 'Examples', exact: true }).click();
+    await asks('community');
+    assert.equal(await page.locator('[data-community-page]').count(), 0);
   } finally {
     await browser?.close();
     await studio?.close();

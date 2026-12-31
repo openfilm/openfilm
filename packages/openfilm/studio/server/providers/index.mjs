@@ -256,12 +256,15 @@ async function otherAccounts(provider, settings, { fresh = false } = {}) {
   }));
 }
 
+/** @param {number | undefined} status */
+const accountRejected = status => status === 401 || status === 403;
+
 /** An account card can render from the local credential and cached details while Services is still loading. */
 async function localAccount() {
   const signingIn = signInState();
   const settings = await readSettings(undefined, { strict: true });
   const key = providerKey(openfilm, settings);
-  const invalid = lastAccountConnection(key?.key)?.status === 401;
+  const invalid = accountRejected(lastAccountConnection(key?.key)?.status);
   const profile = !invalid && key?.source === 'file' ? lastAccountProfile(key.key) : null;
   const others = await otherAccounts(openfilm, settings);
   return {
@@ -285,14 +288,14 @@ async function state() {
   const signed = providerKey(openfilm, settings);
   const [account, profile, others] = await Promise.all([
     desktopAccount({ settings }),
-    signed?.source === 'file' && lastAccountConnection(signed.key)?.status !== 401 ? accountProfile(signed.key) : null,
+    signed?.source === 'file' && !accountRejected(lastAccountConnection(signed.key)?.status) ? accountProfile(signed.key) : null,
     otherAccounts(openfilm, settings, { fresh: true }),
     freshProviders({ preview: true }),
   ]);
   return {
     providers: OWN.map((p) => {
       const key = providerKey(p, settings);
-      const invalid = p.id === 'openfilm' && account.connection?.status === 401;
+      const invalid = p.id === 'openfilm' && accountRejected(account.connection?.status);
       /* `envKey`: the environment has one (connected or not), so connecting can use it */
       const inEnv = envKey(p);
       /* what its plugin says of it: its name and what it is by language, its website, the service it is shown with;

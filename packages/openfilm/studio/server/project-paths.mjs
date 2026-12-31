@@ -94,23 +94,3 @@ function onDiskInside(/** @type {string} */ root, /** @type {string} */ abs) {
     return first !== '..' && !isAbsolute(back) && !isToolDir(first);
   }
 }
-
-/**
- * A host action may run outside the shell sandbox. Check path arguments declared by
- * its input schema against the same project and symlink rules as the editor.
- * @param {string} root @param {unknown} value @param {Record<string, any>} schema
- */
-export function checkActionPaths(root, value, schema) {
-  if (Array.isArray(value) && schema.items) {
-    for (const item of value) checkActionPaths(root, item, schema.items);
-  } else if (value && typeof value === 'object' && schema.properties) {
-    for (const [key, item] of Object.entries(value)) {
-      if (Object.hasOwn(schema.properties, key)) checkActionPaths(root, item, schema.properties[key]);
-    }
-  } else if (typeof value === 'string' && (schema.format === 'project-file' || schema.format === 'project-output')) {
-    // Plugins may expand a home-relative name after validation.
-    if (value.startsWith('~')) throw new FileError('Use a path inside the current project.', 403);
-    const rel = isAbsolute(value) ? relative(root, value) : value;
-    if (rel && normalize(rel) !== '.') inside(root, rel, { read: schema.format === 'project-file' });
-  }
-}

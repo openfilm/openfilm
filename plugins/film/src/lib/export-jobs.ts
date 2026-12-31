@@ -2,6 +2,7 @@
  * Exports run on this machine, in Studio's server (plugins/film/server/exports.mjs): the dialog queues them, the tray
  * follows them (the project's event stream says every change of a job), cancels them, and opens what they made.
  */
+import { receipt } from './keepsake-live.ts';
 import type { FilmFrameFill, FilmFrameId } from './film-frame';
 import type { ExportQuality, ExportVideoCodec } from './export-spec';
 
@@ -16,10 +17,12 @@ type Framing = { frame?: FilmFrameId; fill?: FilmFrameFill; burnSubtitles?: bool
  */
 export type NleAlpha = 'auto' | 'png' | 'prores' | 'prores4444';
 
+export type EncoderMode = 'auto' | 'apple-only' | 'software';
+
 export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string } & (
-  /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
+  /* `bitrate`: the picture's bits a second, on average, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
-  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
+  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; encoderMode?: EncoderMode; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
     clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt' | 'txt'; timecodes?: boolean; sidecarTracks?: 'visible'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
@@ -86,6 +89,8 @@ export interface ExportJob {
   rate: number;
   etaMs: number | null;
   encoder: string | null;
+  composition?: string;
+  encoderReason?: string;
   /** Absolute paths of the files made (one, or the mix and its stems). */
   outputs: string[];
   bytes: number | null;
@@ -134,6 +139,9 @@ export interface ExportJob {
 
 /** What this machine's ffmpeg encodes, for the choices that depend on it. */
 export interface ExportCapabilities {
+  appleHardwareOnly?: boolean;
+  appleH264?: boolean;
+  appleHevc?: boolean;
   h264: boolean;
   /** Quality-based H.264 delivery on this machine can choose VideoToolbox. */
   h264VideoToolbox?: boolean;
@@ -150,6 +158,16 @@ export interface ExportCapabilities {
   /** ProRes encoded by the Mac's media engine, not by ffmpeg's prores_ks */
   proresChip: boolean;
   mp3: boolean;
+}
+
+// A saved strict request must stay strict even after a preset or machine change.
+export function appleEncoderIssue(can: ExportCapabilities | null, codec: ExportVideoCodec,
+  target: 'bitrate' | 'size' | null, cover: boolean) {
+  if (!can?.appleHardwareOnly) return 'appleUnavailable';
+  const supported = codec === 'h264' ? can.h264 && can.appleH264 !== false : codec === 'hevc' && can.hevc && can.appleHevc !== false;
+  if (!supported) return 'appleUnavailable';
+  if (target === 'size' || cover) return 'appleLimits';
+  return null;
 }
 
 const endpoint = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/exports`;
@@ -196,14 +214,25 @@ export async function probeFps(projectId: string, path: string): Promise<number 
 
 /** Queue exports, all or none. `folder`: where to write them (absolute, or ~/…); missing = the default folder. */
 export async function startExports(projectId: string, jobs: readonly ExportRequest[], folder?: string, filmRev?: string): Promise<ExportJob[]> {
+  const record = receipt(projectId);
+  let queue: ((jobs: ExportJob[]) => void) | undefined;
+  record?.((session) => {
+    const snapshots = jobs.map((ask) => session.capture(ask));
+    queue = (results) => results.forEach((job, index) => session.queue(job.id, snapshots[index] ?? null, jobs[index]));
+  });
   const body = await call<{ exports: ExportJob[] }>(endpoint(projectId), { method: 'POST', json: { jobs, folder, filmRev } });
+  record?.(() => queue?.(body.exports));
   return body.exports;
 }
 
 /** A failed export asked again as it was, to the same folder and name: it goes on from the parts it finished. Asked
  * twice, the export it was asked again as. */
 export async function exportAgain(projectId: string, jobId: string): Promise<ExportJob> {
+  const record = receipt(projectId);
+  let queued: ((job: ExportJob) => void) | undefined;
+  record?.((session) => { queued = session.retry(jobId); });
   const body = await call<{ export: ExportJob }>(`${endpoint(projectId)}/${encodeURIComponent(jobId)}/again`, { method: 'POST', json: {} });
+  record?.(() => queued?.(body.export));
   return body.export;
 }
 

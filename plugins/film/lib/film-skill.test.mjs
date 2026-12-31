@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
+import { cueCss, readVtt } from './captions.mjs';
 import { CLIP_ATTRIBUTES, DEFAULT_STAGE, SPEED_MAX, SPEED_MIN, TRACK_FLAGS } from './film-doc.mjs';
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
@@ -43,6 +44,32 @@ test('the short film guide keeps essential checks and links every detailed refer
   for (const [name, example] of Object.entries(details)) {
     assert.ok(read(`../skills/film/references/${name}.md`).includes(example), name);
   }
+});
+
+test('the film guide checks saved workflows before editing and the actual pictures before delivery', () => {
+  const project = part(skill, '## The project');
+  assert.match(project, /saved workflow.*read.*files.*before editing/i);
+  assert.match(project, /current request.*workflow.*defaults/i);
+  assert.match(project, /missing.*conflict.*ask before/i);
+  assert.match(part(skill, '## Finish the cut'), /look --check[\s\S]*cue times.*--frames.*open.*images.*workflow/i);
+});
+
+test('the caption guide separates speech from displayed captions and samples inside each example cue', () => {
+  const captions = read('../skills/film/references/captions.md').replaceAll('\r\n', '\n');
+  assert.match(captions, /captions --timeline.*audible words.*displayed cues/);
+  assert.match(captions, /phrasing.*punctuation.*length.*word timestamps/);
+  assert.match(captions, /::cue.*VTT.*STYLE.*film\.html/);
+  const example = /```vtt\n([\s\S]+?)\n```/.exec(captions)?.[1];
+  assert.ok(example);
+  const { header, styles, cues } = readVtt(example);
+  assert.equal(header, 'WEBVTT');
+  assert.match(cueCss(styles.join('\n'), '.track'), /\.track \.cue-text\s*\{[^}]*color:/);
+  assert.equal(cues.length, 2, 'keep blank lines between the style block and both cues');
+  const sample = /openfilm film look --check[\s\S]*?cue count[\s\S]*?openfilm film look ([\d. ]+) --frames/.exec(captions);
+  assert.ok(sample);
+  const times = sample[1].trim().split(/\s+/).map(Number);
+  assert.equal(times.length, cues.length);
+  for (const [i, { start, end }] of cues.entries()) assert.ok(start < times[i] && times[i] < end, `sample inside cue ${i + 1}`);
 });
 
 test('every attribute a clip takes is said in SPEC §1 and in the film skill', () => {

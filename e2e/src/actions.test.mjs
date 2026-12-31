@@ -59,7 +59,7 @@ test('OpenFilm lists the actions of enabled plugins and their shared libraries',
   const { root, home, film } = places();
   try {
     const ids = async () => (await actionTable({ home, project: film })).map((a) => a.id);
-    const filmActions = ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions'];
+    const filmActions = ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions', 'film.markers'];
     const canvasActions = ['media.get', 'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library'];
     const soundActions = ['sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore'];
     assert.deepEqual(await ids(), [...filmActions, 'cut.add', ...canvasActions, ...soundActions]);
@@ -224,7 +224,7 @@ test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, cal
     assert.equal(await answerMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, where), null);
     const listed = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, where)).result.tools;
     assert.deepEqual(listed.map((t) => t.name), ['open', 'skill', 'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'bring_in', 'wait',
-      'film_look', 'film_render', 'film_export', 'film_history', 'film_track', 'film_captions', 'cut_add', 'media_get',
+      'film_look', 'film_render', 'film_export', 'film_history', 'film_track', 'film_captions', 'film_markers', 'cut_add', 'media_get',
       'canvas_read', 'canvas_apply', 'canvas_add', 'canvas_save-library', 'sound_mix', 'sound_analyze', 'sound_repair', 'sound_restore']);
     assert.deepEqual(listed.filter((t) => t.name.startsWith('sound_')).map((t) => t.annotations.readOnlyHint), [false, true, false, false]);
     const cutAdd = listed.find((t) => t.name === 'cut_add');

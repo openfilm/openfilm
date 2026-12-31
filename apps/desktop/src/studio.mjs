@@ -3,7 +3,7 @@
  *
  * One Studio per machine: when `openfilm open` already started one, it is asked to stop (`POST /api/quit`, after it
  * has written its history) and the app's takes its place, on the same port, so the address agents and bookmarks
- * know keeps working. When the port is held by something else, Studio takes any free one.
+ * know keeps working. When the port is held by something else, Studio takes the spare one, the same each time.
  *
  * Asked to stop only once nothing is being exported or made (`whenIdle`): either cut off is lost. While one runs, that
  * Studio says no; the window does not wait for it (an export can take many minutes) but starts its own on another
@@ -15,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { onFreePort } from './studio-port.mjs';
 
 const ENTRY = fileURLToPath(new URL('./studio-process.mjs', import.meta.url));
 const QUIT_WAIT_MS = 10_000;
@@ -159,21 +160,15 @@ function fork({ port, env, secrets = null, ffmpegSetup, onOpen, onBrowser, onCon
 /**
  * Start the window's Studio. `onExit` hears when it stops after it had started (a crash): `restart()` starts it again.
  * `onAsk` answers Studio's questions for the person's agent (studio-process.mjs askAgent). `onRelease` stops what the
- * app runs in a project folder about to be renamed (studio-process.mjs release).
- * @param {{ home: string, port: number, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
+ * app runs in a project folder about to be renamed (studio-process.mjs release). `sparePort`: the port to take while
+ * `port` is in use, the same each time: what the window's page keeps (the theme, the sidebar) is kept by its address.
+ * @param {{ home: string, port: number, sparePort?: number | null, env: Record<string, string>, secrets?: { key: string, vault: string } | null, ffmpegSetup?: Promise<string | null>, onOpen: (url: string) => void,
  *           onBrowser: (state: { state: string, message?: string }) => void, onExit: (code: number) => void, onConnectorDisabled?: (id: string) => void, onAccountChanged?: () => void, onAccountRemoved?: (id: string | null) => void,
  *           onAsk?: AskHandler, onExportActivity?: (active: boolean) => void, onExportCompleted?: (project: string) => void, onRelease?: (folder: string) => Promise<void> | void, log: (line: string) => void }} options
  */
 export async function startWindowStudio(options) {
   await takeOver(options.home, options.log);
-  let studio;
-  try {
-    studio = await fork(options);
-  } catch (e) {
-    if (e.code !== 'EADDRINUSE' && e.code !== 'EACCES') throw e;
-    options.log(`port ${options.port} is taken; Studio takes another\n`);
-    studio = await fork({ ...options, port: 0 });
-  }
+  const studio = await onFreePort([options.port, options.sparePort], (port) => fork({ ...options, port }), options.log);
   let quitting = false;
   studio.child.once('exit', (code) => {
     // A crash can interrupt the notification after the account file was replaced.

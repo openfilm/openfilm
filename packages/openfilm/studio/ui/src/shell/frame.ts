@@ -138,7 +138,7 @@ export interface Wiring {
   /** Source seconds, for short drag proxies that can be used before whole files finish. */
   proxyFocus?: () => [string, number][];
   proxyWindows?: (list: { path: string; from: number; to: number }[]) => void;
-  /** Stop what plays: the canvas is about to be shown over the workbench. */
+  /** Stop playback before the workbench is hidden. */
   pause?: () => void;
   /**
    * What the workbench has on the page's top bar, which the shell draws (shell/top-bar). `tools`: its own buttons, drawn
@@ -269,6 +269,9 @@ export function useWiringsOf<K extends keyof Wiring>(field: K): ReadonlyMap<stri
 export function usePublishShown(workbench: string | null, front = true): void {
   React.useLayoutEffect(() => {
     if (!front) return;
+    /* Mode changes can bypass the workbench tabs. Pause the outgoing player while its wiring is still current.
+       Two views drawn by the same workbench share a player. */
+    if (benchShown != null && benchShown !== workbench) wiringOf(benchShown)?.pause?.();
     benchShown = workbench;
     resolveWiring();
   }, [workbench, front]);

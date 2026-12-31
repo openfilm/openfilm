@@ -20,6 +20,12 @@ test('only a single plain empty frame script gets the static page hint', async t
   const frame = '<script>window.film={frame(){}}';
   writeFileSync(path, frame + '</SCRIPT>');
   assert.equal(await pageBehavior(path), 'static');
+  // An edit in place may keep both the pathname and byte count. Never reuse the old scheduling hint.
+  const empty = '<script>window.film={frame(){   }}</script>';
+  writeFileSync(path, empty);
+  assert.equal(await pageBehavior(path), 'static');
+  writeFileSync(path, empty.replace('   ', 'f()'));
+  assert.equal(await pageBehavior(path), 'moving');
   writeFileSync(path, frame + '</script\t\n bar>');
   assert.equal(await pageBehavior(path), 'moving');
   writeFileSync(path, frame + '</script><script>draw()</script\t\n bar>');

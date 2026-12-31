@@ -18,6 +18,7 @@ import { answers } from '@/lib/library-search';
 import { sourcesApi } from '@/lib/project-sources';
 import { sentencesOf } from '@/lib/sentences';
 import { AddConnectorDialog, ConnectorKeyDialog, useConnectorStates } from '../library/ConnectorPanel';
+import { ConnectorWebsite } from '../library/ConnectorFailure';
 import { sortDetails } from '../library/DocSections';
 import { WorkbenchMark } from '../WorkbenchMark';
 import { BrowserRow, useBrowsers } from './Browsers';
@@ -111,6 +112,7 @@ function One({ service, onBack }: { service: Service; onBack: () => void }) {
         <Act service={service} state={state} joining={joining} main />
       </header>
       {joining.wrong || state?.expired ? <p role="alert" className={css.wrong}>{joining.wrong || t(state?.key ? 'assetDrawer.connectorKeyExpired' : 'assetDrawer.connectorExpired').replaceAll('{name}', title)}
+        {joining.wrong && state ? <ConnectorWebsite id={service.id} failure={state} /> : null}
         {state?.download ? <> <a href={state.download} target="_blank" rel="noreferrer">{t('assetDrawer.connectorDownload')}</a></> : null}</p> : null}
       {about.map((line) => <p key={line.text}>{line.lead ? <b>{line.lead}{line.lead.endsWith('：') ? '' : ' '}</b> : null}{line.text}</p>)}
       {says.length ? <>

@@ -68,7 +68,7 @@
                 }
               },
               "check": {
-                "description": "Check film.html syntax and clip properties without opening Studio, drawing frames or changing the film. Use alone after edits.",
+                "description": "Check film.html, clip properties and visible local WebVTT captions. Reports cue counts and times to inspect. Use alone after edits. Does not open Studio, draw frames or change the film.",
                 "type": "boolean"
               },
               "count": {
@@ -346,6 +346,11 @@
                 "description": "A video's average bits a second (12000000), instead of a quality.",
                 "type": "number",
                 "minimum": 1
+              },
+              "encoderMode": {
+                "description": "Video encoding only, independent of frame composition. Use --encoder-mode auto, software or apple-only. Automatic selection is the default on all platforms. Apple-only requires supported H.264 or HEVC on Apple silicon and stops if hardware encoding fails. Accepts quality or average --bitrate, without --maxrate, file size limits or a cover frame.",
+                "type": "string",
+                "enum": ["auto", "apple-only", "software"]
               },
               "maxrate": {
                 "description": "With a bitrate, its peaks: up to twice it.",

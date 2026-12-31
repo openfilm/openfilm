@@ -24,15 +24,16 @@
  *   filmShareable(project)                    what each part holds, and what stands in the way
  *   startFilmShare(project, request, how)     shares it in the background, as startShare does
  *
- * Only the files named are sent, and only once the person said they are theirs to share. The account's key goes to
- * OpenFilm's service alone; the upload addresses it answers with take one file each and are not kept.
+ * Only the files named are sent, and only once the person said they are theirs to share, each without where it was
+ * taken (media-places.mjs). The account's key goes to OpenFilm's service alone; the upload addresses it answers with
+ * take one file each and are not kept.
  */
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createReadStream, createWriteStream, readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, extname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { clipKind } from '../../src/media-kind.mjs';
 import { probe } from './derived.mjs';
@@ -43,6 +44,7 @@ import { forgetEntries } from './community-index.mjs';
 import { keptJson } from './community-kept.mjs';
 import { isMaterial, materialShareable, prepared, TAKEN_BEFORE } from './community-materials.mjs';
 import { providerKey, readSettings } from './keys.mjs';
+import { placesIn, withoutPlaces, writtenOver } from './media-places.mjs';
 import { idleSignal } from './media-transfer.mjs';
 import { serviceUrl } from './providers/common.mjs';
 import { listProviders } from './providers/index.mjs';
@@ -50,6 +52,8 @@ import { serviceFetch } from './service-fetch.mjs';
 import { LIBRARY, libraryRel } from './saved.mjs';
 import { SHARED_AS } from './own-packs.mjs';
 import { sharedHome, studioHomeDir } from '../../src/locations.mjs';
+
+export { placesIn, takePlacesOut, withoutPlaces } from './media-places.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
 const trimEnds = (/** @type {string} */ text, /** @type {(c: string) => boolean} */ edge) => {
@@ -539,7 +543,7 @@ export async function removeComment(comment, { fetch: get } = {}) {
 export async function notifications({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, notifications: [], unread: 0 };
-  const { notifications: list, unread } = await ask('GET', '/v1/community/notifications?with=award', { key, fetch: get, timeoutMs: 10_000 });
+  const { notifications: list, unread } = await ask('GET', '/v1/community/notifications?with=award,contest', { key, fetch: get, timeoutMs: 10_000 });
   return { signedIn: true, notifications: Array.isArray(list) ? list : [], unread: Number(unread) || 0 };
 }
 
@@ -548,7 +552,7 @@ export async function unreadNotifications({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) return { signedIn: false, unread: 0 };
   try {
-    const { unread } = await ask('GET', '/v1/community/notifications/unread?with=award', { key, fetch: get, timeoutMs: 8000 });
+    const { unread } = await ask('GET', '/v1/community/notifications/unread?with=award,contest', { key, fetch: get, timeoutMs: 8000 });
     return { signedIn: true, unread: Number(unread) || 0 };
   } catch { return { signedIn: true, unread: 0 }; }
 }
@@ -558,7 +562,7 @@ export async function readNotifications(body, { fetch: get } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
   const ids = Array.isArray(/** @type {any} */ (body)?.ids) ? /** @type {any} */ (body).ids.filter((/** @type {unknown} */ x) => typeof x === 'string').slice(0, 200) : undefined;
-  const { unread } = await ask('POST', '/v1/community/notifications/read?with=award', { key, fetch: get, body: ids ? { ids } : {}, timeoutMs: 8000 });
+  const { unread } = await ask('POST', '/v1/community/notifications/read?with=award,contest', { key, fetch: get, body: ids ? { ids } : {}, timeoutMs: 8000 });
   return { unread: Number(unread) || 0 };
 }
 
@@ -689,6 +693,9 @@ export async function pictureOf(/** @type {string} */ abs, /** @type {'video' | 
   throw new HttpError(422, 'No poster could be drawn from this file.', { code: 'poster' });
 }
 
+/** A folder for what one share makes to send, not made yet. */
+const sharingFolder = () => join(tmpdir(), `openfilm-share-${randomUUID()}`);
+
 /**
  * A sound as the Community lists one: an M4A (AAC) small enough to be one of its files (THING_MAX_BYTES), as good as
  * that leaves room for (192 kb/s at most, 64 at least), made in a folder of its own that the caller removes.
@@ -724,15 +731,20 @@ export const sha256Of = (/** @type {Uint8Array} */ bytes) => createHash('sha256'
 /** each file's SHA-256 as it was read, by its path, size and time written: a share again (one that broke off, a next
     version) does not read a gigabyte through anew */
 const hashed = new Map();
-/** A file's SHA-256, read through once, never held whole; known again while the file is as it was. */
-export async function sha256OfFile(/** @type {string} */ abs) {
+/**
+ * A file's SHA-256, read through once, never held whole; known again while the file is as it was. `sent`: as it goes to
+ * the Community, without where it was taken (media-places.mjs), the file itself left as it is.
+ * @param {string} abs @param {{ sent?: boolean }} [o] @returns {Promise<string>}
+ */
+export async function sha256OfFile(abs, { sent = false } = {}) {
   const info = await stat(abs).catch(() => null);
-  const key = info ? `${abs}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}\0${info.ino}` : null;
+  const key = info ? `${sent ? 'sent' : ''}\0${abs}\0${info.size}\0${info.mtimeMs}\0${info.ctimeMs}\0${info.ino}` : null;
   const kept = key ? hashed.get(key) : undefined;
   if (kept) return kept;
+  const places = sent ? await placesIn(abs) : [];
   const hash = createHash('sha256');
-  for await (const chunk of createReadStream(abs)) hash.update(chunk);
-  const sha256 = hash.digest('hex');
+  if (!sent || places.length) for await (const chunk of writtenOver(createReadStream(abs), places)) hash.update(chunk);
+  const sha256 = sent && !places.length ? await sha256OfFile(abs) : hash.digest('hex');
   if (key) { if (hashed.size >= 20_000) hashed.clear(); hashed.set(key, sha256); }
   return sha256;
 }
@@ -1151,7 +1163,7 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
   if (!key) throw signInFirst();
   const asked = readRequest(raw);
   const { id, job, get: send } = newJob('pack', asked.pack?.title ?? asked.items[0]?.title, () => startShare(library, raw, { fetch: get }), get);
-  /** @type {string[]} the folders of what is made here for this share (a sound made an M4A), gone with it */
+  /** @type {string[]} the folders of what is made here for this share (a sound made an M4A, a file without where it was taken), gone with it */
   const temp = [];
   void (async () => {
     /* each file as it is on disk now: what it is, its SHA-256, a video's poster; a sticker's size; a sound's waveform,
@@ -1198,6 +1210,8 @@ export async function startShare(library, raw, { fetch: get = fetch } = {}) {
         local.set(wave.sha256, { bytes: png.length, data: png });
         own = { wave };
       }
+      const sent = await withoutPlaces(abs, sharingFolder());
+      if (sent !== abs) { temp.push(dirname(sent)); abs = sent; }
       const sha256 = await sha256OfFile(abs);
       local.set(sha256, { abs, bytes });
       let poster;
@@ -1393,7 +1407,8 @@ export async function startCodeShare(raw, { fetch: get = fetch } = {}) {
   if (!key) throw signInFirst();
   const asked = readCodeRequest(raw);
   const { id, job, get: send } = newJob('code', asked.title, () => startCodeShare(raw, { fetch: get }), get);
-  void runCodeShare(asked, key, send, job).catch((e) => failed(job, e));
+  const copies = sharingFolder();
+  void runCodeShare(asked, key, send, job, copies).catch((e) => failed(job, e)).finally(() => rm(copies, { recursive: true, force: true }).catch(() => {}));
   return { job: id };
 }
 
@@ -1427,9 +1442,10 @@ export function failed(job, e) {
 
 /**
  * A skill's share, start to end. @param {ReturnType<typeof readCodeRequest>} asked @param {string} key
- * @param {typeof fetch} get @param {ShareJob} job @param {(job: ShareJob) => void} [onProgress]
+ * @param {typeof fetch} get @param {ShareJob} job @param {string} copies the folder for the files made to be sent in
+ * place of its own, the caller's to remove @param {(job: ShareJob) => void} [onProgress]
  */
-async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
+async function runCodeShare(asked, key, get, job, copies, onProgress = () => {}) {
   {
     const words = { language: asked.language, agreed: true, kind: asked.kind, name: asked.name, title: asked.title, about: asked.about,
       notes: asked.notes, ...(asked.minOpenFilm ? { minOpenFilm: asked.minOpenFilm } : {}) };
@@ -1444,7 +1460,11 @@ async function runCodeShare(asked, key, get, job, onProgress = () => {}) {
       return;
     }
     job.doing = 'reading';
-    const files = await codeFiles(asked.from.folder);
+    const files = [];
+    for (const file of await codeFiles(asked.from.folder)) {
+      const abs = await withoutPlaces(file.abs, copies);
+      files.push(abs === file.abs ? file : { ...file, abs, sha256: await sha256OfFile(abs) });
+    }
     const local = new Map(files.map((f) => [f.sha256, f]));
     Object.assign(job, { doing: 'asking', read: files.length, files: files.length });
     const made = await ask('POST', '/v1/community/code', { key, body: { ...words, from: { kind: 'upload', files: files.map(({ path, bytes, sha256 }) => ({ path, bytes, sha256 })) } }, fetch: get, timeoutMs: 60_000 });
@@ -1615,6 +1635,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
   if (!key) throw signInFirst();
   const asked = readTutorialRequest(raw);
   const { id, job, get: send } = newJob('tutorial', asked.title, () => startTutorialShare(raw, { fetch: get }), get);
+  const copies = sharingFolder();
   void (async () => {
     /** @type {Map<string, { abs: string, bytes: number }>} */
     const local = new Map();
@@ -1624,8 +1645,10 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
       const abs = /** @type {string} */ (ext === 'jpg' ? tutorialPictureFile(draft) : tutorialMediaFile(`${draft}.${ext}`));
       const info = await stat(abs).catch(() => null);
       if (!info?.isFile()) throw new HttpError(422, 'A picture of the tutorial is no longer here: put it in again.', { code: 'picture' });
-      local.set(draft, { abs, bytes: info.size });
-      return { bytes: info.size, sha256: draft };
+      const sent = await withoutPlaces(abs, copies);
+      const sha256 = sent === abs ? draft : await sha256OfFile(sent);
+      local.set(sha256, { abs: sent, bytes: info.size });
+      return { bytes: info.size, sha256 };
     };
     /* a post of words only has no cover */
     const cover = asked.cover ? await fileOf(asked.cover) : null;
@@ -1653,7 +1676,7 @@ export async function startTutorialShare(raw, { fetch: get = fetch } = {}) {
     if (listed && at) addPostHere(postAsListed(asked, at[1], at[2], Number(listed.version) || 1));
     forgetIndex();
     jobDone(job);
-  })().catch((e) => failed(job, e));
+  })().catch((e) => failed(job, e)).finally(() => rm(copies, { recursive: true, force: true }).catch(() => {}));
   return { job: id };
 }
 
@@ -1791,7 +1814,7 @@ export async function articleAgain(owner, name, { fetch: get = fetch } = {}) {
   const versions = {};
   others.forEach((lang, i) => { const v = written[i]; if (v) versions[lang] = v; });
   return {
-    name: t.name, title: t.title, about: t.about, type: t.type ?? 'tutorial', tags: (t.tags ?? []).join(', '),
+    name: t.name, title: t.title, about: t.about, type: t.type ?? 'tutorial', ...(t.film ? { film: t.film } : {}), tags: (t.tags ?? []).join(', '),
     license: t.license === 'CC-BY-4.0' ? 'CC-BY-4.0' : 'CC0-1.0', cover, coverStyle: null, blocks, language: t.language, versions,
   };
 }
@@ -1970,4 +1993,20 @@ export async function removeAvatar({ fetch: get } = {}) {
   const key = await accountKey();
   if (!key) throw signInFirst();
   return (await ask('DELETE', '/v1/community/profile/avatar', { key, fetch: get })).profile;
+}
+
+/** Remember just the original public entry for a full project import. This is a hint only.
+ * The service checks both submissions, attribution, authorship and the original import.
+ * @param {string} key @param {string} folder @param {string} [entry] */
+export async function remixOrigin(key, folder, entry) {
+  const location = join(studioHomeDir(), 'film-origins');
+  const file = join(location, createHash('sha256').update(JSON.stringify([api(), accountOf(key), folder])).digest('hex'));
+  const valid = /^example:[a-z0-9][\w.-]{0,38}\/[a-z0-9][\w.-]{0,99}$/i;
+  if (entry) {
+    if (!valid.test(entry)) return null;
+    await mkdir(location, { recursive: true });
+    await writeFile(file, entry, { mode: 0o600 });
+  }
+  const source = await readFile(file, 'utf8').catch(() => '');
+  return valid.test(source) ? source : null;
 }

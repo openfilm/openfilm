@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { keepWords } from '../../packages/openfilm/src/i18n/page-keep.mjs';
 import { pageKeeping } from '../../packages/openfilm/src/page-keep.mjs';
@@ -26,13 +27,18 @@ const ITEMS = ['Slow river', 'Late train', 'Paper boats'].map((name, i) => ({ id
 
 /** Studio with a small library of the person's own and two films, as the app shows it, at the Library (`asked: false`: as
     it starts, the Library not asked for yet; `items`: what comes with the app; `before`: more to put there before it does). */
-async function withLibrary({ mode = 'studio', chosen = false, asked = true, items = ITEMS, packs = [], platform = 'darwin', before = async () => {} }, run) {
+async function withLibrary({ mode = 'studio', signedIn = false, chosen = false, asked = true, items = ITEMS, packs = [], platform = 'darwin', before = async () => {} }, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-page-'));
   const kept = new Map(DIRS.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
   for (const name of DIRS) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
   const at = (...path) => join(scratch, ...path);
   let studio, browser;
   try {
+    if (signedIn) {
+      // Material publishing checks the selected file through Studio's own community API.
+      process.env.OPENFILM_HOME = at('OPENFILM_HOME');
+      await signedInStudio(scratch, kept);
+    }
     /* `chosen`: where the library is was said in Settings, as for one kept on a disk of its own */
     if (chosen) {
       delete process.env.OPENFILM_SAVED;
@@ -62,10 +68,12 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     /* as many connections as the app has (apps/desktop/src/main.mjs): what waits for the service holds nothing back */
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-connections-limit=127.0.0.1'] });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+    /* the look follows the system's: said here, for the colours read below */
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce', colorScheme: 'dark' });
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 15_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    if (signedIn) await signedInDesktop(page);
     await page.route('**/api/library', (route) => route.fulfill({ json: { version: 1, groups: {}, items, packs } }));
     await page.route('**/api/library/file?*', (route) => route.fulfill({ status: 404 }));
     await page.addInitScript(({ mode, platform }) => {
@@ -408,7 +416,7 @@ test('old library preferences keep the page but cannot hide a section, and hover
 });
 
 test('what was saved to look at once is a folder among the others; free stock is in Files, captions in Text', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: async (at) => {
+  await withLibrary({ signedIn: true, before: async (at) => {
     await mkdir(at('saved', 'OpenFilm Inspiration'), { recursive: true });
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360', '-frames:v', '1', '-update', '1', at('saved', 'OpenFilm Inspiration', 'rain.jpg')]);
   } }, async ({ page, thing }) => {
@@ -447,6 +455,8 @@ test('a skill starts in Chat with the look chosen in its details', { skip, timeo
     await page.locator('[data-library-make]').click();
     await page.locator('[data-home-using="scene:add-captions"]').waitFor();
     assert.match(await page.locator('[data-tray-choice="caption"]').innerText(), /Clean/);
+    /* it was off, and is on now that it is used */
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.installed-tools'))['scene:add-captions']), 'on');
   });
 });
 
@@ -606,6 +616,9 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
     await captions.waitFor();
     assert.equal(await page.locator('[data-library-info], [data-library-info-toggle]').count(), 0);
     assert.equal(await skillRows.locator('img, video, canvas, [data-look]').count(), 0);
+    /* from the start only the one that makes one like any video is on */
+    assert.deepEqual(await skillRows.evaluateAll(rows => rows.filter(one => one.querySelector('[role="switch"][aria-checked="true"]')).map(one => one.dataset.rowId)), ['k:chat/follow-video']);
+    await control.click();
     assert.equal(await control.getAttribute('aria-checked'), 'true');
     await control.click();
     assert.equal(await control.getAttribute('aria-checked'), 'false');
@@ -637,6 +650,29 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
     assert.equal(await column.locator('[aria-selected=true]').getAttribute('data-name'), 'My skills');
     await page.locator('[data-installed-tools="own"]').waitFor();
     await column.locator('[data-place=""]').click();
+    await skillRows.first().waitFor();
+    /* its column is drawn as the one beside Assets */
+    const drawn = (of) => page.locator(`[data-library-column="${of}"]`).evaluate((el) => {
+      const css = (at, names, pseudo) => { const style = getComputedStyle(at, pseudo); return names.map(name => style[name]); };
+      const middle = (at) => { const box = at.getBoundingClientRect(); return Math.round(box.top + box.height / 2); };
+      const row = el.querySelector('[data-place]:not([aria-selected="true"])'), foot = el.querySelector('[data-library-foot]');
+      return {
+        width: el.offsetWidth,
+        row: css(row, ['height', 'paddingLeft', 'gap', 'borderRadius', 'fontSize', 'fontWeight', 'color', 'cursor']),
+        word: css(el.querySelector('[data-library-part] button'), ['height', 'fontSize', 'fontWeight', 'color']),
+        part: css(el.querySelector('[data-library-part]'), ['marginTop']),
+        add: css(foot.querySelector('[data-library-add]'), ['height', 'backgroundColor', 'boxShadow']),
+        foot: [...css(foot, ['padding']), ...css(foot, ['content'], '::after')],
+        level: middle(el.querySelector('[data-place]')) - middle(document.querySelector('[data-library-desk] h1')),
+      };
+    });
+    const ofTools = await drawn('skill');
+    await row.click();
+    await openCategory(page, 'music');
+    await page.locator('[data-library-column="music"] [data-library-part] [data-place]').first().waitFor();
+    assert.deepEqual(ofTools, await drawn('music'));
+    await tools.click();
+    await list.getByRole('button', { name: 'Skills' }).click();
     await skillRows.first().waitFor();
     assert.equal(await tools.getAttribute('aria-expanded'), 'true');
     assert.equal(await tools.getAttribute('aria-current'), null);
@@ -1911,6 +1947,40 @@ const APP_SITES = () => {
 /** What the app was asked of its websites, but for what goes by itself. */
 const askedOf = (page) => page.evaluate(() => window.asked.splice(0).filter((one) => one !== 'away'));
 
+test('Unsplash HTTP 503 offers its website in the Library without connecting', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page }) => {
+    await page.evaluate(APP_SITES);
+    await page.evaluate(() => {
+      window.openfilmHost.connectors = {
+        list: async () => ['dropbox', 'unsplash'].map((id) => ({
+          id, connected: false, signingIn: false, expired: false, tools: [],
+          error: 'Raw server error', unavailableStatus: 503,
+        })),
+        onChange: () => () => {},
+      };
+    });
+    await backToTool(page, 'connector');
+    for (const id of ['dropbox', 'unsplash']) {
+      await page.locator(`[data-library-service="${id}"]`).click({ position: { x: 40, y: 16 } });
+      const detail = page.locator(`[data-library-service-page="${id}"]`);
+      const message = await detail.getByRole('alert').innerText();
+      assert.match(message, /HTTP 503/);
+      assert.doesNotMatch(message, /Raw server error/);
+      const website = detail.locator('[data-connector-website]');
+      if (id === 'dropbox') {
+        assert.equal(await website.count(), 0);
+        await page.locator('[data-library-back]').click();
+      } else {
+        assert.ok(await detail.locator('[data-service-connect]').isEnabled());
+        await website.click();
+      }
+    }
+    await page.locator('[data-site-tab][aria-selected="true"]').getByText('At unsplash.com').waitFor();
+    await page.locator('[data-site-act="keep"]').waitFor();
+    assert.deepEqual(await askedOf(page), ['open https://unsplash.com/']);
+  });
+});
+
 test('websites open in compact tabs across the full workspace: one\'s own first, added by its address, taken away and brought back', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, thing, said }) => {
     await page.evaluate(APP_SITES);
@@ -2136,7 +2206,14 @@ test('board sources add existing files and local imports directly to the open bo
     await picker.getByRole('button', { name: 'Favorites' }).click();
     await picker.locator('[data-path="saved/Kitchen/bread.jpg"]').click();
     assert.equal(await picker.locator('[data-path]').count(), 1);
-    await picker.getByRole('combobox').selectOption({ label: 'Harbour' });
+    const folder = picker.locator('[aria-haspopup="listbox"]');
+    /* Esc closes the folders' menu, not the picker with what was chosen in it */
+    await folder.click();
+    await page.getByRole('option', { name: 'Harbour', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('listbox').waitFor({ state: 'detached' });
+    await folder.click();
+    await page.getByRole('option', { name: 'Harbour', exact: true }).click();
     await picker.locator('[data-path="saved/Harbour/boats.jpg"]').click();
     assert.equal(await picker.locator('[data-path]').count(), 3);
     await picker.locator('[data-board-pick-done]').click();
@@ -3070,7 +3147,7 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
 });
 
 test('kept from a page in the app’s browser, its pictures are in the Library by themselves; one put elsewhere is shown where it is', { skip, timeout: 120_000 }, async () => {
-  await withSite((web) => withLibrary({ asked: false }, async ({ page, studio, at, row, kind, thing }) => {
+  await withSite((web) => withLibrary({ signedIn: true, asked: false }, async ({ page, studio, at, row, kind, thing }) => {
     /* the browser's tab, and what the app does for it (apps/desktop/src/browser-keep.mjs) */
     const tab = await page.context().browser().newPage({ viewport: { width: 1000, height: 700 } });
     await tab.addInitScript(() => { const was = Element.prototype.attachShadow; Element.prototype.attachShadow = function attach(how) { return was.call(this, { ...how, mode: 'open' }); }; });
@@ -3425,7 +3502,7 @@ test('file libraries can be created, renamed and switched in the sidebar and kee
 });
 
 test('subjects: a kind with none says how to begin, with ready-made ones under it, each one\'s own at a press; a card is told of at the right, opens on a sheet, and is let go of with a way back; a brand the same', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, said }) => {
+  await withLibrary({ signedIn: true }, async ({ page, said }) => {
     await expandSection(page, 'subjects');
     await subject(page, 'place').click();
     const blank = page.locator('[data-library-blank]');
@@ -3524,7 +3601,7 @@ test('subjects: a kind with none says how to begin, with ready-made ones under i
 });
 
 test('subjects and the Community: a pack of someone\'s is one subject there, one\'s own at a press; one of one\'s own is written of and given, and stands as waiting; a real person is not', { skip, timeout: 120_000 }, async () => {
-  const { serveCommunity, published, thing: listed, useFakeCommunity } = await import('../../packages/openfilm/studio/fake-community.mjs');
+  const { serveCommunity, published, thing: listed } = await import('../../packages/openfilm/studio/fake-community.mjs');
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-subjects-'));
   const shot = async (hue) => { const file = join(scratch, `${hue}.jpg`); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x480', '-vf', `hue=h=${hue}`, '-frames:v', '1', '-update', '1', file]); return readFile(file); };
   const [front, detail] = [await shot(20), await shot(140)];
@@ -3532,9 +3609,11 @@ test('subjects and the Community: a pack of someone\'s is one subject there, one
   const community = await serveCommunity({ pub: published([{ id: 'mina/red-kettle', items: [
     one('red-kettle-01', ['view-front'], 'Red kettle · Front | size: 22 × 18 cm | stuff: Enamel', front), one('red-kettle-02', ['view-detail'], 'Red kettle · Detail', detail),
   ] }]) });
-  const restore = useFakeCommunity(community.url, scratch);
   try {
-    await withLibrary({}, async ({ page, at }) => {
+    await withLibrary({ signedIn: true, before: () => {
+      // signedInStudio saves and clears the library URL. Point it at this test's catalog after sign-in.
+      process.env.OPENFILM_COMMUNITY_LIBRARY_URL = community.url;
+    } }, async ({ page, at }) => {
       let sent = null;
       const works = () => (sent ? [{ key: `ana/${sent.pack.name}`, entry: null, kind: 'media', title: sent.pack.title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: sent.items.length, latest: 'sub-1', versions: [] }] : []);
       await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
@@ -3600,13 +3679,13 @@ test('subjects and the Community: a pack of someone\'s is one subject there, one
       await info.locator('[data-library-info-more]').click();
       await page.getByRole('menuitem', { name: 'Withdraw' }).waitFor();
     });
-  } finally { restore(); await community.close(); await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { await community.close(); await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
 
 test('materials: a kind with none of one\'s own says how to begin; brought in, made and added stand in one list; one is given to the Community, and a kind it does not take yet says so', { skip, timeout: 120_000 }, async () => {
   const cube = ['LUT_3D_SIZE 2', ...[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r * 0.9 + 0.1} ${g} ${b * 0.8}`)))].join('\n');
   const wipe = '<!doctype html><style>body{margin:0;background:#a33}</style><script>window.film={duration:.8,frame(t){document.body.style.opacity=t/.8}}</script>';
-  await withLibrary({ before: async (at) => {
+  await withLibrary({ signedIn: true, before: async (at) => {
     await mkdir(at('computer'), { recursive: true });
     for (const [name, text] of [['Evening.cube', cube], ['Broken.cube', 'no table'], ['Red wipe.html', wipe], ['Letter.html', '<p>Dear Ana</p>']]) await writeFile(at('computer', name), text);
   } }, async ({ page, at, said }) => {
@@ -3683,7 +3762,7 @@ test('the line under the sidebar\'s places is there only while some of the list 
 });
 
 test('beside the subjects stand one\'s own by name, one with several looks unfolds to them, and at the foot what adds and the Community; the arrows go through them; in a narrow page the two sides are buttons over the cards', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at }) => {
+  await withLibrary({ signedIn: true }, async ({ page, at }) => {
     const keep = (body) => page.evaluate(async (body) => (await fetch('/api/library/roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, body);
     await expandSection(page, 'subjects');
     await subject(page, 'person').click();
@@ -3755,7 +3834,7 @@ test('beside the subjects stand one\'s own by name, one with several looks unfol
 });
 
 test('beside a material stand one\'s own, the parts it is looked for by with how many are in each, and at the foot what adds and the Community; one pressed is the page, what was looked for is let go of', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, said }) => {
+  await withLibrary({ signedIn: true }, async ({ page, said }) => {
     await openCategory(page, 'music');
     const column = page.locator('[data-library-column="music"]');
     const things = page.locator('[data-library-body] [data-thing]');

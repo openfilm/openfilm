@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const run = promisify(execFile), KEPT = 'openfilm.chat-home';
 let scratch, studio, browser;
@@ -29,7 +30,7 @@ after(async () => {
 });
 
 /** `kept`: what an earlier version of the app wrote of the home. */
-async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, projects } = {}) {
+async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, projects, signedIn = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(() => page.close());
   await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
@@ -56,6 +57,7 @@ async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, pr
   await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
   await page.route('**/api/activities', (route) => route.fulfill({ json: { activities: [] } }));
   await page.route('**/api/home-cards', (route) => route.fulfill({ json: { tools: null, models: null } }));
+  if (signedIn) await signedInDesktop(page);
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-chat-home-page]').waitFor();
   const part = (id) => page.locator(`[data-part="${id}"]`).click();
@@ -339,7 +341,7 @@ async function movesUnderABar(page, name) {
 }
 
 test('each page of the app has the same scrollbar, over the page and only while it moves', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await home(t, { signedIn: true });
   await page.evaluate(() => localStorage.setItem('openfilm.project-sidebar.docked', '1'));
   await page.reload();
   await page.locator('[data-chat-home-page]').waitFor();
@@ -373,7 +375,7 @@ test('what is picked is ringed whole in the first line of the card as well', asy
 test('the scrollbar lies over the page and takes no room: there while the page moves, gone a moment after, and it can be dragged', async (t) => {
   const { page, errors } = await home(t);
   const scroller = page.locator('[data-chat-home] [data-scroller]'), bar = page.locator('[data-scroll-thumb]'), thumb = bar.locator(':scope > div');
-  await page.locator('[data-home-inspiration]').waitFor();
+  await page.locator('[data-chat-home-composer]').waitFor();
   /* long enough to scroll, whatever there is to show */
   await page.locator('[data-chat-home-page]').evaluate((el) => { el.style.paddingBottom = '2000px'; });
   assert.deepEqual([await css(scroller, 'scrollbar-width'), await css(scroller, 'scrollbar-gutter')], ['none', 'auto']);

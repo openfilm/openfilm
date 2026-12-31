@@ -1,0 +1,16 @@
+.media { display:grid; gap:8px; min-width:0; }
+.media input[type=file] { display:none; }
+.media .pick {
+  display:flex; align-items:center; text-align:left; width:100%; min-width:0;
+  border:1px dashed var(--line); padding:13px 15px; gap:13px;
+  border-radius:14px; background:var(--wash); color:inherit;
+  transition:background .2s,border-color .2s;
+}
+.pick:hover:not(:disabled) { background:var(--line); border-color:var(--muted); cursor:pointer; }
+.pick svg { flex-shrink:0; }
+.pick span:first-of-type { flex:1; min-width:0; }
+.pick strong { display:block; font-size:14px; font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.media .pick small, .media .pick span:nth-of-type(2), .media .remove { font-size:12px; color:var(--muted); }
+.media .remove { justify-self:end; padding:0 2px; background:none; text-decoration:underline; cursor:pointer; }
+.media :is(video,img) { width:100%; object-fit:contain; max-height:190px; background:#090909; border-radius:10px; }
+.media small[role="alert"] { color:light-dark(#a93312,#ffae99); }

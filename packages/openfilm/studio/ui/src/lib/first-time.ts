@@ -1,14 +1,14 @@
 /**
- * The app shown round, once (components/first): the few things asked of someone new as it opens for the first time, and
- * after them the short list at the sidebar's foot, each line of which is ticked by doing it.
+ * The desktop welcome flow. A checklist saved by an earlier version still lives in the sidebar.
  *
  * Only the app has it, and says so (lib/host.ts `firstTime`). Whoever used the app before sees nothing of it. One for the
  * whole app, kept in browser storage: every tab goes by the same, and what was
- * begun goes on after a restart.
+ * begun goes on after a restart. That it was gone through is kept by the app too, by its version (GUIDE): a page's
+ * storage is of its address, and starts empty when Studio has to take another port.
  */
 import * as React from 'react';
 import { usedBefore } from './app-mode.ts';
-import { BEGUN, NEVER, parseFirstTime, withDeed, type Deed, type FirstTime, type Hint, type Point, type Step } from './first-time-steps.ts';
+import { atStart, GUIDE, NEVER, parseFirstTime, withDeed, type Deed, type FirstTime, type Hint, type Point, type Step } from './first-time-steps.ts';
 import { studioHost } from './host.ts';
 import { kept } from './sidebar-state.ts';
 import { ownWindow } from './workbench-windows.ts';
@@ -24,7 +24,9 @@ function now(): FirstTime {
   if (!here()) return NEVER;
   if (!looked) {
     looked = true;
-    if (wasNew && store.get() === NEVER) store.set(BEGUN);
+    const was = store.get(), next = atStart(was, wasNew, studioHost?.firstTime?.seen);
+    if (next !== was) store.set(next);
+    if (!next.step) studioHost?.firstTime?.saw?.(GUIDE);
   }
   return store.get();
 }
@@ -33,8 +35,8 @@ export const useFirstTime = (): FirstTime => React.useSyncExternalStore(store.su
 const change = (next: Partial<FirstTime>): void => { if (here()) store.set({ ...now(), ...next }); };
 export const firstTime = {
   go: (step: Step) => change({ step }),
-  /** Through with what is asked: the list stays. */
-  end: () => change({ step: null }),
+  /** Keep any existing checklist progress when leaving the guide. */
+  end: () => { change({ step: null }); if (here()) studioHost?.firstTime?.saw?.(GUIDE); },
   fold: (shut: boolean) => change({ shut }),
   putAway: () => change({ done: null, point: null }),
   did(deed: Deed): void {

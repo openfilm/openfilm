@@ -2,6 +2,8 @@
 .starts { display: flex; flex-direction: column; align-items: center; gap: 22px; padding: 12vh var(--page-x, 24px) 40px; }
 .starts h2 { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
 .row { display: grid; grid-template-columns: repeat(4, 148px); gap: 12px; }
+.row:not(:has([data-start="example"])) { grid-template-columns: repeat(3, 148px); }
+@container (max-width: 515px) { .row:not(:has([data-start="example"])) { grid-template-columns: 148px; } }
 @container (max-width: 680px) { .row { grid-template-columns: repeat(2, 148px); } }
 .way {
   display: flex;

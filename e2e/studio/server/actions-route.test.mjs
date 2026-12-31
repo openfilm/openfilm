@@ -26,7 +26,7 @@ test('a page, plugin or desktop agent can list and run project actions in a sepa
   writeFileSync(join(project.path, 'assets', 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="18"/>');
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
   const listed = (await (await api(`/api/actions?project=${project.id}`)).json()).actions;
-  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions', 'cut.add', 'media.get',
+  assert.deepEqual(listed.map((a) => a.id), ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions', 'film.markers', 'cut.add', 'media.get',
     'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library', 'sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore']);
   assert.deepEqual(listed.find((a) => a.id === 'cut.add').input.required, ['files']);
   /* run as a command runs it: its files named from the project's folder */

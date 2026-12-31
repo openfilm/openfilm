@@ -3,6 +3,34 @@
 const SETTLE_MS = 12_000;
 
 /**
+ * Share the 3–90% stretch between drawing layers and converting whole recordings.
+ * Both lengths are in timeline frames. Count each file once, however many cuts use it.
+ * The last 8% before packaging still covers every file, including copies with no timestamps.
+ * @param {number} renderFrames
+ * @param {import('./nle.mjs').NleFile[]} files Files in writeNleMedia order
+ */
+export function draftMediaProgress(renderFrames, files) {
+  const ends = [renderFrames];
+  let total = renderFrames;
+  for (const file of files) {
+    if (file.job.kind === 'transcode' && file.video) total += file.durationFrames;
+    ends.push(total);
+  }
+  const share = total ? renderFrames / total : 1;
+  return {
+    /** Scale only the overall bar. The layer's frame count, percentage and ETA stay independent.
+     * @param {number} progress */
+    drawing: progress => share === 1 ? progress : 0.03 + (progress - 0.03) * share,
+    /** @param {number} completed Whole files plus the current conversion's fraction */
+    media(completed) {
+      const i = Math.floor(completed);
+      const frames = ends[i] + (completed - i) * ((ends[i + 1] ?? ends[i]) - ends[i]);
+      return (30 + 870 * (total ? frames / total : 1) + 80 * completed / Math.max(1, files.length)) / 1000;
+    },
+  };
+}
+
+/**
  * Layers advance independently. A cached page or a long hold can advance the frame
  * count by thousands without telling us how fast the other pages can be drawn.
  * Keep a short history per active layer, in two-second samples rather than frames.

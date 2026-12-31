@@ -31,6 +31,7 @@ export { inHostPanel, isTextField, isTypingTarget } from '@/components/typing-ta
    it; a service's mark */
 export { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND } from '@/components/generation-style';
 export { ProviderMark } from '@/components/settings/ProviderMark';
+export { ModelMark } from '@/components/models/ModelMark';
 /** The model tag and menu every place that makes media shows (what it makes with, how it is paid). */
 export { ModelMenu, ModelTag, type ModelMenuProps } from '@/components/models/ModelMenu';
 /* a pane's bar in the dock (its title, its buttons, its toggle), and a button of the top bar */

@@ -1,6 +1,6 @@
 /**
  * A small popover that opens next to its trigger: closes on outside click or Esc, and is
- * portaled to body so no pane's overflow can clip it. The panel has no skin of its own: its
+ * portaled outside the pane so its overflow cannot clip it. The panel has no skin of its own: its
  * children draw their card.
  */
 import React from 'react';
@@ -13,7 +13,7 @@ function keepFocus(e: React.MouseEvent) {
 
 /**
  * Popover for a toolbar button or a field: opens next to its trigger, closes on outside click
- * or Esc, and is portaled to body so no pane's overflow can clip it.
+ * or Esc, and is portaled to the nearest modal dialog or the page body.
  */
 export function Popover({
   open,
@@ -170,7 +170,10 @@ export function Popover({
       </div>
     ) : null;
 
-  const portal = typeof document !== 'undefined' && panel ? createPortal(panel, document.body) : null;
+  // showModal() makes the rest of the document inert, even a menu with a high z-index.
+  const portal = typeof document !== 'undefined' && panel
+    ? createPortal(panel, (anchorRef?.current ?? ref.current)?.closest('dialog:modal') ?? document.body)
+    : null;
   /* no trigger of its own (a field's suggestions, under `anchorRef`, opened by typing): nothing in the layout */
   if (trigger == null) return <div ref={ref} className="contents">{portal}</div>;
   return (

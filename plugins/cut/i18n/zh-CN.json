@@ -647,6 +647,10 @@
     "qBitrate": "码率",
     "qHigh": "高",
     "qMaster": "母版",
+    "encoderApple": "仅苹果硬件",
+    "appleUnavailable": "仅限支持 H.264 或 HEVC 硬件编码的 Apple 芯片 Mac。",
+    "appleLimits": "仅苹果硬件模式需关闭首帧封面，并选择画质或平均码率，不支持文件大小或峰值限制。",
+    "appleHint": "编码失败即停止，码率为平均目标。原生 MovieReader 要求硬解，浏览器与 FFmpeg 解码未验证，合成路径另计。",
     "encoderMode": "视频编码器",
     "encoderAutomatic": "自动",
     "encoderSoftware": "软件编码",
@@ -775,6 +779,22 @@
     "close": "关闭"
   },
   "exportTray": {
+    "encoderReasons": {
+      "rateSoftware": "在 macOS 上，自动模式使用软件编码来限制码率。",
+      "required": "仅使用苹果硬件编码，禁止软件回退。",
+      "average": "仅使用苹果硬件编码，码率为平均目标。",
+      "browserVT": "浏览器报告有 {count} 个播放器使用 VideoToolbox。",
+      "decodeScope": "原生 MovieReader 要求硬解。浏览器和 FFmpeg 的硬件解码会话未验证。",
+      "software": "已指定软件编码。",
+      "hardware": "自动选择了硬件编码器。",
+      "format": "根据导出格式自动选择。",
+      "retry": "编码器出错后重试。",
+      "unexpected": "仅硬件模式下编码器意外切换。",
+      "changed": "渲染器切换了编码器。"
+    },
+    "encoderReason": "编码器选择原因",
+    "composition": "画面合成",
+    "encoder": "实际编码器",
     "more": "更多",
     "social": "多平台发布…",
     "showFailureDetails": "导出失败。点按查看错误详情，可复制详情用于反馈。",

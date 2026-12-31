@@ -168,7 +168,7 @@ export function useLibraryShown(projectId: string, of: {
     setRevealMedia(cur => ({ path, folder: true, seq: (cur?.seq ?? 0) + 1, highlight: false }));
   }, [listing, switchMedia, openLibrary]);
   const showFile = React.useCallback((path: string, highlight = false) => {
-    const file = listing ? [...listing.pages, ...listing.files].find((f) => f.path === path) : undefined;
+    const file = listing?.pages.find((f) => f.path === path) ?? listing?.files.find((f) => f.path === path) ?? listing?.others?.find((f) => f.path === path);
     if (!file) return;
     const library = wiringStore.get()?.library;
     openLibrary(true);

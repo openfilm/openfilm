@@ -17,6 +17,7 @@ import { useLanguage, useT } from '@/i18n';
 import { blockTitle } from '@/lib/blocks';
 import { dockedSidebarWidth, useSidebarWidth } from '@/lib/sidebar-state';
 import { hostPanelWidth, studioHost, useHostPanel, workspaceOrigin } from '@/lib/host';
+import { FrontContext } from '@/lib/page-front';
 import { inAppWindow, ownWindow } from '@/lib/workbench-windows';
 import { useStudioPlugins } from '@/lib/plugins';
 import { useWorkspaceDraft, useWorkspaceLayouts } from '@/lib/use-workspaces';
@@ -282,18 +283,23 @@ export function useLayout(of: { dockSidebar: boolean; keptOpen: string | null; k
   /* beside the app's panel, its side follows the panel's width the moment the app tells it (--host-panel-width, before
      React renders this), so a fast drag of the panel's seam leaves no gap between the two */
   const besidePanel = (style: React.CSSProperties, dock: ReturnType<typeof workspaceGeometry>, layout: WorkspaceLayout): React.CSSProperties => {
-    const panel = layout.mode === workspaceMode && !layout.tree && hostPanel?.open ? hostPanel.width : 0;
+    const panel = layout.mode === workspaceMode && hostPanel?.open ? hostPanel.width : 0;
     const side = layout.chatSide;
     const rest = dock.inset[side] - panel;
     return panel && rest >= 0 ? { ...style, [side === 'left' ? 'marginLeft' : 'marginRight']: `calc(${hostPanelWidth()} + ${rest}px)` } : style;
   };
-  const places = React.useMemo(() => ({
-    among: amongFree ? {} : besidePanel(insetStyle(amongDock), amongDock, amongPrefs),
-    kept: Object.fromEntries(kept.map((name) => {
-      const free = keptFree[name], dock = keptDocks[name]!;
-      return [name, { room: free ? {} : besidePanel(insetStyle(dock), dock, keptPrefs[name]!), frame: freeBox(free?.panels[centerOf(specOf(name))?.key ?? name]) }];
-    })) as Readonly<Record<string, { room: React.CSSProperties; frame: React.CSSProperties }>>,
-  }), [amongFree, keptFree, amongDock, keptDocks, specOf, amongPrefs, keptPrefs, kept, workspaceMode, hostPanel?.open, hostPanel?.width]); // eslint-disable-line react-hooks/exhaustive-deps
+  const places = React.useMemo(() => {
+    /* Split panels already have window coordinates. A surface over them still needs the page's margins. */
+    const surface = besidePanel(insetStyle(amongDock), amongDock, amongPrefs);
+    return {
+      surface,
+      among: amongFree ? {} : surface,
+      kept: Object.fromEntries(kept.map((name) => {
+        const free = keptFree[name], dock = keptDocks[name]!;
+        return [name, { room: free ? {} : besidePanel(insetStyle(dock), dock, keptPrefs[name]!), frame: freeBox(free?.panels[centerOf(specOf(name))?.key ?? name]) }];
+      })) as Readonly<Record<string, { room: React.CSSProperties; frame: React.CSSProperties }>>,
+    };
+  }, [amongFree, keptFree, amongDock, keptDocks, specOf, amongPrefs, keptPrefs, kept, workspaceMode, hostPanel?.open, hostPanel?.width]); // eslint-disable-line react-hooks/exhaustive-deps
   const blockBox = React.useCallback((key: string) => freeBox(amongFree?.panels[key]), [amongFree]);
 
   /* ── what the shell draws with, and what a workbench is told: each the same one until it changes ── */
@@ -360,8 +366,10 @@ export function LayoutMenu({ frame, className }: { frame: ReturnType<typeof useP
  * the project was read.
  */
 export function LayoutOver({ frame }: { frame: ReturnType<typeof useProjectFrame> }) {
+  const front = React.useContext(FrontContext);
   const { loaded, failure, workspacePrefs, shownSpec, benchPlugins, freeGeometry, layoutDraft, updateWorkspace, finishLayoutEdit, cancelLayoutEdit, resetLayoutEdit } = frame;
-  if (!loaded || failure) return null;
+  /* The handles live on document.body. A hidden timeline or editor would still cover the active web page. */
+  if (!front || !loaded || failure || frame.noBench || frame.wholeSurface != null) return null;
   return (
     <>
       {frame.newWorkbenchTab !== 'active' && freeGeometry && workspacePrefs.tree ? <WorkspaceSeams tree={workspacePrefs.tree} frames={freeGeometry} editing={Boolean(layoutDraft.draft)} onChange={tree => updateWorkspace({ tree })} onCheckpoint={layoutDraft.draft ? layoutDraft.checkpoint : undefined} /> : null}

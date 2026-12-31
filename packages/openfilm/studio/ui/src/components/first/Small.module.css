@@ -1,0 +1,34 @@
+.window {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 15 / 8;
+  overflow: hidden;
+  pointer-events: none;
+  border-radius: 12px;
+  background: var(--bg-panel);
+  box-shadow: 0 0 0 1px var(--border-strong), 0 3px 6px -2px #101c3012, 0 15px 30px -12px #09183030;
+}
+.window img { width: 100%; height: 100%; vertical-align: top; }
+
+/* Player bounds in the 1200 × 640 desktop window, checked when captures are made. */
+.window video {
+  position: absolute;
+  left: calc(588 / 1200 * 100%);
+  top: calc(112.5 / 640 * 100%);
+  width: calc(588 / 1200 * 100%);
+  height: calc(331 / 640 * 100%);
+  border-radius: 1.36% / 2.42%;
+  object-fit: cover;
+  opacity: 0;
+}
+.window[data-first-preview="studio"] video {
+  left: calc(671 / 1200 * 100%);
+  top: calc(86 / 640 * 100%);
+  width: calc(422 / 1200 * 100%);
+  height: calc(237 / 640 * 100%);
+  border-radius: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .window video { transition: opacity 100ms ease-out; }
+  .window video:not([data-finished]) { opacity: 1; }
+}

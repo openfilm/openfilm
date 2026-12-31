@@ -645,6 +645,10 @@
     "qBitrate": "Bitrate",
     "qHigh": "Alta",
     "qMaster": "Máster",
+    "encoderApple": "Solo hardware de Apple",
+    "appleUnavailable": "Requiere un Mac con chip de Apple y codificación por hardware H.264 o HEVC.",
+    "appleLimits": "Para usar solo hardware de Apple, desactiva la portada y elige calidad o tasa media sin límites de tamaño ni de picos.",
+    "appleHint": "Con solo hardware de Apple, la exportación se detiene si falla la codificación. La tasa es un objetivo medio. La composición es independiente.",
     "encoderMode": "Codificador de vídeo",
     "encoderAutomatic": "Automático",
     "encoderSoftware": "Codificación por software",
@@ -774,6 +778,22 @@
     "close": "Cerrar"
   },
   "exportTray": {
+    "encoderReasons": {
+      "rateSoftware": "En macOS, el modo automático usa codificación por software para limitar la tasa de bits.",
+      "required": "Solo hardware de Apple, sin cambiar a software.",
+      "average": "Solo hardware de Apple con tasa media objetivo.",
+      "browserVT": "El navegador indicó que {count} reproductores usaron VideoToolbox.",
+      "decodeScope": "MovieReader nativo requiere decodificación por hardware. No se verificaron las sesiones de hardware del navegador ni de FFmpeg.",
+      "software": "Se solicitó codificación por software.",
+      "hardware": "Se seleccionó automáticamente el hardware.",
+      "format": "Selección automática según el formato.",
+      "retry": "Reintento tras un fallo del codificador.",
+      "unexpected": "Cambio inesperado de codificador en modo de solo hardware.",
+      "changed": "El motor de renderizado cambió el codificador."
+    },
+    "encoderReason": "Motivo de la elección",
+    "composition": "Composición",
+    "encoder": "Codificador",
     "more": "Más",
     "social": "Publicar en varias plataformas…",
     "showFailureDetails": "La exportación ha fallado. Abre los detalles del error para leerlos o copiarlos.",

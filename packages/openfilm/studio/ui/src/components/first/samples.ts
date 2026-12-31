@@ -15,6 +15,14 @@ const NAMES = ['morning', 'latte', 'market', 'bicycle', 'picnic', 'forest', 'lak
 export type Sample = (typeof NAMES)[number];
 export const sampleUrl = (name: Sample): string => FILES[`./samples/${name}.jpg`]!;
 
+export function sampleFiles(names: readonly Sample[]): Promise<File[]> {
+  return Promise.all(names.map(async (name) => {
+    const response = await fetch(sampleUrl(name));
+    if (!response.ok) throw new Error(name);
+    return new File([await response.blob()], `${lookup(`firstTime.sample_${name}`)}.jpg`, { type: 'image/jpeg' });
+  }));
+}
+
 /** The folder they are in, under the Library; brought in once: those there already are only shown. Null: they did not come. */
 export async function bringSamples(): Promise<string | null> {
   const folder = [currentSpace().active.dir, lookup('firstTime.sampleFolder')].filter(Boolean).join('/');
@@ -22,11 +30,7 @@ export async function bringSamples(): Promise<string | null> {
   const there = libraryWall().files.filter((file) => file.path.startsWith(`${path}/`));
   if (there.length) { arrived(there.map((file) => file.path)); return folder; }
   try {
-    const files = await Promise.all(NAMES.map(async (name) => {
-      const response = await fetch(sampleUrl(name));
-      if (!response.ok) throw new Error(name);
-      return new File([await response.blob()], `${lookup(`firstTime.sample_${name}`)}.jpg`, { type: 'image/jpeg' });
-    }));
+    const files = await sampleFiles(NAMES);
     await savedActions.newFolder(path);
     return (await dropIn(files, [], path)).length ? folder : null;
   } catch { return null; }

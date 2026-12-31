@@ -155,6 +155,26 @@ const shortcutTargets = (shortcut) => new Promise((done) => {
 });
 
 /**
+ * Only pair files from the same shortcut. An invalid signature has an empty publisher.
+ * @param {Shortcut} shortcut @param {ShortcutTarget[]} targets @param {typeof isFile} [exists]
+ */
+export function shortcutProgram(shortcut, targets, exists = isFile) {
+  const publishers = new Set([shortcut.publisher, ...(shortcut.publisherAliases ?? [])]);
+  let hasEditor = false;
+  let unverified = false;
+  for (const { target, publisher, programPublisher, version } of targets) {
+    if (!/^[a-z]:\\[^:\0\r\n]+$/i.test(target) || win32.basename(target).toLowerCase() !== shortcut.app.toLowerCase() || !exists(target)) continue;
+    if (!publisher || !publishers.has(publisher)) { unverified = true; continue; }
+    hasEditor = true;
+    const server = win32.join(win32.dirname(target), shortcut.program);
+    if (!exists(server)) continue;
+    if (!programPublisher || !publishers.has(programPublisher)) { unverified = true; continue; }
+    return { server, version: /^\d+(?:\.\d+){1,3}$/.test(version) ? version : undefined };
+  }
+  return { hasEditor, unverified };
+}
+
+/**
  * What a program prints when asked its version: as numbers, and as it said it (`5.2`).
  * @param {string} file @param {string[]} args @param {Record<string, string>} env @param {AbortSignal} [signal]
  * @returns {Promise<{ v: number[], said: string } | null>}
@@ -230,24 +250,15 @@ export async function findApp(local, { env, home = homedir(), platform = process
     const missing = { ok: /** @type {const} */ (false), error: `${local.app} is not on this computer.`, ...(local.download ? { download: local.download } : {}) };
     if (!candidates.length && shortcut) {
       const { app: editor, program, publisher } = shortcut;
-      let hasEditor = places.some(place => basename(place) === program && placesOf(join(dirname(place), editor), where).length);
-      let unverified = false;
-      for (const info of await shortcuts(shortcut)) {
-        const file = info.target;
-        if (!/^[a-z]:\\[^:\0\r\n]+$/i.test(file) || basename(file).toLowerCase() !== editor.toLowerCase() || !isFile(file)) continue;
-        const server = join(dirname(file), program);
-        if (info.publisher !== publisher) { unverified = true; continue; }
-        hasEditor = true;
-        if (!isFile(server)) continue;
-        if (info.programPublisher !== publisher) { unverified = true; continue; }
-        candidates.push(server);
-        if (/^\d+(?:\.\d+){1,3}$/.test(info.version)) version = info.version;
-        break;
+      const found = shortcutProgram(shortcut, await shortcuts(shortcut));
+      if (found.server) {
+        candidates.push(found.server);
+        version = found.version;
+      } else if (found.unverified) {
+        return { ...missing, error: 'Could not verify ' + publisher + ' signatures on ' + editor + ' and ' + program + '. Check the installation.' };
+      } else if (found.hasEditor || places.some(place => basename(place) === program && placesOf(join(dirname(place), editor), where).length)) {
+        return { ...missing, error: editor + ' is installed but ' + program + ' is missing. Install or update ' + local.app + ' with its MCP server.' };
       }
-      if (!candidates.length && unverified) return { ...missing,
-        error: 'Could not verify ' + publisher + ' signatures on ' + editor + ' and ' + program + '. Check the installation.' };
-      if (!candidates.length && hasEditor) return { ...missing,
-        error: editor + ' is installed but ' + program + ' is missing. Install or update ' + local.app + ' with its MCP server.' };
     }
     if (!candidates.length) return missing;
     if (local.version) {

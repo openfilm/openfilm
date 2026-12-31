@@ -9,7 +9,7 @@ import React from 'react';
 import { encodeWav, endingOf, startRecording, type Recording } from 'openfilm/studio-ui/lib/recorder.ts';
 
 /** Why there is no text: of the microphone, nobody spoke, or what the service answered (Studio's speech.mjs). */
-const PROBLEMS = ['denied', 'missing', 'failed', 'quiet', 'signIn', 'credits', 'dailyLimit', 'freeLimit', 'busy', 'offline', 'unavailable', 'local'] as const;
+const PROBLEMS = ['denied', 'missing', 'failed', 'quiet', 'signIn', 'credits', 'dailyLimit', 'freeLimit', 'busy', 'down', 'offline', 'unavailable', 'local'] as const;
 export type VoiceProblem = typeof PROBLEMS[number];
 export type VoicePhase = 'idle' | 'starting' | 'recording' | 'hearing';
 

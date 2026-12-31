@@ -35,11 +35,18 @@ function checkSps(avcc, width, height) {
   check(avcc[0] === 1 && avcc[4] === 255 && avcc[5] === 225 && avcc[8] === 0x67);
   const end = 8 + avcc.readUInt16BE(6);
   check(avcc[end] === 1 && avcc.readUInt16BE(end + 1) > 0 && avcc.readUInt16BE(end + 1) + end + 3 <= avcc.length && (avcc[end + 3] & 31) === 8);
+  return readAvcSps(avcc.subarray(8, end), width, height, avcc);
+}
+
+// A single SPS NAL unit (including its header), from avcC or an Annex B stream.
+// Only a decoder's private avcC may be adjusted for WebGPU below.
+export function readAvcSps(nal, width, height, avcc = null) {
+  check(nal.length <= 65535 && (nal[0] & 0x9f) === 7);
   const rbsp = [], bytes = [];
-  for (let i = 9; i < end; i++) {
-    if (avcc[i] === 3 && !avcc[i - 1] && !avcc[i - 2]) continue;
+  for (let i = 1; i < nal.length; i++) {
+    if (nal[i] === 3 && !nal[i - 1] && !nal[i - 2]) continue;
     bytes.push(i);
-    rbsp.push(avcc[i]);
+    rbsp.push(nal[i]);
   }
   let bit = 0;
   function read(n = 1) {
@@ -56,8 +63,8 @@ function checkSps(avcc, width, height) {
     while (!read()) check(++n <= 30);
     return 2 ** n - 1 + read(n);
   }
-  const profile = read(8);
-  check(profile === avcc[1] && read(8) === avcc[2] && read(8) === avcc[3]);
+  const profile = read(8), constraints = read(8), level = read(8);
+  if (avcc) check(profile === avcc[1] && constraints === avcc[2] && level === avcc[3]);
   ue();
   if (profile === 100) check(ue() === 1 && !ue() && !ue() && !read() && !read());
   else check([66, 77, 88].includes(profile));
@@ -85,17 +92,18 @@ function checkSps(avcc, width, height) {
   if (read()) {
     read(3);
     const full = read();
-    const colors = read() ? sdr(read(8), read(8), read(8)) : undefined;
+    const colors = read() ? [read(8), read(8), read(8)] : undefined;
+    if (avcc && colors) sdr(...colors);
     // WebGPU samples an unrecognised xvYCC transfer as linear. The SDR
     // video element uses the BT.709 curve over the nominal range. Correct
     // just the decoder's private copy of this SPS, never the input movie.
-    if (colors?.[1] === 11) {
+    if (avcc && colors?.[1] === 11) {
       check(!full && colors[0] === 1 && colors[2] === 1);
       const start = bit - 16;
       for (let i = 0; i < 8; i++) {
         const b = start + i, mask = 1 << (7 - (b & 7));
         const index = bytes[b >> 3];
-        avcc[index] = (avcc[index] & ~mask) | (i === 7 ? mask : 0);
+        nal[index] = (nal[index] & ~mask) | (i === 7 ? mask : 0);
       }
     }
     return { full, colors };

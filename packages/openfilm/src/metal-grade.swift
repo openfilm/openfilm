@@ -307,6 +307,11 @@ private final class Decoder {
                       CVPixelBufferGetWidth(frame) == job.width, CVPixelBufferGetHeight(frame) == job.height else {
                     throw Failure.decoder
                 }
+                if ordinal == 1 {
+                    var property: CFTypeRef?
+                    guard VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                        allocator: nil, valueOut: &property) == noErr, property as? Bool == true else { throw Failure.decoder }
+                }
                 pending[index] = frame
             }
         }

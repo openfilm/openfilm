@@ -1,9 +1,9 @@
 /**
- * The transport bar under the picture: the timecode on the left, play in the center, the volume, playback settings
+ * The transport bar under the picture: the timecode on the left, play in the center, the playback settings
  * and full screen on the right. As tall (32px) as the pane bar above the picture, so the picture sits evenly between two equal edges.
  */
 import type React from 'react';
-import { Highlighter, Volume2, VolumeX } from 'lucide-react';
+import { Highlighter } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
 import { formatTimecode, FullscreenButton, Icon, mediaButton, PATH_PAUSE, PATH_PLAY, useTimecodeFps } from '@openfilm/film/page';
 import { LiveText, type PlaybackClock } from './LiveTime';
@@ -41,7 +41,6 @@ export function ViewerBar({
   onPlayPause,
   onFullscreen,
   playback,
-  sound,
   extra,
 }: {
   timeMs: number;
@@ -56,8 +55,6 @@ export function ViewerBar({
   onFullscreen?: () => void;
   /** Loop and speed (see PlaybackMenu). Without it there is no settings button. */
   playback?: PlaybackSettings | null;
-  /** How loud the film is heard here (0–1), full screen's too; the film itself and its exports keep their own levels. */
-  sound?: { volume: number; muted: boolean; onVolume: (volume: number) => void; onToggleMute: () => void };
   /** Shown before the buttons on the right (the source viewer: the part marked). */
   extra?: React.ReactNode;
 }) {
@@ -65,8 +62,6 @@ export function ViewerBar({
   /* frames are counted at the project's rate: shown anew when it changes */
   const fps = useTimecodeFps();
   const playable = totalMs > 0;
-  const heard = !sound || sound.muted ? 0 : sound.volume;
-  const muteLabel = t(heard ? 'plugin.cut.timeline.menuMute' : 'plugin.cut.timeline.menuUnmute');
 
   /* Equal sides center Play while there is room. Reserve the film controls' full width even when zoom and
      loop are on: the timecode can shrink, but those buttons must never reach across Play. The source viewer's
@@ -95,23 +90,8 @@ export function ViewerBar({
           <Icon d={playing ? PATH_PAUSE : PATH_PLAY} size={MEDIA_ICON} />
         </button>
       </Tooltip>
-      <div className={`flex items-center justify-end ${sound ? 'min-w-max gap-0 @xs:gap-1' : 'min-w-0 gap-1'}`}>
+      <div className={`flex items-center justify-end ${onFullscreen ? 'min-w-max gap-0 @xs:gap-1' : 'min-w-0 gap-1'}`}>
         {extra}
-        {sound ? <>
-          <Tooltip label={muteLabel}>
-            <button type="button" aria-label={muteLabel} onMouseDown={(e) => e.preventDefault()} onClick={sound.onToggleMute} className={mediaButton(!heard, MEDIA_ICON)}>
-              {heard ? <Volume2 size={16} aria-hidden /> : <VolumeX size={16} aria-hidden />}
-            </button>
-          </Tooltip>
-          <Tooltip label={`${Math.round(heard * 100)}%`}>
-            <input type="range" min={0} max={1} step={0.01} value={heard} aria-label={t('plugin.film.player.volume')}
-              onChange={(e) => sound.onVolume(Number(e.target.value))}
-              /* let go of once dragged: ← and → step the film again, not the volume (Tab still reaches it) */
-              onPointerUp={(e) => e.currentTarget.blur()}
-              className="tl-zoom mr-1 hidden h-[3px] w-[56px] shrink-0 cursor-pointer @lg:block"
-              style={{ '--pos': heard } as React.CSSProperties} />
-          </Tooltip>
-        </> : null}
         {playback ? (
           <PlaybackMenu settings={playback} disabled={!playable} size={MEDIA_ICON} />
         ) : null}

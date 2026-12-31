@@ -80,7 +80,8 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
     const action = act.run && act.what !== 'use' && act.what !== 'install' ? <button type="button" className={bits.words} data-act={act.what} onClick={(event) => { event.stopPropagation(); act.run?.(); }}>{act.words}</button>
       : keepable(thing, tools) ? <KeepButton thing={thing} tools={tools} doing={doing} small /> : undefined;
     return {
-      key: thing.id, name: thing.name, use: act.run, word,
+      /* OpenFilm's own are here already: one picked is switched on and used at once, as from its card on the home */
+      key: thing.id, name: thing.name, use: thing.kind === 'scene' && act.what === 'install' ? () => doing.use(thing) : act.run, word,
       icon: voice ? (
         <button type="button" className={css.face} tabIndex={-1} data-hear={thing.id} data-on={sounds ? '' : undefined} disabled={!hearing.can(thing)} aria-label={t(sounds ? 'homePage.quiet' : 'homePage.hear').replace('{name}', thing.name)}
           onClick={(event) => { event.stopPropagation(); hearing.hear(thing); }}>

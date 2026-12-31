@@ -1,39 +1,40 @@
 // @ts-check
 /**
  * Doubao Speech's voice-over with its stock voices: TTS 3.0 (its own API at voice.cn-beijing.volces.com,
- * https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-intro) and TTS 2.0 (the HTTP TTS v3 at
- * openspeech.bytedance.com). Each speaks only its own voices: TTS 3.0's are multilingual, `multi_…_v3_…`, and every other
- * stock voice is TTS 2.0's. A voice of the other model is spoken by the model it belongs to, and the run says so. TTS 3.0
- * took 2.0's place (`legacy`): no list offers 2.0 or its voices, and films made with them still speak.
+ * https://docs.volcengine.com/docs/doubao-voice/seed-tts-3-0-intro), whose voices are multilingual, `multi_…_v3_…`.
+ * TTS 2.0 was taken down on 2026-12-29: a film, a board or an older app that still names it, or one of its voices, is
+ * spoken by TTS 3.0, by the same person's voice there or the nearest one (doubao-voices-2.mjs), and the run says so.
  */
 import { randomUUID } from 'node:crypto';
-import { billedBy, call, failure, landing, libraryVoicesOf, needed, serviceUrl, sleep, wav, wavSeconds } from 'openfilm/service';
+import { billedBy, call, failure, landing, libraryVoicesOf, needed, outOfBalance, serviceUrl, sleep, wav, wavSeconds } from 'openfilm/service';
+import { isTts3Voice, tts3VoiceFor } from './doubao-voices-2.mjs';
 
-/** `dialogue`: the model that speaks two voices taking turns (doubao-dialogue.mjs); a run with two voices takes it. */
+export { isTts3Voice };
+
+const TTS3 = 'seed-tts-3.0';
+/**
+ * `dialogue`: the model that speaks two voices taking turns (doubao-dialogue.mjs); a run with two voices takes it.
+ * `legacy`: TTS 2.0's id, which now runs TTS 3.0, so who had chosen it goes on speaking; no menu lists it.
+ */
 export const DOUBAO_TTS_MODELS = [
-  { id: 'seed-tts-3.0', name: 'Doubao TTS 3.0' },
-  { id: 'seed-tts-2.0', name: 'Doubao TTS 2.0', legacy: true },
+  { id: TTS3, name: 'Doubao TTS 3.0' },
+  { id: 'seed-tts-2.0', name: 'Doubao TTS 3.0', legacy: true },
   { id: 'seed-podcast', name: 'Doubao Podcast · two voices', dialogue: true },
 ];
-const TTS3 = 'seed-tts-3.0';
-const TTS2 = 'seed-tts-2.0';
 /** TTS 3.0's name at Doubao (its `model_id`). */
 const TTS3_MODEL_ID = 'doubao-seed-tts-3.0';
-/** Whether a voice is one of TTS 3.0's: `multi_<gender>_<name>_v3_<series>_bigtts` (its voice list, voice-list-3-0-1). */
-export const isTts3Voice = (/** @type {string} */ voice) => /^multi_\w+_v3_[a-z]+_bigtts$/.test(voice);
-/**
- * The same complete stock catalog the resource library shows (openfilm/service libraryVoicesOf). Where the services
- * run without the library beside them (OpenFilm's service ships them alone), none: the person's Studio has the
- * catalog, and a voice's language is then the text's own.
- */
+/** The stock voices the resource library lists (openfilm/service libraryVoicesOf); none where the services run without it. */
 export const DOUBAO_VOICES = libraryVoicesOf('doubao');
 /**
- * How long to wait before asking again when Doubao answers 55000000 (its own speech service failed) before any audio:
- * once. It does so for about one voice-over in 26 on OpenFilm's service, on short lines and many voices alike (86 of
- * 2,258, every day of 2026-11-28 to 12-11), and nothing was made yet (tests make it short). TTS 3.0's `internal_error`
- * before any audio is asked again the same way.
+ * How long to wait before asking again when Doubao's own speech service failed (`internal_error`) before any audio: once,
+ * since nothing was made yet (tests make it short).
  */
 export const internalErrorWaits = { ms: [1500] };
+/**
+ * How long a voice-over waits for a free place when the account makes as many at once as it may (ten, 2026-12-29): the
+ * one refused was not started nor charged, so it is sent again after 1, 2, 4… seconds, for up to a minute (tests make it short).
+ */
+export const roomWaits = { first: 1000, most: 8000, all: 60_000 };
 
 /**
  * The languages TTS 3.0 speaks (`language_code`), and those it times word by word (`enable_subtitle`; with its own
@@ -62,22 +63,15 @@ const timed = (/** @type {string} */ code) => TTS3_TIMED.has(code) || code.start
 export async function doubaoTts(args, ctx) {
   const said = needed(args, 'text');
   const voice = needed(args, 'voice');
-  const asked = ctx.model ?? TTS3;
-  if (!DOUBAO_TTS_MODELS.some((m) => m.id === asked && !m.dialogue)) throw new Error('Choose a Doubao Speech TTS model.');
-  /* each model speaks its own voices: a voice of the other is spoken by its own */
-  const model = isTts3Voice(voice) ? TTS3 : TTS2;
-  const notes = model === asked ? [] : [`${voice} is a ${model === TTS3 ? 'Doubao TTS 3.0' : 'Doubao TTS 2.0'} voice: spoken by ${model === TTS3 ? 'Doubao TTS 3.0' : 'Doubao TTS 2.0'}`];
-  const language = String(args.language || '').toLowerCase();
+  if (!DOUBAO_TTS_MODELS.some((m) => m.id === (ctx.model ?? TTS3) && !m.dialogue)) throw new Error('Choose a Doubao Speech TTS model.');
+  const { id, same } = tts3VoiceFor(voice);
+  const notes = id === voice ? [] : [same ? `${voice} was a Doubao TTS 2.0 voice: spoken by the same voice in Doubao TTS 3.0, ${id}`
+    : `${voice} was a Doubao TTS 2.0 voice that Doubao TTS 3.0 does not have: spoken by the nearest one, ${id}`];
+  const language = tts3Language(String(args.language || ''));
   for (let attempt = 0; ; attempt++) {
     try {
-      if (model === TTS3) {
-        const { pcm, words, requestId } = await synthesize3(said, voice, tts3Language(language), ctx);
-        return landed(pcm, words, requestId, said, voice, model, args, notes);
-      }
-      const known = String(language || DOUBAO_VOICES.find((v) => v.id === voice)?.language || '').toLowerCase();
-      const subtitles = (!known || /^(zh|en)(-|$)/.test(known)) && !/[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Arabic}\p{Script=Cyrillic}]/u.test(said);
-      const { pcm, words, requestId } = await synthesize(said, voice, model, subtitles, ctx);
-      return landed(pcm, words, requestId, said, voice, model, args, notes);
+      const { pcm, words, requestId } = await synthesize(said, id, language, ctx);
+      return landed(pcm, words, requestId, said, id, args, notes);
     } catch (e) {
       if (!(e instanceof Error && /** @type {any} */ (e).internal) || attempt >= internalErrorWaits.ms.length) throw e;
       ctx.say?.(`Doubao's speech service failed before any audio (${/** @type {any} */ (e).code}): asking again in ${(internalErrorWaits.ms[attempt] / 1000).toFixed(1)} s`);
@@ -122,65 +116,42 @@ function addWord(words, seen, w) {
 }
 
 /**
- * One request to TTS 2.0: its audio, and its words' timings where it gave them. An error of Doubao's own speech service
- * (55000000) before any audio is `internal`: worth asking once more, unless Doubao says the voice is not this model's
- * (the same code, and no second try mends it). What it said is in the error, short: the code alone tells nothing.
- * @param {string} said @param {string} voice @param {string} model @param {boolean} subtitles @param {import('openfilm/service').RunContext} ctx
- */
-async function synthesize(said, voice, model, subtitles, ctx) {
-  const requestId = randomUUID();
-  const res = await call('Doubao', serviceUrl('DOUBAO_TTS', 'https://openspeech.bytedance.com/api/v3/tts/unidirectional'), {
-    method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}',
-      'X-Api-Resource-Id': model, 'X-Api-Request-Id': requestId },
-    body: JSON.stringify({ req_params: { text: said, speaker: voice,
-      audio_params: { format: 'pcm', sample_rate: 24000, ...(subtitles ? { enable_subtitle: true } : {}) } } }),
-  }, ctx);
-  /** @type {Buffer[]} */
-  const pcm = [];
-  /** @type {{ token: string, start: number, end: number }[]} */
-  const words = [];
-  const seen = new Set();
-  await lines(res, (line) => {
-    const event = JSON.parse(line);
-    const code = event.code;
-    if (code !== 0 && code !== 20000000) {
-      const why = typeof event.message === 'string' ? event.message.replace(/\s+/g, ' ').trim().slice(0, 200) : '';
-      const otherVoice = /resource id.*mismatch.*speaker/i.test(why);
-      const hint = otherVoice ? ' Doubao TTS 2.0 does not speak this voice: choose another Doubao voice.'
-        : code === 55000000 ? ' Doubao reported an internal speech service error. Try again shortly.' : '';
-      throw Object.assign(new Error(`Doubao synthesis failed (${code ?? 'unknown'}${why ? `: ${why}` : ''}). Request: ${requestId}.${hint}`),
-        { internal: code === 55000000 && !otherVoice && !pcm.length, code });
-    }
-    if (typeof event.data === 'string' && event.data) pcm.push(Buffer.from(event.data, 'base64'));
-    for (const w of event.sentence?.words ?? []) addWord(words, seen, w);
-  });
-  if (!pcm.length) throw new Error('Doubao returned no audio.');
-  return { pcm, words, requestId };
-}
-
-/**
  * One request to TTS 3.0 (`POST /api/v3/text-to-speech/{voice}/streaming`): its audio as 24 kHz PCM, and its words'
  * timings where it gave them (`alignment` events, in seconds). With its own guess of the language, one it cannot time
- * refuses the timings: asked once more without them. Its `internal_error` before any audio is `internal`.
+ * refuses the timings: asked once more without them. A 429 waits for a free place (`roomWaits`). Its `internal_error`
+ * before any audio is `internal`.
  * @param {string} said @param {string} voice @param {string | null} language @param {import('openfilm/service').RunContext} ctx
  */
-async function synthesize3(said, voice, language, ctx) {
+async function synthesize(said, voice, language, ctx) {
   const url = `${serviceUrl('DOUBAO_VOICE', 'https://voice.cn-beijing.volces.com')}/api/v3/text-to-speech/${encodeURIComponent(voice)}/streaming`;
   let subtitles = language === null || timed(language);
+  const until = Date.now() + roomWaits.all;
+  let wait = roomWaits.first;
   for (;;) {
     const requestId = randomUUID();
     const res = await call('Doubao', url, {
       method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json', 'X-Api-Key': '{key}', 'X-Request-Id': requestId },
       body: JSON.stringify({ text: said, model_id: TTS3_MODEL_ID, ...(language ? { language_code: language } : {}),
         output_format: { format: 'pcm', sample_rate: 24000 }, ...(subtitles ? { enable_subtitle: true } : {}) }),
-    }, ctx, { keep: [400, 500] });
-    if (res.status === 400 || res.status === 500) {
+    }, ctx, { keep: [400, 403, 429, 500] });
+    if (res.status === 429 && Date.now() + wait <= until && !outOfBalance(429, await res.clone().text().catch(() => ''))) {
+      await res.body?.cancel();
+      await sleep(wait, ctx.signal);
+      wait = Math.min(2 * wait, roomWaits.most);
+      continue;
+    }
+    if ([400, 403, 429, 500].includes(res.status)) {
       const error = /** @type {any} */ (await res.clone().json().catch(() => null))?.error ?? {};
       /* its guess of the language is one it does not time: the voice-over without timings */
       if (res.status === 400 && subtitles && language === null && /subtitle|字幕|timestamp|时间戳/i.test(`${error.param ?? ''} ${error.message ?? ''}`)) {
         await res.body?.cancel();
         subtitles = false;
         continue;
+      }
+      /* a voice it does not have comes as a 403 with the key in order: said as what it is */
+      if (res.status === 403 && /mismatch.*speaker/i.test(String(error.message ?? ''))) {
+        await res.body?.cancel();
+        throw Object.assign(new Error(`Doubao TTS 3.0 does not speak the voice ${voice}: choose another Doubao voice (\`openfilm media get voice\`). Request: ${requestId}.`), { status: 403, answered: true, code: error.code });
       }
       const refused = await failure('Doubao', res, ctx);
       throw Object.assign(refused, { status: res.status, answered: true, code: error.code ?? res.status, internal: res.status === 500 },
@@ -212,14 +183,14 @@ async function synthesize3(said, voice, language, ctx) {
 /**
  * The voice-over as a file, its index line and its receipt.
  * @param {Buffer[]} pcm @param {{ token: string, start: number, end: number }[]} words @param {string} requestId
- * @param {string} said @param {string} voice @param {string} model @param {Record<string, unknown>} args @param {string[]} notes
+ * @param {string} said @param {string} voice @param {Record<string, unknown>} args @param {string[]} notes
  */
-function landed(pcm, words, requestId, said, voice, model, args, notes) {
+function landed(pcm, words, requestId, said, voice, args, notes) {
   const bytes = wav(new Uint8Array(Buffer.concat(pcm)), 24000);
   const dur = wavSeconds(bytes);
   const path = landing('audio/vo', args.out, 'wav');
   const timed = words.filter((w) => dur !== null && w.end <= dur + 0.15).sort((a, b) => a.start - b.start);
   return { files: [{ path, bytes }], index: [{ src: path, kind: 'audio', dur, text: said, voice, ...(timed.length ? { words: timed } : {}),
-    from: { mode: 'synth', provider: 'doubao', model, voice, text: said } }],
-    receipt: { provider: 'doubao', model, src: path, dur, voice, words: timed.length, requestId, ...(notes.length ? { notes } : {}) }, cost: billedBy('Doubao') };
+    from: { mode: 'synth', provider: 'doubao', model: TTS3, voice, text: said } }],
+    receipt: { provider: 'doubao', model: TTS3, src: path, dur, voice, words: timed.length, requestId, ...(notes.length ? { notes } : {}) }, cost: billedBy('Doubao') };
 }

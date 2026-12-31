@@ -49,6 +49,7 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
       if (window.top !== window) return;
       if (!localStorage.getItem('openfilm.mode')) {
         localStorage.setItem('openfilm.mode', 'chat');
+        localStorage.setItem('openfilm.project-sidebar.docked', '1');
         localStorage.setItem(`openfilm.workbench:${id}:c1`, was);
         localStorage.setItem(`openfilm.workbench-tabs:${id}:c1`, JSON.stringify(['cut', was]));
       }
@@ -67,7 +68,7 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
       };
     }, { id: project.id, was: WAS });
 
-    const to = (mode) => page.locator(`[data-app-mode-option="${mode}"]`).first().click();
+    const toggleSidebar = page.locator('[data-project-sidebar-trigger]');
     const screening = page.locator('[data-screening]');
     const tabs = () => page.locator('[data-workbench-tab]').evaluateAll((all) => all.map((one) => one.dataset.workbenchTab));
     /* what is on the bar, in its order, and how each is drawn */
@@ -86,6 +87,10 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
     await screening.waitFor();
     await settled();
     assert.deepEqual(await tabs(), [], 'Chat has no tabs');
+    await toggleSidebar.click();
+    await page.locator('[data-project-sidebar]').waitFor({ state: 'detached' });
+    await page.locator('[data-chat-project]').waitFor();
+    assert.equal(await page.locator('[data-app-mode]').count(), 0, 'the mode switch stays out of the bar when the sidebar is folded');
     assert.deepEqual(await bar(), ALL, 'in Chat');
 
     /* a drag gives the window its cursor while the button is down, and no longer, heard or not that it was let go */
@@ -152,7 +157,9 @@ test('Screening is Chat\'s page of a project and a tab of Studio\'s, with its he
     await page.waitForFunction((was) => Math.abs(document.querySelector('[data-screening]').getBoundingClientRect().width - was) < 2, before);
 
     /* in Studio, the conversation's tabs as they were: the Community's copy is OpenFilm's own there */
-    await to('studio');
+    await toggleSidebar.click();
+    await page.locator('[data-project-sidebar] [data-app-mode-option="studio"]').click();
+    await toggleSidebar.click();
     await page.locator('[data-workbench-tab="screening"][aria-selected="true"]').waitFor();
     assert.deepEqual(await tabs(), ['cut', 'screening']);
     await screening.waitFor();

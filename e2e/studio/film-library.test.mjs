@@ -531,6 +531,26 @@ test('the keys are the film\'s until the Library is in hand: Space plays it, the
   });
 });
 
+test('leaving Cut for Chat stops a playing source video and gives Space to Screening', { skip, timeout: 90_000 }, async () => {
+  const before = (at) => ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=15:duration=30', '-c:v', 'libx264', at('library/Sea film/assets/source.mp4'));
+  await withFilm({ before }, async ({ page, room, open, kind, view }) => {
+    await open();
+    await kind('film');
+    await room.locator('[data-media-key$="source.mp4"]').click();
+    const video = await view.locator('video').elementHandle();
+    await page.waitForFunction(el => !el.paused && el.currentTime > 0, video);
+    await page.locator('[data-app-mode-option="chat"]').click();
+    const controls = page.locator('[data-screening-controls]');
+    await controls.getByText('/ 0:09', { exact: true }).waitFor();
+    await page.waitForFunction(el => el.paused, video);
+    /* The sidebar keeps its own keyboard shortcuts until focus leaves it. */
+    await page.locator('[data-app-mode-option="chat"]').blur();
+    await page.keyboard.press('Space');
+    await controls.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+    assert.equal(await video.evaluate(el => el.paused), true);
+  });
+});
+
 test('imported: what is in the project, by kind, with what the film has marked; one pressed is seen by itself in the film\'s place, a press beside it brings the film back, and its ＋ puts it in; a look is taken out from its menu', { skip, timeout: 240_000 }, async () => {
   const more = async (at) => { picture(at('library/Sea film/assets/four.jpg'), 'rgbtestsrc', '1280x720'); tone(at('library/Sea film/assets/waves.m4a'), 3, 200); };
   for (const mode of ['chat', 'studio']) await withFilm({ mode, before: more }, async ({ page, room, open, kind, film, thing, put, said, view }) => {

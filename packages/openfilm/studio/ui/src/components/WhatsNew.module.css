@@ -1,0 +1,180 @@
+.dialog {
+  --pad: clamp(18px, 5vw, 32px);
+  width: min(620px, calc(100vw - 32px));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--dialog-line);
+  border-radius: 20px;
+  overflow: hidden;
+  background: var(--dialog-bg);
+  box-shadow: var(--dialog-shadow);
+  color: var(--text);
+}
+.dialog::backdrop { background: var(--dialog-shade); backdrop-filter: blur(4px); }
+.sheet {
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  max-height: min(680px, 88dvh);
+}
+
+.header {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 20px var(--pad);
+  min-height: clamp(98px, 16vh, 132px);
+  color: light-dark(#131d29, #f6f8fc);
+  background: light-dark(#d7e3ef, #16202e);
+}
+/* Crop the welcome photograph to the ridge, with the trees opposite the title. */
+.header::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  transform: scaleX(-1);
+  background: linear-gradient(to left, light-dark(#e6eff8bf, #0e1929ed) 10%, light-dark(#e6eff86b, #0e1929c2) 45%, light-dark(#e6eff800, #0e192936) 88%),
+    url('./first/mist.jpg') center 74% / cover;
+}
+.mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 26%;
+  color: white;
+  background: linear-gradient(150deg, #37393e, #0f1012 76%);
+  box-shadow: inset 0 1px 1px #fff7, inset 0 0 1px 1px #ffffff1a, 0 6px 13px -4px #0003, 0 1px 3px #0002;
+}
+.header h2 { font-size: 27px; line-height: 1.2; font-weight: 620; letter-spacing: -.04em; }
+.header p span::after { content: "·"; margin-left: 8px; }
+.header p { display: flex; gap: 8px; margin-top: 5px; opacity: .87; font-size: 13px; line-height: 19px; }
+.close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: light-dark(#ffffff80, #0c162680);
+  backdrop-filter: blur(10px);
+}
+.close:hover { background: light-dark(#ffffffcf, #0c1626bf); }
+
+.tabs {
+  display: flex;
+  gap: 32px;
+  padding: 0 var(--pad);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.tabs button {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 54px;
+  gap: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  outline-offset: -3px;
+}
+.tabs small {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 6px;
+  background: var(--bg-field);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  line-height: 18px;
+}
+.tabs button:hover, .tabs button[aria-selected='true'] { color: var(--text); }
+.tabs button[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  border-radius: 2px;
+}
+
+/* Overlapping panels size the sheet to the longest list and keep each tab's scroll position. */
+.panel {
+  grid-area: 3 / 1;
+  padding: 9px var(--pad);
+  mask-image: linear-gradient(transparent, black 14px, black calc(100% - 20px), transparent);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.panel[inert] { visibility: hidden; }
+.panel:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.panel li { display: flex; align-items: flex-start; gap: 15px; padding: 16px 0; }
+.icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-top: 3px;
+  width: 35px;
+  height: 35px;
+  border-radius: 11px;
+  background: var(--bg-hover);
+}
+.panel h3 { font-size: 15px; line-height: 22px; font-weight: 600; margin-bottom: 4px; }
+.panel p { font-size: 14px; line-height: 22px; color: color-mix(in srgb, var(--text-muted) 85%, var(--text)); text-wrap: pretty; }
+
+.footer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px var(--pad);
+  border-top: 1px solid var(--border);
+}
+.footer a { display: inline-flex; align-items: center; gap: 4px; color: var(--text-muted); font-size: 13px; }
+.footer a:hover { color: var(--text); }
+.footer button {
+  margin-left: auto;
+  min-width: 92px;
+  height: 36px;
+  padding: 0 20px;
+  border-radius: 20px;
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: 14px;
+  font-weight: 500;
+}
+.footer button:hover { background: var(--primary-hover); }
+
+@media (max-width: 500px), (max-height: 520px) {
+  .header { min-height: 82px; gap: 12px; padding-block: 14px; }
+  .header h2 { font-size: 21px; }
+  .header p { gap: 5px; margin-top: 3px; font-size: 12px; }
+  .mark { width: 42px; height: 42px; }
+  .mark svg { width: 26px; height: 26px; }
+  .close { right: 10px; top: 10px; }
+  .tabs { gap: 16px; }
+  .tabs button { height: 44px; gap: 5px; font-size: 13px; }
+  .tabs svg { display: none; }
+  .panel li { padding-block: 12px; gap: 11px; }
+  .icon { width: 30px; height: 30px; border-radius: 9px; }
+  .footer { padding-block: 12px; }
+}
+
+@media (max-width: 560px) {
+  .header p span { display: none; }
+  .header::before { background-position: center 64%; }
+}
+@media (max-width: 370px) {
+  .tabs { gap: 10px; }
+  .tabs small { background: none; min-width: 0; padding: 0; }
+  .header h2 { font-size: 18px; }
+  .footer button { min-width: 0; padding: 0 14px; }
+}

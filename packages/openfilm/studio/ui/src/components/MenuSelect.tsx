@@ -36,8 +36,8 @@ export function MenuSelect({
    *  `field`: a popup button in a dialog's inspector (a quiet fill, no line, the up-and-down mark), its words centred
    *  as its column's segmented controls have theirs: the choice in the left half, `detail` in the right. */
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'field';
-  /** A word before the choice (Blend), as the inspector's other fields have their mark. */
-  prefix?: string;
+  /** A word or a small icon before the choice (Blend), as the inspector's other fields have their mark. */
+  prefix?: React.ReactNode;
   /** What the choice makes, quiet at the field's end (1080p … 1920 × 1080); in a `field`, centred in its right half, and
    *  left out when the two do not fit (the choice is never cut for it). */
   detail?: string;

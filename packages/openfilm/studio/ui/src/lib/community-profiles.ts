@@ -14,6 +14,7 @@
  * new account's own is shown at once (as kept from when it was last in use), whether a page is theirs and whether they
  * follow its maker are read again, and whatever else keeps things per account hears of it (`onAccountChange`).
  */
+import { keepsakeScope, useKeepsakeScope } from './keepsakes.ts';
 import * as React from 'react';
 import { shareApi, type CommunityProfile } from './community-share.ts';
 import { namesOf } from './community-names.ts';
@@ -110,7 +111,7 @@ function keep(): void {
 }
 
 /** The OpenFilm account in use as this page knows it (lib/account `accountOf`; null: none, or not heard yet). */
-export const currentAccount = (): string | null => current ?? null;
+export const currentAccount = (): string | null => keepsakeScope() ? current ?? null : null;
 
 /** Hear the account in use change (another switched to, signed in or out). */
 export function onAccountChange(listener: (account: string | null) => void): () => void {
@@ -167,7 +168,7 @@ export function useFollow(name: string): { following: boolean | null; change: (o
   const account = useCurrentAccount();
   React.useEffect(() => {
     const had = follows.get(key);
-    if (!key || (had && Date.now() - had.at < FOLLOW_FRESH_MS)) return;
+    if (!account || !key || (had && Date.now() - had.at < FOLLOW_FRESH_MS)) return;
     const began = era;
     void shareApi.follow(key).then((r) => { if (began === era) followSeen(key, Boolean(r.following)); }, () => {});
   }, [key, account]);
@@ -186,7 +187,7 @@ export function useFollow(name: string): { following: boolean | null; change: (o
       throw e;
     }
   }, [key]);
-  return { following: follows.get(key)?.on ?? theirs.get(key)?.following ?? null, change };
+  return { following: account ? follows.get(key)?.on ?? theirs.get(key)?.following ?? null : null, change };
 }
 
 /* the person's own being read (one at a time), and when it was last read */
@@ -199,6 +200,7 @@ const AGAIN_MS = 60_000;
  * read the account changed under is not kept (the new account's is read).
  */
 export function refreshOwnProfile({ account, force = false }: { account?: string | null; force?: boolean } = {}): Promise<void> {
+  if (!keepsakeScope()) return Promise.resolve();
   if (account !== undefined && account !== current) switchTo(account);
   if (!force && reading) return reading;
   if (!force && Date.now() - readAt < AGAIN_MS) return Promise.resolve();
@@ -217,7 +219,9 @@ export function prefetchOwnProfile(): void { void refreshOwnProfile(); }
 
 /** The person's own as last read (kept, then read again), heard as it changes. */
 export function useOwnProfileSeen(): OwnProfileSeen | null {
-  return React.useSyncExternalStore((l) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; }, () => own, () => own);
+  const scope = useKeepsakeScope();
+  const seen = React.useSyncExternalStore((l) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; }, () => own, () => own);
+  return scope ? seen : null;
 }
 
 const publicReads = new Map<string, { at: number; read: Promise<CommunityProfile | null> }>();
@@ -299,7 +303,9 @@ export function usePublicMaker(name: string): CommunityProfile | null {
 const hearOwn = (l: () => void) => { ownListeners.add(l); return () => { ownListeners.delete(l); }; };
 /** The OpenFilm account in use as this page knows it, heard as it changes: what keeps things per account is keyed by it. */
 export function useCurrentAccount(): string | null {
-  return React.useSyncExternalStore(hearOwn, currentAccount, currentAccount);
+  const scope = useKeepsakeScope();
+  const name = React.useSyncExternalStore(hearOwn, currentAccount, currentAccount);
+  return scope ? name : null;
 }
 
 /**

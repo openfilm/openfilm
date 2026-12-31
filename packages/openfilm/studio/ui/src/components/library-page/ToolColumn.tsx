@@ -1,7 +1,7 @@
 import * as React from 'react';
 import {
   BookOpen, CircleCheck, CircleMinus, Ellipsis, FileText, GraduationCap, Layers,
-  Megaphone, MessageCircle, PenTool, Search, Send, SlidersHorizontal, UserRound,
+  Megaphone, MessageCircle, PenTool, Search, Send, UserRound,
   Users, Video, type LucideIcon,
 } from 'lucide-react';
 import { useT } from '@/i18n';
@@ -51,8 +51,7 @@ export function ToolColumn({ kind, chips, chip, onChip }: {
   const other = chips.filter(item => item.id !== COMMUNITY && !primary(item) && !gender(item));
   return (
     <Column of={kind} box={box} label={t(`libraryKinds.${kind}`)} go={go} foot={kind === 'voice' ? null : <ColumnFoot lit={chip} onGo={() => go(COMMUNITY)} onImported={go} />}>
-      <div data-tool-heading="" aria-hidden="true"><SlidersHorizontal size={15} strokeWidth={1.7} />{t('libraryPage.filter')}</div>
-      {chips.filter(primary).map(row)}
+      <div role="group">{chips.filter(primary).map(row)}</div>
       {chips.some(gender) && <ColumnPart id="voice-gender" name={words('by_gender')}>{chips.filter(gender).map(row)}</ColumnPart>}
       {other.length > 0 && <ColumnPart id={`by:${kind}`} name={words(source ? 'by_source' : 'by_sound')}>{other.map(row)}</ColumnPart>}
     </Column>

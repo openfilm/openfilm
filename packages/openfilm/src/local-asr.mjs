@@ -4,8 +4,12 @@
  * (its browser build, a file of the library) on the WebAssembly onnxruntime the library search runs too, nothing sent
  * anywhere. Its models are Local services' (local-models.mjs), each in the transformers.js layout under models/<id>/.
  *
- * Whisper says what it heard in pieces: a word in languages with spaces, a run of characters in Chinese and Japanese.
- * A run is split into its characters, the run's time shared between them by how long each is (piecesOf), so every
+ * Whisper says what it heard in pieces: a word in languages with spaces, a piece of characters in Chinese and
+ * Japanese. transformers.js 4.3.2 calls its tokenizer without the language for word timestamps, so the tokenizer
+ * splits every language as English, at spaces; Chinese and Japanese are told their language while transcribing
+ * (withLanguage), so each piece the tokenizer returns keeps the time the model gave it, and a Latin word or number
+ * that comes in several tokens ("Chat" + "G" + "P" + "T") is joined again (timedWords). A run that still comes as one
+ * piece is split into its characters, the run's time shared between them by how long each is (piecesOf), so every
  * character is timed as subtitles need. It sometimes drifts from simplified Chinese into traditional, or back, within
  * one recording: the whole transcript is kept in the script most of it is in (oneScript).
  */
@@ -79,7 +83,7 @@ export async function listener(id) {
 }
 
 /**
- * What was said in `audio` (16 kHz mono samples), with each word's (each Chinese or Japanese character's) start and end
+ * What was said in `audio` (16 kHz mono samples), with each word's (each Chinese or Japanese piece's) start and end
  * in seconds, its text, and the language it is in (a code: zh, en, ja…), by the model `id`.
  * @param {string} id @param {Float32Array} audio
  * @returns {Promise<{ text: string, words: Word[], language: string }>}
@@ -87,8 +91,38 @@ export async function listener(id) {
 export async function transcribe(id, audio) {
   const asr = await loaded(id);
   const language = await languageOf(asr, audio);
-  const out = await asr(audio, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5, language, task: 'transcribe' });
-  return { ...timedWords(out.chunks ?? [], audio.length / 16000), language };
+  const out = await withLanguage(asr.tokenizer, language, () =>
+    asr(audio, { return_timestamps: 'word', chunk_length_s: 30, stride_length_s: 5, language, task: 'transcribe' }));
+  return { ...timedWords(out.chunks ?? [], audio.length / 16000, language), language };
+}
+
+/** The tokenizer's name for each language written without spaces between words, whose text it splits into pieces. */
+const PIECES = /** @type {Record<string, string>} */ ({ zh: 'chinese', ja: 'japanese' });
+
+/**
+ * Runs `run` with the tokenizer told `language` when it is Chinese or Japanese: transformers.js 4.3.2 drops the
+ * language token before its word timestamps, so the tokenizer calls `combineTokensIntoWords` without the language and
+ * splits the text as English, at spaces, unless told.
+ * @template T @param {any} tokenizer @param {string} language @param {() => Promise<T>} run @returns {Promise<T>}
+ */
+export async function withLanguage(tokenizer, language, run) {
+  const name = PIECES[language];
+  if (!name || typeof tokenizer?.combineTokensIntoWords !== 'function') return run();
+  const combine = tokenizer.combineTokensIntoWords;
+  const own = Object.hasOwn(tokenizer, 'combineTokensIntoWords');
+  tokenizer.combineTokensIntoWords = function (
+    /** @type {number[]} */ tokens,
+    /** @type {string | null} */ lang,
+    /** @type {string | undefined} */ opening,
+    /** @type {string | undefined} */ closing,
+  ) {
+    return combine.call(this, tokens, lang ?? name, opening, closing);
+  };
+  try { return await run(); }
+  finally {
+    if (own) tokenizer.combineTokensIntoWords = combine;
+    else delete tokenizer.combineTokensIntoWords;
+  }
 }
 
 /**
@@ -112,30 +146,43 @@ async function languageOf(asr, audio) {
   return best;
 }
 
-/** Characters written one by one, without spaces between words: each is timed on its own. */
+/** Characters of Chinese and Japanese, written without spaces between words. */
 const CHARACTER = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
 
 /**
- * Whisper's pieces as the transcript's words: a piece of characters split into them (its time shared by length), the
- * marks after a word kept with it, and the text the pieces make, in one script.
- * @param {{ text: string, timestamp: [number, number | null] }[]} chunks @param {number} seconds
+ * Whisper's pieces as the transcript's words: for Chinese and Japanese, the pieces the tokenizer returned, each with
+ * its own time (a Latin word or number it split into several tokens is joined again); otherwise a piece of characters
+ * split into them (its time shared by length). The marks after a word are kept with it, and the text the pieces make
+ * is in one script.
+ * @param {{ text: string, timestamp: [number, number | null] }[]} chunks @param {number} seconds @param {string} [language]
  */
-export function timedWords(chunks, seconds) {
+export function timedWords(chunks, seconds, language = '') {
   const convert = oneScript(chunks.map((c) => c.text).join(''));
+  const keepPieces = Boolean(PIECES[language]);
   /** @type {Word[]} */
   const words = [];
   let text = '';
+  let gap = false;
   for (const chunk of chunks) {
     const said = convert(chunk.text);
     text += text ? said : said.trimStart();
     const [from, to] = chunk.timestamp;
     const start = Number.isFinite(from) ? from : (words.at(-1)?.end ?? 0);
     const end = Number.isFinite(to) && /** @type {number} */ (to) >= start ? /** @type {number} */ (to) : Math.max(start, seconds);
-    /* marks a piece starts with end the word before it */
-    const lead = /^\s*([^\p{L}\p{N}\s]+)/u.exec(said);
+    /* A mark with no preceding word can be a prefix, as in "$100" or ".NET". */
     const last = words.at(-1);
-    const rest = lead && last ? said.slice(lead[0].length) : said;
+    /** @type {boolean} */
+    const spaced = gap || /^\s/.test(said);
+    const lead = last && !(keepPieces && spaced) ? /^\s*([^\p{L}\p{N}\s]+)/u.exec(said) : null;
+    const rest = lead ? said.slice(lead[0].length) : said;
     if (lead && last) last.token += lead[1];
+    if (keepPieces) {
+      /* A standalone mark has no time of its own. Keep a space across it too. */
+      const spoken = /[\p{L}\p{N}]/u.test(rest);
+      if (spoken) keepPiece(words, rest, start, end, spaced || /^\s/.test(rest));
+      gap = /\s$/.test(said) || (!spoken && spaced);
+      continue;
+    }
     const pieces = piecesOf(rest);
     if (!pieces.length) {
       /* marks alone: they go with the word before them */
@@ -151,6 +198,32 @@ export function timedWords(chunks, seconds) {
     }
   }
   return { text: cjkMarks(text.trim()), words: words.map((w) => ({ ...w, token: cjkMarks(w.token) })) };
+}
+
+/**
+ * Only join within a Latin word or number. A mark may come attached to the previous piece or by itself.
+ * Keep internal connectors (GPT-4o, don't, v1.2, 12:30), but a sentence or list mark ends the word.
+ * @param {string} left @param {string} right
+ */
+function continuesWord(left, right) {
+  if (CHARACTER.test(left) || CHARACTER.test(right)) return false;
+  return (/[\p{Script=Latin}\p{Nd}]['’\u2010\u2011-]?$/u.test(left) && /^[\p{Script=Latin}\p{Nd}]/u.test(right))
+    || (/\p{Nd}[.,:]$/u.test(left) && /^\p{Nd}/u.test(right));
+}
+
+/**
+ * A Chinese or Japanese piece keeps its time. A word in several pieces spans the first through the last.
+ * @param {Word[]} words @param {string} said @param {number} start @param {number} end @param {boolean} spaced
+ */
+function keepPiece(words, said, start, end, spaced) {
+  const token = said.trim();
+  const last = words.at(-1);
+  if (!spaced && last && continuesWord(last.token, token)) {
+    last.token += token;
+    last.end = round(Math.max(last.end, end));
+    return;
+  }
+  words.push({ token, start: round(start), end: round(end) });
 }
 
 /** Marks Whisper writes half-width after Chinese characters, and the space after them, as Chinese writes them. */

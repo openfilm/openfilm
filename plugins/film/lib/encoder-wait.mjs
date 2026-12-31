@@ -82,6 +82,10 @@ export async function encodeGraph(args, { cwd, signal, timeoutMs, onFrames }) {
 export function graphFailure(previous, error, video, platform = process.platform) {
   const codec = video.indexOf('-c:v');
   const encoder = codec < 0 ? null : video[codec + 1];
+  // A strict delivery cannot recover a failed encoder by changing the input decoder.
+  if (platform === 'darwin' && /^(h264|hevc)_videotoolbox$/.test(encoder ?? '')
+    && video.includes('-allow_sw') && video[video.indexOf('-allow_sw') + 1] === '0'
+    && video.includes('-require_sw') && video[video.indexOf('-require_sw') + 1] === '0') throw error;
   // Changing the decoder or drawing this chunk again cannot free an NVENC session.
   if (platform === 'win32' && nvencBusy(encoder, error)) throw error;
   const stalled = (/** @type {unknown} */ value) => value instanceof Error &&

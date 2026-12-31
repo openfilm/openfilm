@@ -23,6 +23,7 @@ import { requireOutsideInstallation } from '../../src/locations.mjs';
 import { PROJECT_DIR, namesPath, projectMarks, projectShares } from '../../src/project-folder.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { FetchError } from './fetch-error.mjs';
+import { steersAgents } from './agent-files.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 import { serviceUrl } from './providers/common.mjs';
 
@@ -75,8 +76,10 @@ function filmPath(/** @type {unknown} */ path) {
  * Whether a file of a film is one this OpenFilm takes: of Studio's folder, only what an installed plugin shares
  * (projectShares; a film shared before it was `.openfilm` has it in `.film`). One it does not take is left out, not the
  * film: a later OpenFilm may share more of that folder (the film's markers), and a film shared from it still opens here.
+ * Nor is anything taken that tells an agent what to do or run (agent-files.mjs).
  */
 function takes(/** @type {string} */ path) {
+  if (steersAgents(path)) return false;
   const top = path.slice(0, path.indexOf('/') + 1);
   if (top !== `${PROJECT_DIR}/` && top !== '.film/') return !/^\.(?:open)?film(?:\/|$)/i.test(path);
   const kept = path.replace(/^\.film\//, `${PROJECT_DIR}/`);

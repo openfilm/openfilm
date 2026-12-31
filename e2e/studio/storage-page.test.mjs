@@ -52,7 +52,10 @@ async function withStorage({ language = 'en' }, run) {
     await page.waitForFunction(() => typeof window.openTheSettings === 'function');
     await page.evaluate(() => window.openTheSettings());
     const settings = page.getByRole('dialog').first();
-    await settings.getByRole('navigation').getByRole('button').nth(1).click();
+    const nav = settings.getByRole('navigation');
+    await nav.getByRole('button', { name: language === 'zh-CN' ? '通用' : 'General', exact: true }).click();
+    /* signed out too, Account is the first page */
+    assert.equal((await nav.getByRole('button').first().innerText()).trim(), language === 'zh-CN' ? '账户' : 'Account');
     await settings.locator('[data-storage-row]').click();
     const row = (area) => settings.locator(`[data-storage-area="${area}"]`);
     await settings.locator('[data-storage-list]').waitFor();
