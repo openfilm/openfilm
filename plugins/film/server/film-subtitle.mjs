@@ -936,7 +936,12 @@ export function filmSubtitleCuesInRange(cues, fromMs, toMs) {
 export function filmSubtitleCuesInRanges(cues, ranges) {
   let offset = 0;
   return ranges.flatMap(([from, to]) => {
-    const part = filmSubtitleCuesInRange(cues, from, to).map((cue) => ({ ...cue, startMs: cue.startMs + offset }));
+    // Round only on the output clock. A cut between milliseconds can leave a cue whose two stamps coincide.
+    const part = filmSubtitleCuesInRange(cues, from, to).flatMap((cue) => {
+      const startMs = Math.round(offset + cue.startMs);
+      const endMs = Math.round(offset + cue.startMs + cue.durMs);
+      return endMs > startMs ? [{ ...cue, startMs, durMs: endMs - startMs }] : [];
+    });
     offset += to - from;
     return part;
   });

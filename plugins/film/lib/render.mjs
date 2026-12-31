@@ -555,6 +555,9 @@ async function renderPicture(args, opts, requestSurface, app) {
   const f0 = Math.round(from * fps);
   const f1 = Math.round(to * fps);
   const total = f1 - f0;
+  // A single cut uses the frames we draw for sound and sidecars too. Keep the full film's original duration.
+  const frameStart = f0 / fps;
+  const duration = range ? total / fps : to - from;
   if (process.platform === 'win32' && !pool && isFilm && total >= 480) void warmWindowsStorage();
   if (total <= 0) { await probe.close(); await pool?.give(lent); throw new UsageError(`nothing to render between ${fmt(from)} and ${fmt(to)}${meta.duration != null ? `: the film is ${fmt(meta.duration)} long` : ''}`); }
   if (range && range[1] > end) console.error(`openfilm film render: ${fmt(range[0])}-${fmt(range[1])} runs past the film's end (${fmt(meta.duration)}): rendered to there`);
@@ -1367,7 +1370,7 @@ async function renderPicture(args, opts, requestSurface, app) {
   const audioStop = new AbortController();
   const audioSignal = opts.signal ? AbortSignal.any([audioStop.signal, opts.signal]) : audioStop.signal;
   const sourceClips = opts.silent || !meta.sounds.length ? null
-    : filmSound(probe, selection ? 0 : from, audioSignal, selection?.spans ?? [{ from: 0, to: to - from }]);
+    : filmSound(probe, frameStart, audioSignal, selection?.spans ?? [{ from: 0, to: duration }]);
   // A missing track or cancellation can reject while the cache checks FFmpeg. Keep the
   // original rejection for prepareSound and the numbered-track check below.
   sourceClips?.catch(() => {});
@@ -1399,7 +1402,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     if (opts.loudness != null) {
       const wav = join(audioDir, 'mix.wav');
       const start = performance.now();
-      await mix(clips, to - from, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
+      await mix(clips, duration, wav, ['-c:a', 'pcm_f32le'], { signal: audioSignal });
       if (timing) { timing.mixes++; timing.mixMs += Math.round(performance.now() - start); }
       audioStatus('loudness');
       const normalizing = performance.now();
@@ -1407,13 +1410,13 @@ async function renderPicture(args, opts, requestSurface, app) {
       if (timing) timing.loudnessMs += Math.round(performance.now() - normalizing);
     } else {
       const encode = async (/** @type {string[]} */ selected) => {
-        const cache = clips.some(c => c.chain?.length) ? null : await repeat?.entry([process.platform === 'darwin' ? 'audio-sample-clock-1' : 'audio', selected, ext, to - from, clips], clips.map(c => c.file));
+        const cache = clips.some(c => c.chain?.length) ? null : await repeat?.entry([process.platform === 'darwin' ? 'audio-sample-clock-1' : 'audio', selected, ext, duration, clips], clips.map(c => c.file));
         if (await cache?.restore(sound)) {
           if (timing) timing.audioHits++;
         } else {
           const start = performance.now();
           try {
-            await mix(clips, to - from, sound, selected, { limit: true, signal: audioSignal });
+            await mix(clips, duration, sound, selected, { limit: true, signal: audioSignal });
           } finally {
             if (timing) { timing.mixes++; timing.mixMs += Math.round(performance.now() - start); }
           }
@@ -2565,14 +2568,16 @@ async function renderPicture(args, opts, requestSurface, app) {
       ...(mixed ? { ...(drawingChip ? { composeChip: drawingChip.name, composeFrames: composedFrames, composeFallbacks: gpuFallbacks }
         : { metalFrames: composedFrames, metalFallbacks: gpuFallbacks }), browserFrames } : {}),
     } } : {}),
-    ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) } : {}),
+    // Sidecars follow the frames drawn, including a single range rounded to frames and cut at the film's end.
+    ...(selection ? { ranges: selection.spans.map((part) => [part.from, part.to]) }
+      : range ? { ranges: [[frameStart, f1 / fps]] } : {}),
     ...(clearFormat ? { clear } : {}),
     ...(opts.dependencies ? { dependencies: [...used.keys()].filter((file) => !file.startsWith(work)),
       dependencySignatures: [...used].filter(([file]) => !file.startsWith(work)),
       cacheable: [probe.film, ...tabs].every((p) => p.externalRequests.size === 0) } : {}),
     lines: [
       `→ ${shown(out)}`,
-      `  ${total} frames · ${fmt(to - from)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${mostDrawn} worker${mostDrawn > 1 ? 's' : ''} · ${hlg ? 'hevc_nvenc' : surface ? 'h264_webcodecs' : encoder} · ${seconds.toFixed(1)} s`,
+      `  ${total} frames · ${fmt(duration)} at ${Number(fps.toFixed(3))} fps · ${size.w}×${size.h}${samples > 1 ? ` · ${samples} samples/frame` : ''}${alpha ? ' · alpha' : ''} · ${mostDrawn} worker${mostDrawn > 1 ? 's' : ''} · ${hlg ? 'hevc_nvenc' : surface ? 'h264_webcodecs' : encoder} · ${seconds.toFixed(1)} s`,
       ...(straightFrames ? [`  ${straightFrames} of them read straight from the footage`] : []),
       ...(composedFrames && metal ? [`  ${composedFrames} of them composed by ${cudaComposite ? 'NVDEC + CUDA + NVENC' : windowsGPU ? 'WebGPU' : drawingChip ? `${drawingChip.name} (${drawingChip.backend})` : 'Metal'}`] : []),
       ...(composedFrames && composing ? [`  ${composedFrames} of them composed by ${main10 ? 'NVDEC Main 10 + CUDA + NVENC' : 'ffmpeg'}, the pages over them drawn ${composing.drawnPictures()} time${composing.drawnPictures() === 1 ? '' : 's'}`] : []),
