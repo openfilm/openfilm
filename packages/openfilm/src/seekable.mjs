@@ -709,6 +709,19 @@ export async function playbackColorTags(file, signal) {
   } catch { signal?.throwIfAborted(); return {}; }
 }
 
+/** Target rate for hardware playback copies, including scaled previews.
+ * @param {Pick<CopyNeed, 'w' | 'h' | 'fps' | 'previewRatio'>} need
+ * @param {string | null} encoder @param {string} [platform]
+ */
+export function copyBitrate(need, encoder, platform = process.platform) {
+  const pixelsPerSecond = ((need.w * need.h) || 1920 * 1080) * need.fps / (need.previewRatio ?? 1) ** 2;
+  const bits = Math.min(120e6, Math.max(4e6, pixelsPerSecond * 0.3));
+  // Linux QSV can reject the usual 4 Mbps minimum on tiny frames. Keep the
+  // normal target when a retry switches to a different hardware encoder.
+  if (platform !== 'linux' || encoder !== 'h264_qsv') return bits;
+  return Math.min(bits, Math.max(100e3, pixelsPerSecond * 4));
+}
+
 /**
  * `file`'s copy written to `out`, under a name of its own until it is whole: another process making the same copy
  * never writes the same file, and the one renamed last is kept (the same picture). One that cannot replace a copy
@@ -724,9 +737,6 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
   if (signal?.aborted) return 'cancelled';
   const gop = Math.max(1, Math.round(need.fps * COPY_GOP_S));
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}${extname(out)}`;
-  /* all but lossless: about 19 Mbps at 1080p and 30 fps; the chip's encoder keeps the source's color tags only
-     when told them */
-  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3 / (need.previewRatio ?? 1) ** 2));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
   /** @type {Awaited<ReturnType<typeof prepareParts>> | undefined} */
@@ -792,6 +802,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* treated at its own size, then graded or made smaller */
     const filter = [download, carry, conversion?.filter, need.treated, pictureFilter].filter(Boolean).join(',');
+    const bits = copyBitrate(need, encoder);
     const coding = [
       ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
@@ -849,7 +860,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
         const finish = startMediaCopy('grade-' + device, !!need.range);
         try {
           ready = await nativeGrade(file, part, need, dirname(out), gradeFilter(need, 'yuv420p'),
-            { device, bits, gop, signal, stallMs: STALL_MS, onFrames });
+            { device, bits: copyBitrate(need, encoder), gop, signal, stallMs: STALL_MS, onFrames });
         } catch (error) {
           if (signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
           // A refused surface, failed clock or off-color comparison cannot

@@ -69,12 +69,12 @@ function hwaccels() {
 /**
  * The graphics chip's encoders this platform's ffmpeg may have, in the order they are tried: the Mac's own (its media
  * engine, ProRes too); on Windows NVIDIA's, Intel's, AMD's, then Windows' own (Media Foundation, through whichever chip
- * there is); NVIDIA's on Linux.
+ * there is); on Linux NVIDIA's, then Intel's (Quick Sync Video).
  */
 const HARDWARE = /** @type {Record<string, Partial<Record<ChipCodec, string[]>>>} */ ({
   darwin: { h264: ['h264_videotoolbox'], hevc: ['hevc_videotoolbox'], prores: ['prores_videotoolbox'] },
   win32: { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf'], hevc: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf'], av1: ['av1_nvenc', 'av1_qsv', 'av1_amf'] },
-  linux: { h264: ['h264_nvenc'], hevc: ['hevc_nvenc'], av1: ['av1_nvenc'] },
+  linux: { h264: ['h264_nvenc', 'h264_qsv'], hevc: ['hevc_nvenc', 'hevc_qsv'], av1: ['av1_nvenc', 'av1_qsv'] },
 });
 
 /** @typedef {'standard' | 'high' | 'master'} ChipQuality */
@@ -207,7 +207,7 @@ export function prores709(encoder, alpha) {
 /** @type {Map<string, Promise<Trial>>} */
 const tried = new Map();
 /** Missing driver or MFX implementation, before the encoder sees any rate-control options. */
-const NO_DEVICE = /Cannot load (?:nvcuda|nvEncodeAPI(?:64)?)\.dll|Error creating a MFX session: -9\b/i;
+const NO_DEVICE = /Cannot load (?:nvcuda|nvEncodeAPI(?:64)?)\.dll|Cannot load lib(?:cuda|nvidia-encode)\.so\b|No VA display found|Error creating a MFX session: -9\b/i;
 
 /** A full NVENC session pool may open up again on the next job. Keep sharing the trial
  * while it runs, but never overwrite a newer broken() or unheld() verdict.
@@ -317,7 +317,7 @@ function trialSize(encoder, size, platform = process.platform, quality = false) 
   // verdict separate so one thumbnail cannot disable full-size quality.
   const smallAMF = quality && encoder.endsWith('_amf') && Math.min(w, h) < 360;
   const unusual = Math.min(w, h) < 160 || Math.max(w, h) > 4096 || w * h > 4096 * 2160;
-  if (!smallAMF && !(platform === 'win32' && unusual)) return usual;
+  if (!smallAMF && !((platform === 'win32' || platform === 'linux') && unusual)) return usual;
   const dimensions = `${w}x${h}`;
   return { key: `${encoder}:${dimensions}`, dimensions };
 }
@@ -368,7 +368,8 @@ export const broken = (encoder, size) => { tried.set(trialSize(encoder, size).ke
 /**
  * The first hardware encoder for H.264, HEVC, AV1 or ProRes that works here, or null.
  * @param {ChipCodec} codec @param {Set<string>} have @param {string} [platform]
- * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available.
+ * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available. On Windows and
+ * Linux, try that mode first and check unusual sizes separately from the standard trial.
  */
 export async function hardwareEncoder(codec, have, platform = process.platform, qualitySize) {
   let busy = false;
@@ -384,7 +385,7 @@ export async function hardwareEncoder(codec, have, platform = process.platform, 
       if (standard === 'busy') busy = true;
       if (standard !== 'ok') continue;
     }
-    if (platform === 'win32' && qualitySize && CHIP_QUALITY[makerOf(encoder)] && !tried.has(key)) {
+    if ((platform === 'win32' || platform === 'linux') && qualitySize && CHIP_QUALITY[makerOf(encoder)] && !tried.has(key)) {
       const result = await qualityMode(encoder, qualitySize, platform);
       if (result === 'busy') { busy = true; continue; }
       if (!tried.has(key)) {
