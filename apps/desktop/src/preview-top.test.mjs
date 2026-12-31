@@ -3,12 +3,26 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DESKTOP_TITLEBAR_HEIGHT } from '../../../packages/openfilm/studio/ui/src/lib/workspaces.ts';
 import { previewTop } from '../chat/src/lib/preview-top.ts';
-import { TITLEBAR_HEIGHT } from './titlebar.mjs';
+import { applyStudioHost } from '../../../packages/openfilm/studio/ui/src/lib/host.ts';
+import { overlayButtons, windowsInset, TITLEBAR_HEIGHT } from './titlebar.mjs';
 
-test('on Windows the lightbox starts below the window\'s buttons; elsewhere where it did', () => {
-  assert.equal(previewTop('Win32'), '44px');
-  assert.equal(previewTop('MacIntel'), 'max(1rem, var(--inset-titlebar-h, 0px))');
-  assert.equal(previewTop('Linux x86_64'), 'max(1rem, var(--inset-titlebar-h, 0px))');
+test('chat previews avoid the window buttons when Studio reserves the top right', (t) => {
+  t.after(() => { delete globalThis.openfilmHost; });
+  const attributes = new Set();
+  const root = {
+    dataset: {},
+    style: { setProperty() {}, removeProperty() {} },
+    toggleAttribute: (name, active) => active ? attributes.add(name) : attributes.delete(name),
+    hasAttribute: (name) => attributes.has(name),
+  };
+  const normal = 'max(1rem, var(--inset-titlebar-h, 0px))';
+  assert.equal(previewTop(root), normal);
+  for (const platform of ['win32', 'linux', 'darwin']) {
+    const insetRight = overlayButtons(platform) ? windowsInset(1) : 0;
+    globalThis.openfilmHost = { titlebar: { inset: 0, insetRight } };
+    applyStudioHost(root);
+    assert.equal(previewTop(root), platform === 'darwin' ? normal : '44px', platform);
+  }
 });
 
 test('the native window controls match the project and launcher titlebars', () => {

@@ -83,13 +83,16 @@ import { createExtensionDoor } from './extension-door.mjs';
 import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
 import { EXTENSION_WORDS } from './i18n/extension.mjs';
 import { LOCATE_BLENDER } from './i18n/locate-blender.mjs';
-import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
+import { MIN_ZOOM_LEVEL, macButtonsAt, overlayButtons, windowsButtonsHeight } from './titlebar.mjs';
 import { keepSoundUp } from './windows-sound.mjs';
 import { windowRect } from './page-zoom.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
 const mac = process.platform === 'darwin';
 const windows = process.platform === 'win32';
+/* Windows and Linux both draw their three window buttons over Studio's own top bar (titleBarOverlay, titlebar.mjs);
+   the window's frame is hidden there, Studio's top bar is the title bar */
+const buttonsOverlay = overlayButtons(process.platform);
 // Needed for Electron to deliver textures directly to an isolated Film
 // preload. All ordinary desktop capabilities remain main-frame only.
 const filmTextures = windows && process.arch === 'x64' && !!sharedTexture?.sendSharedTexture;
@@ -859,8 +862,8 @@ function openBench({ projectId, page = projectId, workbench, at = null, quiet = 
     backgroundColor: BACKGROUND[theme],
     /* the main window's frame: no title bar, Studio's top bar is it (titlebar.mjs) */
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: macButtonsAt(1) } : {}),
-    ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: { ...overlayColours(theme), height: windowsButtonsHeight(1) }, autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
-    ...(!mac && !windows ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    ...(buttonsOverlay ? { titleBarStyle: 'hidden', titleBarOverlay: { ...overlayColours(theme), height: windowsButtonsHeight(1) }, autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    ...(!mac && !buttonsOverlay ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
   const v = new WebContentsView({
     webPreferences: {
@@ -1132,12 +1135,12 @@ function syncWindowTheme() {
   theme = next;
   win?.setBackgroundColor(BACKGROUND[theme]);
   for (const v of views.values()) v.setBackgroundColor(BACKGROUND[theme]);
-  if (windows) win?.setTitleBarOverlay?.(overlayColours(theme));
+  if (buttonsOverlay) win?.setTitleBarOverlay?.(overlayColours(theme));
   for (const b of benchPages.values()) {
     if (b.window.isDestroyed()) continue;
     b.window.setBackgroundColor(BACKGROUND[theme]);
     b.view.setBackgroundColor(BACKGROUND[theme]);
-    if (windows) b.window.setTitleBarOverlay?.({ ...overlayColours(theme), height: windowsButtonsHeight(b.view.webContents.getZoomFactor()) });
+    if (buttonsOverlay) b.window.setTitleBarOverlay?.({ ...overlayColours(theme), height: windowsButtonsHeight(b.view.webContents.getZoomFactor()) });
   }
 }
 
@@ -1525,9 +1528,9 @@ async function start() {
     /* the 14 px buttons 10 px below the window's 1 px outline and 10 px above the bar's line (Studio's
        DESKTOP_TITLEBAR_HEIGHT, 36), 11 px in from the outline at the left; moved as the page is zoomed (desktop:zoom) */
     ...(mac ? { titleBarStyle: 'hiddenInset', trafficLightPosition: macButtonsAt(titlebarZoom) } : {}),
-    /* Windows: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
-    ...(windows ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
-    ...(!mac && !windows ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    /* Windows and Linux: no title bar either; its own buttons drawn over Studio's top bar, at its right, in its colors */
+    ...(buttonsOverlay ? { titleBarStyle: 'hidden', titleBarOverlay: overlayColours(theme), autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
+    ...(!mac && !buttonsOverlay ? { autoHideMenuBar: true, icon: here('../build/icon.png') } : {}),
   });
   if (state.maximized) win.maximize();
   launch.dismiss();
@@ -1653,14 +1656,14 @@ async function start() {
     if (bench) {
       if (!(zoom > 0) || bench.window.isDestroyed()) return;
       if (mac) bench.window.setWindowButtonPosition?.(macButtonsAt(zoom));
-      if (windows) bench.window.setTitleBarOverlay?.({ ...overlayColours(theme), height: windowsButtonsHeight(zoom) });
+      if (buttonsOverlay) bench.window.setTitleBarOverlay?.({ ...overlayColours(theme), height: windowsButtonsHeight(zoom) });
       placeBenchBrowser(bench);
       return;
     }
     if (!(zoom > 0) || zoom === titlebarZoom) return;
     titlebarZoom = zoom;
     if (mac) win.setWindowButtonPosition?.(macButtonsAt(zoom));
-    if (windows) win.setTitleBarOverlay?.(overlayColours(theme));
+    if (buttonsOverlay) win.setTitleBarOverlay?.(overlayColours(theme));
     placeBrowser();
   });
   /* the welcome was gone through, this version of it: never asked again, whatever address the page has next time */

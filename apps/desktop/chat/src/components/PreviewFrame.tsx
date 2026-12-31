@@ -102,7 +102,7 @@ export function PreviewFrame({
 
   return createPortal(
     <div className="fixed inset-0 z-[10100] flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm sm:p-8"
-      style={{ paddingTop: previewTop(navigator.platform), WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+      style={{ paddingTop: previewTop(), WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       onClick={onClose}>
       <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={name}
         className="relative isolate flex h-[min(900px,92dvh)] min-h-0 w-full max-w-[1480px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#191919] shadow-2xl outline-none"
