@@ -26,7 +26,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
-import { readStoreSync } from '../../src/store-file.mjs';
+import { readObjectStoreSync, readStoreSync } from '../../src/store-file.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -148,15 +148,10 @@ export function readPrefs() {
 export function writePrefs(patch) {
   const at = file();
   /* one strict read: a failure here must stop the change, never fall back to defaults and write them over the file */
-  const text = readStoreSync(at);
-  let raw = null;
-  if (text !== null) {
-    try { raw = JSON.parse(text); } catch { /* damaged */ }
-  }
-  const now = { ...prefsOf(raw), projectsFolder: chosenFolder('projectsFolder') };
+  const kept = readObjectStoreSync(at);
+  const now = { ...prefsOf(kept), projectsFolder: chosenFolder('projectsFolder') };
   const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
   const next = prefsOf({ ...now, ...asked, proxies: { ...now.proxies, ...(asked.proxies ?? {}) } });
-  const kept = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
   const { projectsFolder, ...own } = next;
   mkdirSync(studioHome(), { recursive: true });
   writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...own, proxies: { ...(/** @type {{ proxies?: object }} */ (kept).proxies ?? {}), ...next.proxies } }, null, 2)}\n`);

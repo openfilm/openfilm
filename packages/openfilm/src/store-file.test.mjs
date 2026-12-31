@@ -49,3 +49,41 @@ test('a shared preferences write keeps the file when it cannot be read', (t) => 
     } finally { rmSync(fresh, { recursive: true, force: true }); }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('plugin changes use one strict snapshot and keep other versions’ choices', async (t) => {
+  const { removePlugin, setPluginOn } = await import('./plugins.mjs');
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-plugin-prefs-'));
+  const at = join(home, 'prefs.json');
+  const before = { theme: 'dark', plugins: { cut: false, canvas: true, future: true } };
+  writeFileSync(at, JSON.stringify(before));
+  const read = fs.readFileSync;
+  let reads = 0, busy = false;
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
+  t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+    if (String(file) === at && (++reads === 2 || busy)) throw Object.assign(new Error('held'), { code: 'EBUSY' });
+    return read(file, ...rest);
+  });
+  syncBuiltinESMExports();
+  setPluginOn('browser', true, home);
+  assert.equal(reads, 1);
+  const installed = read(at, 'utf8');
+  assert.deepEqual(JSON.parse(installed), { theme: 'dark', plugins: { ...before.plugins, browser: true } });
+  busy = true;
+  assert.throws(() => removePlugin('browser', home), { code: 'EBUSY' });
+  assert.throws(() => setPluginOn('canvas', false, home), { code: 'EBUSY' });
+  assert.equal(read(at, 'utf8'), installed);
+  busy = false;
+  removePlugin('browser', home);
+  assert.deepEqual(JSON.parse(read(at, 'utf8')), before);
+});
+
+test('a damaged preferences file is never reset by a change', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-damaged-prefs-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const at = join(home, 'prefs.json');
+  for (const damaged of ['{"plugins":', 'null', '[]']) {
+    writeFileSync(at, damaged);
+    assert.throws(() => setSharedPrefs({ autoClean: true }, home));
+    assert.equal(readFileSync(at, 'utf8'), damaged);
+  }
+});

@@ -84,3 +84,23 @@ test('a saved color preset list that cannot be read keeps every preset and fails
     rmSync(other, { recursive: true, force: true });
   }
 });
+
+test('a damaged list cannot be overwritten or orphan and erase a stored LUT', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-damaged-color-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = dir;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const original = saveColorPreset({ name: 'Original', after: [LUT] }).preset;
+  const at = join(dir, 'color-presets', 'presets.json');
+  for (const damaged of [fs.readFileSync(at, 'utf8').slice(0, -2), '{}', '{"presets":[null]}']) {
+    fs.writeFileSync(at, damaged);
+    assert.throws(() => saveColorPreset({ name: 'New', layer: LAYER }), /left unchanged/);
+    assert.throws(() => renameColorPreset(original.id, 'Edited'), /left unchanged/);
+    assert.throws(() => deleteColorPreset(original.id), /left unchanged/);
+    assert.equal(fs.readFileSync(at, 'utf8'), damaged);
+    assert.equal(colorPresetFile(original.after[0].file), LUT.text);
+  }
+});

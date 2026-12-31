@@ -48,7 +48,7 @@ import { moveToTrash } from './trash.mjs';
 import { recycle } from './recycle-bin.mjs';
 import { countInstall } from './community-stats.mjs';
 import { serviceFetch } from './service-fetch.mjs';
-import { PLUGINS, tookPlaceOf } from '../../src/plugins.mjs';
+import { editPluginChoices, PLUGINS, tookPlaceOf } from '../../src/plugins.mjs';
 
 /**
  * OpenFilm's own index, the one Discover reads, from OpenFilm's service (community-index.mjs). This word names it where
@@ -860,11 +860,9 @@ async function installMoved(catalog, { counted = countInstall } = {}) {
       settled.push(id);
     } catch { /* tried again the next time the index is read */ }
   }
-  if (settled.length) {
-    const now = { .../** @type {Record<string, unknown>} */ (sharedPref('plugins') ?? {}) };
-    for (const id of settled) delete now[id];
-    setSharedPref('plugins', now);
-  }
+  if (settled.length) editPluginChoices((choices) => {
+    for (const id of settled) if (choices[id] === true) delete choices[id];
+  });
   return done;
 }
 

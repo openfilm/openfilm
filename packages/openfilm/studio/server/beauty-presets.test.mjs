@@ -103,3 +103,22 @@ test('a beauty preset list that cannot be read keeps every preset and fails the 
     rmSync(other, { recursive: true, force: true });
   }
 });
+
+test('a truncated beauty list blocks a save and a legacy array can still be edited', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-damaged-beauty-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = dir;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const at = join(dir, 'beauty-presets.json');
+  const input = { name: 'First', vars: { '--of-beauty-smooth': '0.4' } };
+  const { presets } = saveBeautyPreset(input);
+  const damaged = JSON.stringify({ presets }).slice(0, -1);
+  fs.writeFileSync(at, damaged);
+  assert.throws(() => saveBeautyPreset(input), /left unchanged/);
+  assert.equal(readFileSync(at, 'utf8'), damaged);
+  fs.writeFileSync(at, JSON.stringify(presets));
+  assert.equal(saveBeautyPreset({ ...input, name: 'Second' }).presets.length, 2);
+});

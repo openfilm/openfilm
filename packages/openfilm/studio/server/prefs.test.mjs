@@ -139,3 +139,18 @@ test('a preferences write whose read fails once does not rebuild from defaults o
     if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
   }
 });
+
+test('changing a preference preserves a truncated file for recovery', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'of-damaged-prefs-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = home;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const at = join(home, 'prefs.json');
+  const damaged = '{"theme":"dark","proxies":';
+  writeFileSync(at, damaged);
+  assert.throws(() => writePrefs({ autoVersions: true }), SyntaxError);
+  assert.equal(readFileSync(at, 'utf8'), damaged);
+});

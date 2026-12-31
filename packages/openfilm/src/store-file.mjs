@@ -17,3 +17,13 @@ export function readStoreSync(path) {
     throw error;
   }
 }
+
+/** A missing file can be created. Never replace malformed preferences with defaults.
+ * @param {string} path @returns {Record<string, unknown>} */
+export function readObjectStoreSync(path) {
+  const text = readStoreSync(path);
+  if (text === null) return {};
+  const raw = JSON.parse(text);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Expected a preferences object. The file was left unchanged.');
+  return raw;
+}
