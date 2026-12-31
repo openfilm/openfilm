@@ -1221,8 +1221,8 @@ async function renderPicture(args, opts, requestSurface, app) {
     // A later preview may have produced a long copy. Never join its chunks
     // to an earlier short encode, even if both start at the same source time.
     ...(gradeOrigins.size ? { gradeWindows: [...gradeOrigins.keys()].sort().map(k => [k, graded.get(k), gradeOrigins.get(k)]) } : {}),
-    // Keep D3D12 (4) and default WebCodecs (5) checkpoints separate across the metadata change.
-    ...(surface ? { surface: d3d12 ? 4 : 5, config: surface, intervals: chunks.map(c => [c.a, c.b]) } : {}),
+    // Neither backend can reuse a checkpoint made before we checked the original SPS colour fields.
+    ...(surface ? { surface: d3d12 ? 6 : 7, config: surface, intervals: chunks.map(c => [c.a, c.b]) } : {}),
     ...(process.platform === 'darwin' || process.platform === 'win32' ? { strictFootageDecode: 1 } : {}),
     ...(composing?.film.cudaFit ? { cudaFit: composing.film.cudaFit } : {}),
     ...(composing?.film.fullChroma ? { fullChroma: true } : {}),

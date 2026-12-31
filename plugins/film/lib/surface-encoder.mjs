@@ -316,6 +316,8 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
     const timescale = rate.num * (rate.den === 1 ? 1000 : 1);
     writer = ffmpeg(['-f', 'h264', '-r', ffmpegRate(rate), '-i', 'pipe:0', '-an', '-c:v', 'copy',
       '-bsf:v', surfaceMetadata(rate),
+      // The MP4 colr box may otherwise retain the input transfer even after the SPS is updated.
+      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-video_track_timescale', String(timescale), file], { input: true, signal });
     writer.done.catch(() => {});
     const pipe = writer.proc.stdin;

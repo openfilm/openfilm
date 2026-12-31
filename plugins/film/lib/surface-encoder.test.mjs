@@ -246,9 +246,9 @@ test('surface checks every original AVC colour declaration before the remux can 
       seek: async () => {}, referenceAt: async () => grey, progress() {} });
   };
   const missing = avc();
-  const srgb = avc('-bsf:v', 'h264_metadata=transfer_characteristics=13:matrix_coefficients=1');
-  assert.equal((await deliver(missing)).checks, 3);
-  assert.equal((await deliver(srgb)).checks, 3);
+  const partial = avc('-bsf:v', 'h264_metadata=transfer_characteristics=13:matrix_coefficients=1');
+  const srgb = avc('-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1');
+  for (const data of [missing, partial, srgb]) assert.equal((await deliver(data)).checks, 3);
   // The sampled frames (0, 2, 4) are neutral grey. A wrong range passes those comparisons but crushes
   // the shadows in between. Reject the conflict even with the browser's limited-range declaration.
   const full = avc('-vf', "drawbox=c=0x202020:t=fill:enable='eq(mod(n,2),1)',scale=in_range=tv:out_range=pc,format=yuv420p",
