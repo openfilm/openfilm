@@ -22,10 +22,10 @@ import { PluginBoundary } from '../extend/boundary';
 import { addCue, applyOps, assetDropInsert, assetRunInsert, assetRunMs, clipboardItemsOf, clipboardNow, compactScale, compoundFolder, compoundOf, createViewerZoom, cueRule, cutForClick, cutMovesOn, declarations, declared, dissolvedOf, editModelOf, exactRate, FILM_SUBTITLE_LANGUAGES, filmApi, filmClipKind, filmDocLoc, filmFrameBox, filmShape, filmSrcIsPage, filmSrcIsStill, filmSrcKind, filmTrackBadges, findTransitions, foldHeads, footageFps, frameMs, freshLink, headsOf, isLibraryText, layoutTracks, linkedIds, madeOfSpeech, magnetOn, mainTrackOf, missingStreams, nestedFilmSrc, otherStreams, parseFilmDocLoc, PARTS, pasteEdit, pendingDropOf, pictureCuts, placeCues, planAddStreams, planCutRange, planDetachAudio, planMove, planRippleTrim, planRoom, planSpeed, PLAYBACK_SPEED_MAX, Player, presetsOn, Preview, readMotion, readVtt, setCueRule, setTimecodeFps, shifted, slowestSpeed, snapToFrame, soundLaneHit, srcInto, srcOutOf, stepFrames, takesMotion, takesSpeed, textVars, TRANSITION_MS, untouchedSpeech, usePreviewPrefs, useFilmProblem, withIds, withMotion, withPendingBlocks, withPreset, withWords, writePreviewPref, writeVtt, type AssetDropTarget, type AssetLaneHit, type AssetRunInsert, type EditMode, type FilmBox, type FilmDoc, type FilmFrameId, type FilmInfo, type FilmOverride, type FilmTransition, type FilmValue, type MediaFacts, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type PendingDrop, type PlayedReport, type Preset, type PresetSlot, type PreviewHandle, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock, type TimelineClipboardItem, type TimelineTrack, type TransitionAsk, reverseTrimSource, canvasOfFilm, ofTrial, Tried, type EditModel, localMsOf, planEdges, sourceMsAt, type SpeedCurve, inLook, withVars, withDeclarations, clipboardTracksOf, pasteLane, trackByLane, type PasteTarget } from '@openfilm/film/page';
 import { clipAudio, clipRef, cutsOf, cutTrack, FILM, filmCommandOf, filmCommandOfRef, filmFrame, filmReference, filmRefOf, filmRefOfLink, isLibraryClip, isTextClip, layerRef, markRange, momentRef, onCut, orderedRange, placedGroup, rangeRef, regionRef, trackRef, withLibraryLook as withLook, type Clip, type ClipFrameSource, type Film, type FilmRange, type Op, type ProjectSettings, type FilmCommand, type FilmRef, isLibraryTitle } from '@openfilm/film/page';
 import { frameQueue, formatDuration, fromLibrary, libraryBox, type SavedGroupClip } from 'openfilm/studio';
-import { libraryItemOfClip } from '@openfilm/film/page';
+import { filmProgress, filmReceipt, libraryItemOfClip } from '@openfilm/film/page';
 import { CAPTION_DEFAULTS, captionPresetOf, JUMP_FRAMES, loopBack, playStart, shuttleRate, firstWords, varsOf, WORDS_AT, type CaptionsActions, type CaptionsMake, type ProjectFilm } from '@openfilm/film/page';
 import {
-  ApiError, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
+  ApiError, keepsakeScope, watchKeepsakeScope, appHost as studioHost, attachedBlocks, blockKey, blockScope, BUILT_IN, builtInItem, comboOf, currentKeymap,
   defaultTextWords, factsOfProbe, inNameOrder, isComputerFileDrag, itemByCid, keyAction, libraryDragItem,
   libraryUrl, makeMedia, mediaFetch, nameOf, openingTitleBox, openingTitleVars, pageUrl, parseCombo, parseLink, presetsPack, project, projectEvents, resourceKindOf,
   revealInLibrary, savedSources, saveToEntry, speakWords, useSavedLooks, srcHitsAsset, TEXT_COMPONENT, titleInFilm, type BlockPlace, type BlockRoom, type BlockSizer,
@@ -66,7 +66,6 @@ import { latestOnly } from '../lib/latest-only';
 import { apartOnTracks, stackClipEdit, toggleClipEdits, type ClipEdit } from '../lib/film-clip-edits';
 import { readTimelinePrefs, switchesOf, useTimelinePrefs } from '../lib/timeline-prefs';
 import { pastedStartMs, savedTailPaste, type TailPaste } from '../lib/timeline-scrub';
-import { setViewerVolume, useViewerVolume } from '../lib/viewer-volume';
 import { averageOf, sameShape, shownPoints, type SpeedPoint } from '../lib/speed-curve';
 import { filmSpeed, planRetime, planSpeeds, retimedLength, retimeRange, retimeVtt, slowestSpeeds } from '../lib/clip-retime';
 import { canChangeSpeed } from '../lib/clip-speed';
@@ -75,7 +74,7 @@ import { motionShown, type MotionShown } from '../lib/motion-shown';
 import { fadeMsOf, type FadeMs } from '../lib/clip-fade';
 import { transitionEverywhere, transitionOps, type TransitionRefusal, type TransitionState } from '../lib/transition-ops';
 import { hasSoundToDetach, volumeKeysOf, type VolumeKeys } from '../lib/clip-volume';
-import { loudnessOf, soundsAlike, soundsWith, soundVersions } from '../lib/clip-sound';
+import { loudnessOf, soundsAlike, soundsWith } from '../lib/clip-sound';
 import type { ClipSoundHost } from './ClipSoundSections';
 import { voiceChangeOps } from '../lib/voice-change';
 import { ChangeVoiceDialog } from './ChangeVoiceDialog';
@@ -148,8 +147,7 @@ import { idsIn, pastedElsewhere, pastedPage, withoutPaste, withPaste, type Paste
 import { pasteTargets, targetById } from '../lib/layer-paste-target';
 import { type PropsHost } from './PropertiesSection';
 import type { LayerPropsActions } from './FilmInspector';
-import { deliveryGainDb, deliveryLoudness, onDeliveryLoudness } from '../lib/delivery-loudness';
-import { clipFactsOf, filmLength, groupFilm, groupInsertAt, groupInsertOps, keyframesOps, linksOf, PRESET_ATTR, tuneOf, WHITE_SRC } from '@openfilm/film/page';
+import { clipFactsOf, filmLength, groupFilm, groupInsertAt, groupInsertOps, keyframesOps, linksOf, PRESET_ATTR, soundVersions, tuneOf, useDeliveryLoudness, WHITE_SRC } from '@openfilm/film/page';
 import { pageClips, pageMayHave, similarEdits } from '../lib/similar-layers';
 import { keyedBoxes, pieceMotion, piecesOf, saidInPage, shotInHand as wholeInHand, wholeMotion, type BoxChange } from '../lib/whole-shot';
 import type { MaskSession } from '../lib/stage-mask';
@@ -276,7 +274,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     folder, mediaSources, listing, mediaMade, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onImport,
     slots,
-    showWorkbench, keptOpen, workModes,
+    showWorkbench, showing, keptOpen, workModes,
     setRevealMedia, showFile, reveal, saveThings, folders, onLibraryDownloadFailed,
     title,
     arrangement, openBlock, openLibrary, libraryPane, renameProject,
@@ -361,6 +359,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     filmRef.current = value;
     if (!presented) preview.current?.update(value, head);
     if (kind === 'server') {
+      filmProgress(projectId, (session) => session.server(value));
       /* both are told from the film shown here (the person's edits in it), not the folder's last: an edit of theirs
          being written is no change, and what they took off themselves (a dip, for another transition) no one undid */
       /* the person's (their steps here): an agent's own overrides, a fade it wrote, are its to change */
@@ -376,7 +375,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
         setUndone((cur) => [...cur.filter((e) => !fresh.has(key(e))), ...fields.undone]);
       }
     }
-  }, []), (latest) => {
+  }, [projectId]), (latest) => {
     adoptFilm(latest);
     setFilmMissing((was) => (!latest.filmMissing ? null : was === 'none' ? 'none' : 'gone'));
   }, { presentOnDraw: true, editUnavailable: t('plugin.cut.project.filmBroken'), changedMeanwhile: t('plugin.cut.project.changedMeanwhile'), noFilmYet: () => filmNoneRef.current });
@@ -491,6 +490,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const t = player.current.time();
       /* looping: back to the start of what loops once its end is reached (a motion shown is played once) */
       const back = loopRef.current && triedFromRef.current == null ? loopBack(t * 1000, rangeNowRef.current, player.current.duration * 1000) : null;
+      filmProgress(projectId, (session) => {
+        if (document.hidden || !document.hasFocus() || stopAtRef.current || triedFromRef.current != null ||
+          !inFrontRef.current || player.current.rate !== 1) session.stop();
+        else session.tick(t, now, player.current.duration, player.current.muted || player.current.volume <= 0, back == null ? null : back / 1000);
+      });
       if (back != null) {
         stopAtRef.current = null;
         /* the player plays on from there: the preview is told its new line */
@@ -526,8 +530,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       frameQueue.put(tick, 'input', tick);
     };
     frameQueue.put(tick, 'input', tick);
-    return () => frameQueue.cancel(tick);
-  }, [pictureAt, playing]);
+    return () => {
+      frameQueue.cancel(tick);
+      filmProgress(projectId, (session) => session.stop());
+    };
+  }, [pictureAt, playing, projectId]);
 
   /* After a jump or a pause, cue the target picture before starting the audio clock. A later seek or pause can
      supersede the cue while the decoder is working. */
@@ -1014,6 +1021,17 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   }, []);
   React.useEffect(() => () => { if (inFrontRef.current) setTimecodeFps(30); }, []);
   const frameRate = React.useMemo(() => ({ fps: projectFps, fromFootage: settings?.fps == null, onChange: (fps: number) => patchSettings({ fps }) }), [projectFps, settings, patchSettings]);
+
+  const personal = React.useSyncExternalStore(watchKeepsakeScope, keepsakeScope, () => null);
+  React.useEffect(() => {
+    if (!personal || film.writing) return;
+    filmProgress(projectId, (session) => {
+      session.update({ fps: projectFps, spans, media: mediaFacts, sounds: info?.sounds ?? [], cues: cuesOf, outer: loaded?.outer }, film.film);
+    });
+  }, [personal, projectId, projectFps, spans, mediaFacts, info, cuesOf, film.film, film.writing, loaded?.outer]);
+  React.useEffect(() => {
+    if (ungraded) filmProgress(projectId, (session) => session.compare(timeRef.current / 1000));
+  }, [ungraded, projectId]);
 
   /* selection, by clip id: a block's own id is its place, and that changes when it moves */
   const lockedSelection = React.useMemo(() => new Set(timelineTracks.filter((tr) => tr.locked)
@@ -1857,10 +1875,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const draft = compoundOf(current as unknown as FilmValue, ids, ends, `${PARTS}/compound`);
     if (!draft) return null;
     try {
+      const record = filmReceipt(projectId);
       const { folder } = await filmApi.writePartFilm(projectId, 'compound', draft.film as unknown as Film);
       const made = compoundOf(filmRef.current as unknown as FilmValue, ids, ends, folder);
       if (!made) return null;
       const err = await edit(made.ops as Op[], clipStep('plugin.cut.history.stepCompound', ids));
+      if (!err && ids.length >= 2) record?.((session) => session.compound(folder));
       if (!err) setSelectedKeys([folder.split('/').pop()!]);
       return err;
     } catch (e) {
@@ -2285,7 +2305,8 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
    * its own (parts/<its name>) its clips as they were kept, laid out for this picture; named by it (PRESET_ATTR), so the
    * inspector offers its words and looks as a template's (TemplateFilmSection). Null, or why not.
    */
-  const insertWhole = React.useCallback(async (taken: { clips: SavedGroupClip[]; keyframes?: Record<string, string> }, name: string, at: number, track: Parameters<typeof groupInsertAt>[0]): Promise<string | null> => {
+  const insertWhole = React.useCallback(async (taken: { clips: SavedGroupClip[]; keyframes?: Record<string, string> }, name: string, at: number, track: Parameters<typeof groupInsertAt>[0], origin: string): Promise<string | null> => {
+    const record = filmReceipt(projectId);
     const part = name.trim() || 'preset';
     const { film: inner, length } = groupFilm(taken.clips, stageRef.current ?? { w: 1920, h: 1080 }, part, { keyframes: taken.keyframes });
     let folder: string;
@@ -2293,7 +2314,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     keepTemplateFilm(folder, inner);
     const before = new Set(blocksRef.current.flatMap((b) => (b.clipId ? [b.clipId] : [])));
     const failed = await edit([{ op: 'insert', clip: { src: `${folder}/film.html`, time: [0, length], attrs: { [PRESET_ATTR]: part } } as never, at, track: track ?? { insert: 0 } }] as never, 'plugin.cut.history.stepDrop');
-    if (!failed) pickNewClip(before);
+    if (!failed) { pickNewClip(before); record?.((session) => session.placePreset(origin, folder)); }
     return failed;
   }, [projectId, edit, pickNewClip]);
   /* the first picture put on a film that fits its footage (the draft panel's Ratio) gives the canvas its shape, in the
@@ -2327,7 +2348,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       let taken: SavedTaken;
       try { taken = await project(projectId).takeSaved(from); } catch (e) { return e instanceof Error ? e.message : String(e); }
       /* a group: its tracks new ones, where it was dropped */
-      if ('clips' in taken && taken.whole) return insertWhole(taken, file.name, plan.at, plan.track);
+      if ('clips' in taken && taken.whole) return insertWhole(taken, file.name, plan.at, plan.track, from);
       if ('clips' in taken) return edit(groupInsertOps(await templateClips(file.saved, taken.clips), plan.at, groupInsertAt(plan.track), editModel(), taken.keyframes), 'plugin.cut.history.stepDrop');
       if ('path' in taken) {
         const { saved: _from, ...rest } = file;
@@ -2474,18 +2495,21 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     };
   }, [editModel, edit, canvasFrom, film.undo, film.settled, showUndrawn]); // eslint-disable-line react-hooks/exhaustive-deps
   /* Files handed over by another workbench. Only a single video can bring an opening title. */
-  const receiveMedia = React.useCallback(async (list: WorkspaceResource[], show: boolean, openingTitle?: OpeningTitle) => {
+  const receiveMedia = React.useCallback(async (list: WorkspaceResource[], show: boolean, openingTitle?: OpeningTitle, fromCanvas?: boolean) => {
+    const record = fromCanvas ? filmReceipt(projectId) : undefined;
+    const prior = record ? filmRef.current?.tracks.flatMap((track) => track.clips.map((clip) => clip.id)) ?? [] : [];
     if (!list.length) { toast.show(t('plugin.cut.timeline.dropNotClip')); return; }
     for (const file of list) {
       const added = await addMedia(file, { openingTitle });
       if (!show && added) toast.show(t('plugin.cut.canvas.added'));
       if (show && !added) return;
     }
+    record?.((session) => session.canvas(prior, list.map((file) => file.path)));
     if (show) {
       toast.show(t('plugin.cut.canvas.cut.sent').replace('{n}', String(list.length)));
       showWorkbench('cut');
     }
-  }, [addMedia, t, toast]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [addMedia, projectId, t, toast]); // eslint-disable-line react-hooks/exhaustive-deps
   /*
    * A thing of Saved put on the timeline without a drag (its "+", Enter, the source viewer's `,` and `.`): brought into
    * the project first, then as a file of the project goes (`how`), or a clip as it was saved, at the playhead on the
@@ -2501,7 +2525,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     }
     /* a preset kept as one: one compound clip at the playhead, on a new track at the top */
     if ('clips' in taken && taken.whole) {
-      const failed = await insertWhole(taken, file.name, snapToFrame(timeRef.current) / 1000, { insert: 0 });
+      const failed = await insertWhole(taken, file.name, snapToFrame(timeRef.current) / 1000, { insert: 0 }, file.path);
       if (failed) toast.show(failed);
       return;
     }
@@ -2598,8 +2622,12 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   };
   /* tried again, it starts again */
   const [libraryTrialRound, setLibraryTrialRound] = React.useState(0);
-  /* playing, the film is what is watched: the try goes */
-  React.useEffect(() => { if (playing || keptOver) dismissLibraryPreview.current(); }, [playing, keptOver]);
+  /* The viewer stays mounted under other workbenches. Its previews play independently of the timeline
+     and the source viewer would still receive Space while hidden. */
+  const cutShown = showing === 'cut';
+  React.useLayoutEffect(() => { if (playing || !cutShown) dismissLibraryPreview.current(); }, [playing, cutShown]);
+  /* Only as Cut is left: a file picked while another workbench is shown is that one's to show, and stays picked. */
+  React.useLayoutEffect(() => { if (!cutShown) pickMedia(null); }, [cutShown]);
   /* A filter uses a single local layer page. Removing the clip leaves its page in this project. */
   const filterPages = React.useMemo(() => new Map<string, Extract<SavedTaken, { clip: unknown }>['clip']>(), [projectId]);
   /* the Library beside the film: a thing tried on it in the viewer, seen on the timeline where it would go, put in */
@@ -2609,7 +2637,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     edit, record: film.record, undo: () => { stageControl.current?.flushPending(); film.undo(); }, last: film.last,
     viewed: React.useMemo(() => (pickedMedia ? { path: pickedMedia.path, saved: pickedSaved } : null), [pickedMedia, pickedSaved]),
     view: (file, saved, sources) => { pickMedia(file, true); if (file) { setPickedSaved(saved); setPickedFar(sources ?? null); } },
-    pickNew: pickNewClip, away: !inFront || keptOver || previewPaused,
+    pickNew: pickNewClip, away: !inFront || !cutShown || previewPaused,
   });
   cutHandRef.current = cutHand;
   React.useEffect(() => setTrialShown(cutHand.shown), [cutHand.shown]);
@@ -2917,9 +2945,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     const endMs = Math.max(...kept.map((b) => b.endMs));
     const shape = { name, durationMs: Math.max(0, endMs - startMs), ...(w ? { w } : {}), ...(h ? { h } : {}) };
     try {
-      await project(projectId).save(one && !folder
+      const record = filmReceipt(projectId);
+      const paths = await project(projectId).save(one && !folder
         ? { clips: [{ id: one.clipId!, ...shape }], into: pack.path }
         : { groups: [{ ids: kept.map((b) => b.clipId!), ...shape, whole: true }], into: pack.path });
+      if (!one || folder) record?.((session) => paths.forEach((path) => session.keepPreset(path)));
     } catch (e) { toast.showError(e instanceof Error ? e.message : String(e)); return; }
     toast.show(t(wordsOnly ? 'plugin.cut.saved.presetText' : 'plugin.cut.saved.presetTemplate').replace('{name}', name), wordsOnly ? showText
       : { label: t('plugin.cut.saved.presetShow'), run: () => revealInLibrary('template', undefined, `library:ownpack:${pack.id}`) });
@@ -4320,6 +4350,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       };
       const before = check();
       if (typeof before === 'string') return before;
+      const record = filmReceipt(projectId);
       const step = await writeColorFiles(projectId, write.files);
       if (typeof step === 'string') return step;
       const clips = check();
@@ -4332,6 +4363,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       const ops: Op[] = along ? along(changed) : changed.length ? [{ op: 'props', edits: changed as never }] : [];
       const failed = ops.length ? await edit(ops, label, false, step) : (filmRecord(label ?? 'plugin.cut.history.stepEdit', step), null);
       if (failed) { await step.undo(); return failed; }
+      record?.((session) => session.grade([...its], write.files));
       for (const id of drawn) void preview.current?.stage?.('grade', { id, draft: { written: true } });
       return null;
     })()),
@@ -4744,29 +4776,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   /* a sound made again in place is heard as it is now, not as it was decoded */
   const soundVersion = React.useMemo(() => soundVersions(folder, mtimeOf, rawListing?.assets), [folder, mtimeOf, rawListing?.assets]);
   React.useEffect(() => { player.current.setVersions(soundVersion); }, [soundVersion]);
-  /* the preview heard at the loudness the film is delivered at (lib/delivery-loudness): as mixed (each sound as loud
-     as its file at its clip's volume, as the library plays it) until the person picks a target at export; then the
-     mix measured as it is (again once its sounds, or a file of theirs, change; a moment after the last change), turned
-     by the difference. As mixed, nothing is measured */
-  const [deliveryLufs, setDeliveryLufs] = React.useState(deliveryLoudness);
-  React.useEffect(() => onDeliveryLoudness(setDeliveryLufs), []);
-  const mixKey = React.useMemo(() => (info?.sounds.length
-    ? JSON.stringify([info.duration, info.sounds.map((s) => [s.src, s.stream, s.at, s.from, s.to, s.volume, s.speed, s.curve, s.reverse, s.fade, s.levels, s.chain, s.preservesPitch, soundVersion(s.src)])])
-    : ''), [info, soundVersion]);
-  const [mixLufs, setMixLufs] = React.useState<{ key: string; lufs: number | null } | null>(null);
-  const toTarget = deliveryLufs != null;
-  React.useEffect(() => {
-    if (!mixKey || !info || !toTarget) return undefined;
-    let live = true;
-    const sounds = info.sounds, duration = info.duration;
-    const wait = window.setTimeout(() => {
-      void filmApi.mixLoudness(projectId, sounds, duration).then((r) => { if (live) setMixLufs({ key: mixKey, lufs: r.lufs }); }, () => {});
-    }, 800);
-    return () => { live = false; window.clearTimeout(wait); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [projectId, mixKey, toTarget]);
-  /* while a change is measured, the last measure stands: the sound does not jump to as-mixed and back */
-  React.useEffect(() => { player.current.setDelivery(deliveryGainDb(deliveryLufs, mixKey ? mixLufs?.lufs : null)); }, [deliveryLufs, mixLufs, mixKey]);
+  useDeliveryLoudness(player, projectId, info, soundVersion);
   /* a clip's sound, as the inspector changes it: how it is now, a change tried heard as the film plays, how loud it is */
   const infoRef = React.useRef(info);
   infoRef.current = info;
@@ -5464,11 +5474,15 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
   });
   const coverLive = cover.live;
   const coverLiveOn = coverLive != null;
+  /** How loud the film is heard in full screen; the film and its exports keep their own levels. */
+  const [heard, setHeard] = React.useState({ volume: 1, muted: false });
   React.useEffect(() => {
     const onChange = () => {
       const active = document.fullscreenElement === stageFullRef.current && !!stageFullRef.current;
       if (!active && fullscreenScrubResume.current !== null) fullscreenScrubCommit(player.current.time() * 1000);
       setFullscreen(active);
+      /* only full screen has a volume: turned down there, the film is not left silent with nothing here to say so */
+      if (!active) setHeard({ volume: 1, muted: false });
     };
     document.addEventListener('fullscreenchange', onChange);
     return () => document.removeEventListener('fullscreenchange', onChange);
@@ -5477,13 +5491,19 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
     if (document.fullscreenElement) void document.exitFullscreen();
     else void stageFullRef.current?.requestFullscreen();
   }, []);
-  const { volume, muted } = useViewerVolume();
-  React.useLayoutEffect(() => { player.current.setVolume(volume); player.current.setMuted(muted); }, [volume, muted]);
+  const { volume, muted } = heard;
+  React.useLayoutEffect(() => {
+    const current = player.current;
+    const audible = !current.muted && current.volume > 0;
+    current.setVolume(volume);
+    current.setMuted(muted);
+    if (audible && (muted || volume === 0)) filmProgress(projectId, (session) => session.silence());
+  }, [projectId, volume, muted]);
   const sound = {
     volume, muted,
-    onVolume: (v: number) => setViewerVolume({ volume: v, muted: false }),
+    onVolume: (v: number) => setHeard({ volume: v, muted: false }),
     /* dragged down to nothing it is silent without being muted: unmuting it then is full volume */
-    onToggleMute: () => setViewerVolume(volume ? { volume, muted: !muted } : { volume: 1, muted: false }),
+    onToggleMute: () => setHeard(volume ? { volume, muted: !muted } : { volume: 1, muted: false }),
   };
   const [rate, setRateState] = React.useState(1);
   /** Play at this speed from now on (the viewer's playback settings, the full-screen player's). */
@@ -5980,11 +6000,11 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       hover: (reference) => setChatFilmRef(filmRefOf(reference)),
       draft: (references, numbers) => setDraftMarks(draftMarksOf(references.map(filmRefOf), numbers)),
       frame: (reference) => { const ref = filmRefOf(reference); return ref ? filmFrame(ref) : null; },
-      add: (paths, { show, openingTitle }) => {
+      add: (paths, { show, openingTitle, fromCanvas }) => {
         const { listing: listed } = forShell.current;
         const all = listed ? [...listed.files, ...listed.pages] : [];
         const files = paths.flatMap((path) => all.find((f) => f.path === path) ?? []);
-        void forShell.current.receiveMedia(files, show, paths.length === 1 ? openingTitle : undefined);
+        void forShell.current.receiveMedia(files, show, paths.length === 1 ? openingTitle : undefined, fromCanvas);
       },
       settle: () => forHistory.current.settle(),
       restored: () => forHistory.current.restored(),
@@ -6460,7 +6480,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                   </div>
                 ) : null}
                 {!previewPaused ? <div ref={setLibraryPreviewBar} data-library-preview-bar="" className="peer empty:hidden" /> : null}
-                <div data-project-player="" hidden={previewPaused || Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
+                <div data-project-player="" data-film-transport={inFront && (playing || preparingPlayback || recorder.state !== 'idle') ? 'busy' : undefined} hidden={previewPaused || Boolean(pickedMedia)} className="peer-[:not(:empty)]:hidden">
                   <ViewerBar
                     timeMs={timeMs}
                     clock={clock}
@@ -6477,7 +6497,6 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
                       speed: rate,
                       onSpeed: setSpeed,
                     }}
-                    sound={sound}
                     onFullscreen={toggleFullscreen}
                     extra={<>
                       <ViewerZoomButton store={viewerZoom} />

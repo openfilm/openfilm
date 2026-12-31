@@ -367,6 +367,53 @@ try {
   check(`a file that can run is kept only on the person's word; a download lands where they pick, marked as come from the web (${quarantined})`);
 
   await studio.screenshot({ path: join(dir, 'workbench.png') });
+
+  /* A closed workbench must release both the playing page and its background tabs. */
+  const openPage = async (path) => {
+    const url = `http://web.test:${port}${path}`;
+    await studio.evaluate(address => globalThis.openfilmNative.browser.open(address), url);
+    return webPage(url);
+  };
+  const playing = await openPage('/film?playing');
+  await playing.locator('video').evaluate(video => { video.loop = true; return video.play(); });
+  await playing.waitForFunction(() => document.querySelector('video').currentTime > 0);
+  assert.equal((await state()).tabs.length, 2);
+  await studio.locator('[data-close-workbench="browser"]').click();
+  await until('both web pages to close', () => local.isClosed() && playing.isClosed());
+  assert.deepEqual((await state()).tabs, []);
+  await studio.locator('[data-mode-option="browser"]').click();
+  await until('one fresh tab', async () => (await state()).tabs.length === 1);
+  assert.equal((await tab()).address.text, '');
+  check('closing Browser while a video plays destroys all its pages and reopening starts with one empty tab');
+
+  const behind = await openPage('/?behind');
+  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+  await studio.locator('[data-mode-option="cut"]').click();
+  await bench.waitFor({ state: 'hidden' });
+  assert.equal(behind.isClosed(), false);
+  await workbenchTab('cut').click({ button: 'right' });
+  await studio.locator('#ctxmenu-close-others').click();
+  await until('the hidden page to close', () => behind.isClosed());
+  assert.deepEqual((await state()).tabs, []);
+  check('switching editors keeps the browser open while Close Others releases its hidden pages');
+
+  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+  await studio.locator('[data-mode-option="browser"]').click();
+  const disabled = await openPage('/?disabled');
+  const turnBrowser = on => studio.evaluate(async on => (await fetch('/api/plugins/browser', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }),
+  })).status, on);
+  const placeAgain = () => studio.evaluate(bounds => globalThis.openfilmNative.browser.place(bounds), room);
+  assert.equal(await turnBrowser(false), 200);
+  await until('the disabled browser to close', () => disabled.isClosed());
+  await placeAgain();
+  assert.deepEqual((await state()).tabs, []);
+  assert.equal(await turnBrowser(true), 200);
+  await placeAgain();
+  assert.equal((await state()).tabs.length, 1);
+  assert.equal((await tab()).address.text, '');
+  check('a delayed layout cannot reopen a disabled browser, and enabling it starts fresh');
+
   assert.deepEqual(errors, []);
   console.log(`\n${passed.length} checks passed. Pictures and data: ${dir}`);
 } finally {

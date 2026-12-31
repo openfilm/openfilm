@@ -271,10 +271,7 @@ async function requestAction(action, input, project, say, signal) {
 export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false, agentSession, signal } = {}) {
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
-  // In an isolated shell, let Studio dispatch built-in project actions (including renderers
-  // that need a local server). App-only tools keep their own per-session door in the CLI.
-  const hosted = process.env.OPENFILM_STUDIO_SESSION && project && action.own && !action.where;
-  if (!apart && whereNow() === 'app' && (hosted || externalAction(action))) return requestAction(action, input, project, say, signal);
+  if (externalAction(action) && !apart && whereNow() === 'app') return requestAction(action, input, project, say, signal);
   if (externalAction(action) && !confirmed) {
     return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money: it runs once the person says so (confirmed).' : 'sends something out: it runs once that is said to be meant (confirmed).'}`] };
   }

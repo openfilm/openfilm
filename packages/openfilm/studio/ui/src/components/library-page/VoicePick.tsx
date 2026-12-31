@@ -8,7 +8,7 @@ import { useLanguage, useT } from '@/i18n';
 import { useLibraryFavorites } from '@/lib/library';
 import type { RoleVoice } from '@/lib/library-roles';
 import { answers } from '@/lib/library-search';
-import { useLibraryVoices, voiceKey, voiceLook, type LibraryVoice } from '@/lib/library-voices';
+import { pickedVoice, useLibraryVoices, voiceKey, voiceLook, type LibraryVoice } from '@/lib/library-voices';
 import { usePrivateVoices } from '@/lib/private-voices';
 import { voiceFinds } from '@/lib/voice-words';
 import { hear, stopHearing, usePlaying } from './listen';
@@ -30,7 +30,7 @@ export function useRoleVoice(voice: RoleVoice | undefined): Voice | null {
   return React.useMemo(() => {
     if (!voice) return null;
     if (voice.key.startsWith('my:')) { const one = mine.find(({ uid }) => `my:${uid}` === voice.key); return one ? ownVoiceThing(one) : null; }
-    const one = [...all?.voices ?? [], ...all?.legacy ?? []].find((each) => voiceKey(each) === voice.key);
+    const one = pickedVoice(all, (each) => voiceKey(each) === voice.key);
     return one ? voiceThing(one) : null;
   }, [voice, all, mine]);
 }

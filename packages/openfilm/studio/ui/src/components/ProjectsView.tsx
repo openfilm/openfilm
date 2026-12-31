@@ -1,4 +1,5 @@
 /** Project browser: sidebar folders, history, path, and direct file selection. */
+import { withAccount } from '@/lib/sign-in-gate';
 import React from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -924,7 +925,7 @@ export function ProjectsView({
                   examples={examples}
                   collapsed={examplesCollapsed}
                   onToggle={() => onToggleExamples?.()}
-                  onOpen={onOpenExample}
+                  onOpen={(example) => withAccount('community', () => onOpenExample(example))}
                   view={view}
                 />
               </div>

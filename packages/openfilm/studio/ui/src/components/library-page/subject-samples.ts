@@ -60,8 +60,8 @@ type Edges = `${number}% ${number}% ${number}% ${number}%`;
 interface Shown { src: string; view?: string; of?: Edges; alone?: 'half' | 'whole'; face?: number; name?: Said }
 export interface Sample { id: string; sort?: SubjectWord; name: Said; about?: Said; facts?: Readonly<Record<string, Said | string>>; voice?: RoleVoice; inks?: readonly string[]; pictures: readonly Shown[] }
 
-const doubao = (id: string, name: string): RoleVoice => ({ key: `voice:doubao/${id}_uranus_bigtts`, name });
-const warm = doubao('zh_female_qinqienv', '亲切女声');
+const doubao = (id: string, name: string): RoleVoice => ({ key: `voice:doubao/multi_${id}_v3_uranus_bigtts`, name });
+const warm = doubao('female_zhixingnv', '知性女声 3.0');
 /** What a cut picture is empty of, round what it is of. */
 const HOST: Edges = '0% 25.8% 0% 28.5%', HIKER: Edges = '3.1% 60.7% 0% 20.1%', SHOES: Edges = '10% 17% 12% 17%';
 
@@ -89,19 +89,19 @@ export const SAMPLES: Readonly<Record<SubjectType, readonly Sample[]>> = {
       pictures: [{ src: clay, view: 'front', of: '0% 44% 8% 14%' }, { src: clay, view: 'expression', of: '2% 46% 42% 20%', name: ['Blowing out candles', '吹蜡烛', 'ろうそくを吹く', '촛불 불기', 'Sopla las velas'] }, { src: clay, view: 'shot' }] },
   ],
   avatar: [
-    { id: 'shuyan', sort: 'sort_women', name: ['Shu Yan', '舒言', 'シュイエン', '수옌', 'Shu Yan'], voice: doubao('zh_female_wenrouxiaoya', '温柔小雅'), pictures: [{ src: shuyan, view: 'shot' }],
+    { id: 'shuyan', sort: 'sort_women', name: ['Shu Yan', '舒言', 'シュイエン', '수옌', 'Shu Yan'], voice: doubao('female_wenrouxiaoya', '温柔小雅 3.0'), pictures: [{ src: shuyan, view: 'shot' }],
       facts: { good: ['Book talk', '读书分享', '読書の話', '책 이야기', 'Lecturas'], tone: ['Gentle', '温柔', 'やさしい', '다정한', 'Suave'] } },
-    { id: 'chenyuan', sort: 'sort_men', name: ['Chen Yuan', '陈远', 'チェンユエン', '천위안', 'Chen Yuan'], voice: doubao('zh_male_dongfanghaoran', '东方浩然'), pictures: [{ src: chenyuan, view: 'shot' }],
+    { id: 'chenyuan', sort: 'sort_men', name: ['Chen Yuan', '陈远', 'チェンユエン', '천위안', 'Chen Yuan'], voice: doubao('male_ruyayichen', '儒雅逸辰 3.0'), pictures: [{ src: chenyuan, view: 'shot' }],
       facts: { good: ['News', '资讯播报', 'ニュース', '뉴스', 'Noticias'], tone: ['Steady', '沉稳', '落ち着いた', '차분한', 'Sereno'] } },
-    { id: 'xiaoman', sort: 'sort_women', name: ['Xiaoman', '小满', 'シャオマン', '샤오만', 'Xiaoman'], voice: doubao('zh_female_kailangjiejie', '开朗姐姐'), pictures: [{ src: xiaoman, view: 'shot' }],
+    { id: 'xiaoman', sort: 'sort_women', name: ['Xiaoman', '小满', 'シャオマン', '샤오만', 'Xiaoman'], voice: doubao('female_huoliyingxiao_nv', '活力小满 3.0'), pictures: [{ src: xiaoman, view: 'shot' }],
       facts: { good: ['Products', '产品介绍', '商品紹介', '제품 소개', 'Productos'], tone: ['Lively', '活泼', '元気な', '활기찬', 'Animado'] } },
-    { id: 'aheng', sort: 'sort_men', name: ['Aheng', '阿衡', 'アーホン', '아헝', 'Aheng'], voice: doubao('zh_male_m191', '云舟'), pictures: [{ src: aheng, view: 'shot' }],
+    { id: 'aheng', sort: 'sort_men', name: ['Aheng', '阿衡', 'アーホン', '아헝', 'Aheng'], voice: doubao('male_m191', '云舟 3.0'), pictures: [{ src: aheng, view: 'shot' }],
       facts: { good: ['Home design', '家装设计', 'インテリア', '인테리어', 'Interiorismo'], tone: ['Expert', '专业', '専門的な', '전문적인', 'Experto'] } },
     { id: 'qiaoan', sort: 'sort_women', name: ['Qiao An', '乔安', 'チャオアン', '차오안', 'Qiao An'], voice: warm, pictures: [{ src: qiaoan, view: 'shot' }],
       facts: { good: ['Lessons', '知识讲解', '解説', '강의', 'Clases'], tone: ['Warm', '亲切', '親しみやすい', '친근한', 'Cercano'] } },
-    { id: 'zhouye', sort: 'sort_men', name: ['Zhou Ye', '周野', 'ジョウイエ', '저우예', 'Zhou Ye'], voice: doubao('zh_male_yangguangqingnian', '阳光青年'), pictures: [{ src: zhouye, view: 'shot' }],
+    { id: 'zhouye', sort: 'sort_men', name: ['Zhou Ye', '周野', 'ジョウイエ', '저우예', 'Zhou Ye'], voice: doubao('male_yangguangqingnian', '阳光青年 3.0'), pictures: [{ src: zhouye, view: 'shot' }],
       facts: { good: ['Everyday life', '生活分享', '暮らし', '일상', 'Vida diaria'], tone: ['Lively', '活泼', '元気な', '활기찬', 'Animado'] } },
-    { id: 'xiaolu', sort: 'sort_women', name: ['Xiaolu', '小鹿', 'シャオルー', '샤오루', 'Xiaolu'], voice: doubao('zh_female_qingxinnvsheng', '清新女声'), pictures: [{ src: xiaolu, view: 'shot' }],
+    { id: 'xiaolu', sort: 'sort_women', name: ['Xiaolu', '小鹿', 'シャオルー', '샤오루', 'Xiaolu'], voice: doubao('female_tuanzi', '团子 3.0'), pictures: [{ src: xiaolu, view: 'shot' }],
       facts: { good: ['Home café', '咖啡日常', 'おうちカフェ', '홈카페', 'Café en casa'], tone: ['Warm', '亲切', '親しみやすい', '친근한', 'Cercano'] } },
   ],
   place: [

@@ -2,6 +2,7 @@
  * Exports run on this machine, in Studio's server (plugins/film/server/exports.mjs): the dialog queues them, the tray
  * follows them (the project's event stream says every change of a job), cancels them, and opens what they made.
  */
+import { receipt } from './keepsake-live.ts';
 import type { FilmFrameFill, FilmFrameId } from './film-frame';
 import type { ExportQuality, ExportVideoCodec } from './export-spec';
 
@@ -196,14 +197,25 @@ export async function probeFps(projectId: string, path: string): Promise<number 
 
 /** Queue exports, all or none. `folder`: where to write them (absolute, or ~/…); missing = the default folder. */
 export async function startExports(projectId: string, jobs: readonly ExportRequest[], folder?: string, filmRev?: string): Promise<ExportJob[]> {
+  const record = receipt(projectId);
+  let queue: ((jobs: ExportJob[]) => void) | undefined;
+  record?.((session) => {
+    const snapshots = jobs.map((ask) => session.capture(ask));
+    queue = (results) => results.forEach((job, index) => session.queue(job.id, snapshots[index] ?? null, jobs[index]));
+  });
   const body = await call<{ exports: ExportJob[] }>(endpoint(projectId), { method: 'POST', json: { jobs, folder, filmRev } });
+  record?.(() => queue?.(body.exports));
   return body.exports;
 }
 
 /** A failed export asked again as it was, to the same folder and name: it goes on from the parts it finished. Asked
  * twice, the export it was asked again as. */
 export async function exportAgain(projectId: string, jobId: string): Promise<ExportJob> {
+  const record = receipt(projectId);
+  let queued: ((job: ExportJob) => void) | undefined;
+  record?.((session) => { queued = session.retry(jobId); });
   const body = await call<{ export: ExportJob }>(`${endpoint(projectId)}/${encodeURIComponent(jobId)}/again`, { method: 'POST', json: {} });
+  record?.(() => queued?.(body.export));
   return body.export;
 }
 

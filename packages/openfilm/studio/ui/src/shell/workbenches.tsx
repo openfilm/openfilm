@@ -103,9 +103,6 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   /* a plugin's surface: shown in the place the shell holds for none of its own (neither put in the page with it nor kept) */
   const surface = nowShown != null && keptOpen == null && !isWithPage(nowShown, plugins) ? nowShown : null;
 
-  /* what plays stops as another element is shown over it (the canvas over the edit) */
-  const showingRef = React.useRef({ showing, plugins });
-  showingRef.current = { showing, plugins };
   const windowProject = React.useRef(windowProjectId);
   windowProject.current = windowProjectId;
   const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }) => {
@@ -114,8 +111,6 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
        there, in front (its tab is there) */
     if (ownWindow()) return;
     if (awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
-    const now = showingRef.current;
-    if (now.showing != null && drawnBy(name, now.plugins) !== now.showing) wiringStore.get()?.pause?.();
     setChoice(previous => ({
       projectId, conversation, name,
       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),

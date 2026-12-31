@@ -8,7 +8,7 @@
  */
 import React from 'react';
 import { ArrowUp, Check, ChevronDown, Grid3x3, Link2, Link2Off } from 'lucide-react';
-import { ProviderMark } from 'openfilm/studio/ui';
+import { ModelMark } from 'openfilm/studio/ui';
 import { useT } from 'openfilm/studio/react';
 import { CanvasModal } from './libraries';
 
@@ -310,7 +310,7 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
             <div className="relative shrink-0 self-end">
               <button type="button" onClick={() => setModelsOpen((v) => !v)}
                 className="flex h-9 items-center gap-1.5 rounded-[10px] px-2.5 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">
-                <ProviderMark id={picked.via} size={15} /><span className="max-w-[180px] truncate">{picked.name}</span><ChevronDown size={13} />
+                <ModelMark modelKey={picked.key} size={15} /><span className="max-w-[180px] truncate">{picked.name}</span><ChevronDown size={13} />
               </button>
               {modelsOpen ? (
                 /* the popup menu (globals.css .of-menu) */
@@ -318,7 +318,7 @@ export function ExpandEditor({ src, models, model: firstModel, onClose, onMake }
                   {models.map((m) => (
                     <button key={m.key} type="button" onClick={() => { setModelKey(m.key); setModelsOpen(false); }}
                       data-two-line={!m.mask ? '' : undefined} className="of-menu-item">
-                      <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span>
+                      <span className="of-menu-icon"><ModelMark modelKey={m.key} size={15} /></span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate">{m.name}</span>
                         {!m.mask ? <span className="of-menu-sub truncate">{t('plugin.canvas.canvas.expand.cannot')}</span> : null}

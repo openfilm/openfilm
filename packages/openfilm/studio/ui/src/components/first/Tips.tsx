@@ -19,6 +19,7 @@ const POINTED: Readonly<Record<Point, () => readonly About[]>> = {
     const { ready, files } = libraryWall();
     return !ready ? [] : files.length ? [{ at: '[data-library-page] [data-library-column] [data-library-add]', side: 'over', words: 'put' }, { at: '[data-library-page] [data-library-add]', side: 'under', words: 'put' }] : [{ at: '[data-library-hello] [data-first-from]', side: 'under', words: 'hello' }];
   },
+  make: () => [{ at: '[data-library-page] [data-library-make]', side: 'over', words: 'make' }],
   send: () => [{ at: '[data-home-send]:not(:disabled), [data-composer-action]:not(:disabled)', side: 'over', words: 'send' }],
   ring: () => [{ at: '[data-film-picture]', side: 'in', words: 'ring' }, { at: '[data-mark-picture]', side: 'over', words: 'ringStudio' }],
   save: () => [{ at: '[data-plugin-tool$=":export"], [data-film-export]', side: 'under', words: 'save' }],

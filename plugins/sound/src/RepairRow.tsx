@@ -1,12 +1,12 @@
 import * as React from 'react';
 import { Pause, Play } from 'lucide-react';
-import { audioRepairOf, type AudioRepair } from '@openfilm/film/page';
-import { pluginApi } from 'openfilm/studio';
+import { filmReceipt, audioRepairOf, type AudioRepair } from '@openfilm/film/page';
+import { keepsakeScope, pluginApi } from 'openfilm/studio';
 import { usePageInFront, useProject, useT } from 'openfilm/studio/react';
 import { Fold, Note, Progress, Segmented, SliderField, ToggleRow, fieldStyles, type CutAudioClip, type CutState, type cut } from 'openfilm/workbench/cut';
 import { applyRepair, applyingKey, forget, keepRepair, useApplying, wentWrong } from './lib/applying';
 import { Audition } from './lib/audition';
-import { channels, profiles, sourceWindow, unpack, type Channel, type Preview, type RepairSettings, type Sample, type Scene } from './lib/repair';
+import { channels, profiles, RepairComparison, sourceWindow, unpack, type Channel, type Preview, type RepairSettings, type Sample, type Scene } from './lib/repair';
 
 type Props = { editor: typeof cut; plugin: string; now: CutState };
 
@@ -56,6 +56,21 @@ function ClipRepair({ editor, plugin, now, chosen, repair, missing }: Props & { 
   React.useEffect(() => { if (now.playing || !visible) player.pause(); }, [player, now.playing, visible]);
   React.useEffect(() => { player.mix(mode, settings.denoise); }, [player, mode, settings.denoise]);
 
+  /* Hearing the removed sound and then the result belongs to the same sample and settings. Neither a
+     mode click nor a suspended audio clock is a listen. Only a successful full repair can consume this. */
+  const [comparison] = React.useState(() => new RepairComparison());
+  const settingKey = JSON.stringify(settings);
+  const audible = player.playing && visible;
+  React.useEffect(() => {
+    const scope = keepsakeScope();
+    if (!scope || !audible || !sample || !document.hasFocus() || mode === 'originalSound') return;
+    const from = player.time;
+    const timer = window.setTimeout(() => {
+      if (scope !== keepsakeScope() || document.hidden || !document.hasFocus()) return;
+      comparison.heard(mode, sample, scope, settingKey, player.time - from);
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [audible, comparison, mode, player, sample, settingKey]);
   const quiet = () => { window.clearTimeout(timer.current); task.current?.abort(); player.pause(); setLoading(false); setError(''); forget(applyingKey(projectId, chosen.id)); };
   /** A passage at the playhead (or the one listened to, worked out again), heard. */
   const listen = async (value: RepairSettings, again = false) => {
@@ -96,7 +111,10 @@ function ClipRepair({ editor, plugin, now, chosen, repair, missing }: Props & { 
   };
   const apply = () => {
     quiet();
-    void applyRepair({ plugin, editor, projectId, clip: chosen, was: repair?.src, settings, revision: sample?.revision, words: w });
+    const compared = comparison.matched(sample, keepsakeScope(), settingKey);
+    const record = compared ? filmReceipt(projectId) : undefined;
+    void applyRepair({ plugin, editor, projectId, clip: chosen, was: repair?.src, settings, revision: sample?.revision, words: w,
+      kept: () => { if (compared) record?.((session) => session.repair(compared.removedMs, compared.cleanedMs)); } });
   };
   const play = () => { if (player.playing) player.pause(); else if (sample) { editor.pause(); player.play(); } else void listen(settings); };
 

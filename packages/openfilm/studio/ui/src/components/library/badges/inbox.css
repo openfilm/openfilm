@@ -1,0 +1,69 @@
+/* Nothing is in the title bar until a badge has come, and then all editor actions stay clickable beside the notice. */
+.of-inbox-slot { min-width:0; flex:0 1 auto; display:flex; align-items:center; -webkit-app-region:no-drag; app-region:no-drag }
+.of-inbox-slot:empty { width:0 }
+/* Out of the row with nothing to say, so no gap of the bar is kept for it. It stays there to be measured. */
+.of-inbox-slot:not([data-home]):not(:has(.of-inbox-note:not([hidden]))) { position:absolute;pointer-events:none }
+.of-inbox-slot[data-home] { position:fixed; right:calc(var(--titlebar-right-x,0px) + 97px); top:14px; z-index:5; max-width:calc(100% - 280px) }
+[data-host-titlebar-right] .of-inbox-slot[data-home] { top:3px;right:calc(var(--titlebar-right-x) + 89px) }
+.of-inbox-slot[data-home]:has(.of-inbox-note:not([hidden])) ~ * [data-home-inspiration] { --tab-top:48px }
+.of-inbox-slot[data-editor], [data-side-page-bar] > .of-inbox-slot { margin-left:auto }
+[data-chat-start] > .of-inbox-slot { margin-right:6px }
+/* Leave room for the folder title and Add button beside the measured search field. */
+[data-library-corner] .of-inbox-slot {
+  margin-left:8px;
+  max-width:max(100px,calc(100cqi - var(--folders-w,0px) - var(--bar-end) - var(--finder-w,0px) - 168px));
+}
+@container library-page (width < 1240px) {
+  [data-library-corner] .of-inbox-grade {position:absolute;clip-path:inset(50%)}
+  [data-library-corner] .of-inbox-open {gap:4px}
+}
+.of-inbox-slot[data-editor]:has(.of-inbox-note:not([hidden])) + [data-workbench-actions] { margin-left:0 }
+.of-inbox-slot > div { min-width:0;max-width:100% }
+.of-inbox-slot[data-chat] { display:none }
+[data-editor-hidden] .of-inbox-slot[data-chat] { display:flex; margin-left:auto }
+.of-inbox-root { --tint:255,211,133;--light:253,177,51;position:relative;display:flex;align-items:center;min-width:0;min-height:27px;max-width:min(344px,26vw,100%);font:500 12px/1.35 Inter,system-ui,sans-serif;flex:none }
+.of-inbox-root [hidden] { display:none!important }
+.of-inbox-root :is(button,span,img,canvas,div,i) { box-sizing:border-box }
+.of-inbox-root button { background:none;border:none;padding:0;margin:0;font:inherit;cursor:pointer;color:inherit;-webkit-app-region:no-drag;app-region:no-drag }
+.of-inbox-root button:focus-visible { outline:2px solid rgb(var(--tint));outline-offset:-2px }
+.of-inbox-note[data-kind=secret] { --tint:222,204,255;--light:163,108,255 }
+.of-inbox-note[data-kind=bronze] { --tint:243,192,155;--light:215,126,75 }
+.of-inbox-note[data-kind=silver] { --tint:212,232,255;--light:146,182,236 }
+.of-inbox-note[data-kind=special] { --tint:136,234,228;--light:45,206,204 }
+.of-inbox-note { display:flex;position:relative;overflow:hidden;isolation:isolate;color:#fffaf2;min-width:0;max-width:100%;height:30px;border-radius:10px;background:radial-gradient(ellipse 55% 175% at 5% 0%,rgba(var(--light),.25),transparent),linear-gradient(115deg,#202023,#151619);box-shadow:inset 0 0 0 1px rgba(var(--tint),.23),inset 0 1px 1px rgba(var(--tint),.18);transform-origin:right center }
+.of-inbox-note[data-kind=secret] { background:radial-gradient(ellipse 64% 154% at 7% 0%,#67478780,transparent),linear-gradient(120deg,#201b30,#171724) }
+.of-inbox-note .of-inbox-open { display:flex;gap:8px;align-items:center;padding:0 9px 0 4px;white-space:nowrap;line-height:1.4;min-width:0;border-radius:inherit }
+.of-inbox-open:hover { background:#ffffff08 }
+.of-inbox-chip { flex:none;display:grid;place-items:center;width:29px;height:29px;filter:drop-shadow(0 2px 2px #0005) }
+.of-inbox-chip>* { grid-area:1/1;width:100%;height:100%;object-fit:contain }
+.of-inbox-grade { flex:none;max-width:50%;color:rgb(var(--tint));font-size:11px;font-weight:500 }
+.of-inbox-title,.of-inbox-grade { text-overflow:ellipsis;white-space:nowrap;overflow:hidden }
+.of-inbox-title { font-size:12.5px;letter-spacing:.018em;font-weight:600 }
+.of-inbox-arrow { width:6px;height:6px;border:solid #ffffff85;border-width:1px 1px 0 0;transform:rotate(45deg);margin:0 2px;flex:none }
+.of-inbox-note .of-inbox-hide { opacity:0;position:absolute;right:1px;top:50%;transform:translateY(-50%);height:24px;width:24px;font:16px/1 system-ui;color:#ffffffe3;border-radius:50%;cursor:pointer }
+.of-inbox-note:is(:hover,:focus-within) .of-inbox-hide { opacity:1 }
+.of-inbox-note:is(:hover,:focus-within) .of-inbox-arrow { opacity:0 }
+.of-inbox-flecks,.of-inbox-glint { position:absolute;pointer-events:none }
+.of-inbox-flecks { width:120px;height:36px;top:-3px;left:0 }
+.of-inbox-glint { inset:0;transform:translateX(-100%);background:linear-gradient(110deg,transparent 33%,rgba(var(--tint),.14) 48%,transparent 59%);mix-blend-mode:screen }
+.of-inbox-status { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);pointer-events:none }
+[data-home] .of-inbox-root { max-width:min(385px,38vw) }
+@media(max-width:900px){
+ .of-inbox-root{max-width:23vw}
+ .of-inbox-note .of-inbox-open {gap:6px}
+ .of-inbox-grade {position:absolute;clip-path:inset(50%)}
+}
+@media(max-width:650px){
+ .of-inbox-root{max-width:32px}
+ .of-inbox-note {position:absolute;right:0;top:calc(100% + 8px);width:max-content;max-width:min(82vw,315px);height:48px;border-radius:14px;box-shadow:0 6px 16px #0005,inset 0 0 0 1px rgba(var(--tint),.28)}
+ .of-inbox-note .of-inbox-grade {position:static;clip-path:none}
+ .of-inbox-note .of-inbox-chip{width:40px;height:40px}
+ .of-inbox-note .of-inbox-hide {opacity:1}
+ .of-inbox-note .of-inbox-arrow {opacity:0}
+}
+@media(prefers-reduced-motion:no-preference) {
+ .of-inbox-note[data-arriving] { animation:of-inbox-arrive .48s cubic-bezier(.19,.84,.22,1) both }
+ .of-inbox-note[data-arriving] .of-inbox-glint { animation:of-inbox-glow 1.6s .24s ease both }
+}
+@keyframes of-inbox-arrive { from{opacity:0;transform:translateX(14px) scale(.94)}to{opacity:1;transform:none} }
+@keyframes of-inbox-glow {to{transform:translateX(100%)}}

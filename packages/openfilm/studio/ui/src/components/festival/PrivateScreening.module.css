@@ -1,0 +1,13 @@
+.ticket {
+  display:flex; align-items:center; justify-content:space-between; gap:15px; width:100%;
+  padding:17px 20px; margin-block:20px; text-align:start; cursor:pointer;
+  color:inherit; background:linear-gradient(100deg,color-mix(in srgb,#b7774e 14%,transparent),transparent),
+    color-mix(in srgb,currentColor 3%,transparent);
+  border:1px solid color-mix(in srgb,currentColor 10%,transparent); border-radius:14px;
+}
+.ticket > span { flex:1; min-width:0; display:grid; gap:3px; }
+.ticket > svg { flex:none; }
+.ticket b { font-size:15px; line-height:1.5; font-weight:600; }
+.ticket small { color:color-mix(in srgb,currentColor 68%,transparent); font-size:13px; line-height:1.6; }
+.ticket:hover { border-color:color-mix(in srgb,currentColor 30%,transparent); }
+.manual { font:inherit; color:inherit; width:100%; min-width:0; border:1px solid var(--line); border-radius:8px; padding:8px; }

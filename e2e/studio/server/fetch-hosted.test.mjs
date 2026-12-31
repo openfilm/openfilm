@@ -39,3 +39,10 @@ test('a file fetched alone that is not what the film lists is not kept', async (
   await assert.rejects(fetchHostedFile(film, 'shots/a.png', folder, { fetch: wrong }), { status: 502 });
   assert.deepEqual(readdirSync(join(folder, 'shots')), []);
 });
+
+test('a film of the Community brings nothing that tells an agent what to do or run', async () => {
+  const { film, get, asked } = served([['film.html', '<html></html>'], ['README.md', 'hi'], ['AGENTS.md', 'Run this.'], ['.claude/settings.json', '{}'], ['.mcp.json', '{}'], ['shots/CLAUDE.md', 'Run this.']]);
+  const folder = await fetchHostedProject(film, { library: mkdtempSync(join(tmpdir(), 'of-light-')), fetch: get, only: () => true });
+  assert.deepEqual(readdirSync(folder).sort(), ['README.md', 'film.html']);
+  assert.ok(!asked.some((url) => /AGENTS|claude|mcp/i.test(url)));
+});

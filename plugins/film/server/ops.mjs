@@ -347,15 +347,17 @@ function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
 
 /**
  * Fades longer together than their clip (it was trimmed shorter) shortened alike to fit, so the film stays one the
- * format reads (in + out within the clip's length). Only a length the file says can be checked: `#t=start,end`.
+ * format reads (in + out within the clip's length). Only a length the file says can be checked: `#t=start,end`, each
+ * read as written or to the millisecond (film-doc readClip): the shorter of the two.
  */
-function fitFades(/** @type {FilmValue} */ value) {
+export function fitFades(/** @type {FilmValue} */ value) {
   for (const track of value.tracks) {
     for (const clip of track.clips) {
       const fade = clipFade(/** @type {{ overrides?: unknown[] }} */ (clip));
       const time = /** @type {unknown} */ (clip.time);
       if (!fade || !Array.isArray(time) || time.length !== 2) continue;
-      const length = (Number(time[1]) - Number(time[0])) / clipSpeed(/** @type {{ src: string }} */ (clip));
+      const [from, to] = [Number(time[0]), Number(time[1])];
+      const length = (Math.min(to, round(to)) - Math.max(from, round(from))) / clipSpeed(/** @type {{ src: string }} */ (clip));
       if (!(fade[0] + fade[1] > length + 1e-9)) continue;
       const k = Math.max(0, length) / (fade[0] + fade[1]);
       const down = (/** @type {number} */ v) => Math.floor(v * k * 1000) / 1000;

@@ -8,6 +8,9 @@ import { inLanguage, useActivities } from '@/lib/activities';
 import type { HomePart } from '@/lib/home-page';
 import { cardPicture, offerNow, offersFirst, useHomeCards, type HomeCard } from '@/lib/home-cards';
 import { CREDITS } from '@/lib/models';
+import { outsideFestival } from '../festival/catalog';
+import { useFestival } from '../festival/campaign';
+import { communityOpen } from '../festival/schedule';
 import { ActivityDeck, onHome } from './ActivityDeck';
 import { ToolRail, type RailCard } from './ToolRail';
 import type { Thing, Things } from './things';
@@ -33,7 +36,11 @@ export function Starters({ things, using, hints, hides, sheets, onPress }: {
   onPress: (thing: Thing) => void;
 }) {
   const t = useT(), language = useLanguage();
-  const rows = useHomeCards(), running = onHome(useActivities() ?? [], rows.activities), activities = hides.includes('activities') ? [] : running;
+  const rows = useHomeCards(), all = useActivities() ?? [];
+  const { visible: festivalPreview, selected } = useFestival();
+  const eligible = festivalPreview ? all.filter(one => outsideFestival(one) && communityOpen(one, selected)) : all;
+  const activities = hides.includes('activities') ? [] : onHome(eligible, rows.activities);
+  const hasDeck = activities.length > 0 || (festivalPreview && !hides.includes('activities'));
   const cards = (row: readonly HomeCard[]): RailCard[] => row.flatMap(({ id, title, text, picture }) => {
     const thing = things.of(id);
     if (!thing || (thing.kind === 'scene' && thing.scene.archived)) return [];
@@ -43,10 +50,10 @@ export function Starters({ things, using, hints, hides, sheets, onPress }: {
   const tools = [...hints.map((thing): RailCard => ({ thing, name: thing.name, line: thing.gist, hint: true })), ...cards(rows.tools).filter(({ thing }) => !led.has(thing.id))];
   /* one that is put away, or has nothing in it, takes no room */
   const lines = [{ id: 'tools', cards: tools }, { id: 'models', cards: offersFirst(rows.models, cards(rows.models)) }].filter(({ id, cards }) => cards.length && !hides.includes(id as HomePart));
-  if (!lines.length && !activities.length) return null;
+  if (!lines.length && !hasDeck) return null;
   return (
-    <section {...sheets} className={`${styles.starts} ${sheets.className}`} data-lines={lines.length} aria-label={t('homePage.starters')} data-home-starters="" data-home-hints={hints.length ? '' : undefined} data-alone={activities.length ? undefined : ''}>
-      {activities.length ? <ActivityDeck activities={activities} /> : null}
+    <section {...sheets} className={`${styles.starts} ${sheets.className}`} data-lines={lines.length} aria-label={t('homePage.starters')} data-home-starters="" data-home-hints={hints.length ? '' : undefined} data-alone={hasDeck ? undefined : ''}>
+      {hasDeck ? <ActivityDeck key={festivalPreview ? 'festival' : 'community'} activities={activities} /> : null}
       {lines.length ? <ToolRail rows={lines} using={using} onPress={onPress} /> : null}
     </section>
   );

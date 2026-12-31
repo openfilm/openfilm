@@ -28,6 +28,7 @@ import { lstat, readFile, readdir, realpath, stat } from 'node:fs/promises';
 import { mediaReferences, readableLink, referenceSource } from 'openfilm/kernel/media-links';
 import { FILM_FILE, audioRepairOf, readFilmFile, srcHref } from '../lib/film-doc.mjs';
 import { srcOutOf } from './compound.mjs';
+import { chainOf } from 'openfilm/kernel/color/chain';
 import { AUDIO, VIDEO, isMediaFile, projectFiles } from 'openfilm/kernel/server/folder-files';
 
 /* the kernel's (folder-files.mjs), named here for what imports them from here */
@@ -81,6 +82,15 @@ export function clipFile(/** @type {string} */ src) {
   if (/^([a-z][a-z0-9+.-]*:|\/\/)/i.test(src)) return null;
   const path = posix.normalize(src.replace(/^\/+/, ''));
   return !path || path === '.' || path === '..' || path.startsWith('../') ? null : path;
+}
+
+/**
+ * The colour files of the project a clip is graded by (its style's `--of-lut`), each as its style names it and the
+ * project path that is, from the folder of its film (`base`); null outside the project. Those of another site are not told.
+ * @param {string | null | undefined} style @param {string} [base] @returns {{ look: string, file: string | null }[]}
+ */
+export function lookFiles(style, base = '') {
+  return chainOf(style).filter((look) => !/^(?:[a-z][a-z0-9+.-]+:|\/\/)/i.test(look)).map((look) => ({ look, file: projectPath(look, base) }));
 }
 
 /* ── reading files for what they name ────────────────────────────────────── */
@@ -389,7 +399,9 @@ export async function filmClosure(view, timelines = [], { includeSiblings = true
     for (const track of value?.tracks ?? []) {
       const captions = source(track.captions?.src);
       if (captions) await take(captions, path);
-      for (const clip of /** @type {{ src?: unknown, overrides?: unknown }[]} */ (track.clips ?? [])) {
+      for (const clip of /** @type {{ src?: unknown, style?: string, overrides?: unknown }[]} */ (track.clips ?? [])) {
+        /* its colour files, each as its style names it (a name with parens is quoted there) */
+        for (const { file } of lookFiles(clip?.style, here)) if (file) await take(file, path);
         const file = source(clip?.src);
         if (!file) continue;
         await take(file, path);

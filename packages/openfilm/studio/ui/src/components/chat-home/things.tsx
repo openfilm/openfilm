@@ -11,7 +11,7 @@ import { isThing, type Keep, type Keeps, type KeptKind, type ThingId } from '@/l
 import { usePluginWords, useSkillWords } from '../PluginWords';
 import { AppIcon } from '../AppIcon';
 import { KindMark } from '../library-page/kind-mark';
-import { ProviderMark } from '../settings/ProviderMark';
+import { ModelMark } from '../models/ModelMark';
 import { modelNamed } from '@/lib/home-cards';
 import { triesFor } from '@/lib/home-tries';
 import { modelsOf, type CatalogModel } from '@/lib/models';
@@ -189,7 +189,7 @@ export function ThingIcon({ thing, size }: { thing: Thing; size: number }) {
     const mark = <KindIcon kind={kind} sort={sort} of={thing.id} size={size} />;
     return pic ? <AppIcon src={pic} kind="skill" size={size} photo={sort !== 'sticker'} instead={mark} /> : mark;
   }
-  if (thing.kind === 'model') return <ProviderMark id={thing.entry.maker} size={size} />;
+  if (thing.kind === 'model') return <ModelMark modelKey={thing.entry.key} size={size} />;
   if (thing.kind === 'connector') {
     const mark = <KindMark kind="connector" size={size} />;
     return thing.plugin.appIcon ? <AppIcon src={thing.plugin.appIcon} kind="connector" size={size} instead={mark} /> : mark;

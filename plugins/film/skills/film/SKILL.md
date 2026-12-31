@@ -26,7 +26,7 @@ For footage, read the inventory and run one `openfilm film look assets/*.mp4 ass
 
 For a new sequence, **write the picture track through the ending now.** Put the chosen actions, rhythm and narrative turns in clip order and trims. Refine that cut in small changes. Group closer looks for undecided cuts and cues. Avoid another inventory or analysis scripts when the index covers the decision.
 
-Keep usable media in `assets/`. Preserve originals. Remove your own temporary pieces only after removing any references to them. Leave dot folders such as `.openfilm` and `.git` to the tools. When the person speaks of their markers, `openfilm film markers` prints them, with the clips and the words at each.
+Keep usable media in `assets/`. Preserve originals. Delete your temporary files only after removing all references. Leave dot folders such as `.openfilm` and `.git` to the tools. `openfilm film markers` lists each marker with its clips and words.
 
 ## film.html
 

@@ -28,7 +28,7 @@ interface Native {
   platform: string;
   onPausePreview(listener: () => void): Stop;
   previewResumed(): void;
-  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; ffmpeg: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
+  hello(): Promise<{ previewPaused: boolean; flavor: string; version: string; guide: number; ffmpeg: unknown; chatOpen: boolean; chatWidth: number; chatMin: number; studioMin: number; fullScreen: boolean }>;
   pathForFile(file: File): string;
   chatFile(path: string, action: 'check'): Promise<boolean | 'outside'>;
   chatFile(path: string, action: 'open'): Promise<boolean | 'browser-off'>;
@@ -55,6 +55,7 @@ interface Native {
     onChanged(listener: Listener<{projectId: string}>): Stop;
   };
   tabs: NonNullable<StudioHost['tabs']>;
+  festivalStatus: NonNullable<StudioHost['festivalStatus']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
   /* the composer's Skills button (src/skills-ipc.mjs) */
@@ -64,6 +65,8 @@ interface Native {
   setTheme(theme: Theme | 'system'): void;
   setLanguage(language: string): void;
   onFullScreen(listener: Listener<boolean>): Stop;
+  firstWindow(small: boolean, animate?: boolean): Promise<'centered' | { x: number; y: number } | undefined>;
+  guideSeen(version: number): void;
   zoomFactor(): number;
   zoomed(): void;
   onToggleChat(listener: Listener<void>): Stop;
@@ -73,7 +76,7 @@ interface Native {
   onOpenLink(listener: Listener<{ kind: 'community'; uid: string }>): Stop;
   onStudioBrowser(listener: Listener<unknown>): Stop;
   /* the browser (src/browser.mjs): an agent drives a tab of this page's project (src/browser-door.mjs) */
-  browser?: { open(text: string): Promise<string | null>; onShow?(listener: Listener<{ projectId: string }>): Stop };
+  browser?: { open(text: string): Promise<string | null>; closeTabs(): Promise<void>; onShow?(listener: Listener<{ projectId: string }>): Stop };
   /* pages of the web looked at out of sight (src/browser.mjs) */
   library?: NonNullable<StudioHost['library']>;
   sites?: Omit<NonNullable<StudioHost['sites']>, 'address'>;
@@ -113,6 +116,36 @@ const hello = native.hello();
  * and what that chat points at in this workbench comes here. Null: the main window's page.
  */
 export const ownWindow = native.window ?? null;
+export const guideSeen = (version: number): void => native.guideSeen(version);
+let restoreAt: Awaited<ReturnType<Native['firstWindow']>>;
+/** Fit the window to the guide, then restore the workspace behind it. */
+export async function firstWindow(small: boolean, guide?: HTMLElement | null): Promise<void> {
+  if (small || !guide || !restoreAt) {
+    restoreAt = await native.firstWindow(small);
+    if (guide && restoreAt === 'centered') guide.dataset.firstCentered = '';
+    return;
+  }
+  const target = restoreAt;
+  restoreAt = undefined;
+  // The Mac window already frames the middle of a full-size page. Let its edges
+  // open around the guide while the page reveals the workspace in parallel.
+  if (target === 'centered') {
+    if (document.hidden || window.matchMedia('(prefers-reduced-motion: reduce)').matches) await native.firstWindow(false);
+    else void native.firstWindow(false, true).catch(() => {});
+    return;
+  }
+  // The guide may have been dragged. Keep it in place on screen as the window opens around it.
+  const scale = native.zoomFactor();
+  guide.dataset.firstExpanding = '';
+  guide.style.setProperty('--first-left', (window.screenX - target.x) / scale + 'px');
+  guide.style.setProperty('--first-top', (window.screenY - target.y) / scale + 'px');
+  // A resize can reach the page well before setBounds returns to the main process.
+  return new Promise<void>(resolve => {
+    const done = () => { window.removeEventListener('resize', done); resolve(); };
+    window.addEventListener('resize', done);
+    void native.firstWindow(false).then(done, done);
+  });
+}
 
 /** A value that tells its listeners when it changes. */
 function signal<T>(value: T) {
@@ -627,6 +660,12 @@ const zoom = signal(native.zoomFactor());
 addEventListener('resize', () => {
   const z = native.zoomFactor();
   if (z === zoom.get()) return;
+  // Zoom changes the visible part of the full-size page inside the fixed guide window.
+  if (restoreAt === 'centered') {
+    const guide = document.querySelector<HTMLElement>('[data-first-centered]');
+    guide?.style.setProperty('--first-width', window.outerWidth / z + 'px');
+    guide?.style.setProperty('--first-height', window.outerHeight / z + 'px');
+  }
   zoom.set(z);
   native.zoomed();
 });
@@ -641,6 +680,7 @@ const webAddress = (text: string): string | null => {
 
 export const host: StudioHost = {
   version: 1,
+  festivalStatus: () => native.festivalStatus(),
   manyConnections: true,
   name: 'OpenFilm',
   projectChanged,
@@ -666,6 +706,7 @@ export const host: StudioHost = {
     onChanged: listener => native.conversations.onChanged(({ projectId }) => listener(projectId)),
   },
   workbenchChanged: workbench.set,
+  workbenchClosed: (name) => { if (name === 'browser') void native.browser?.closeTabs(); },
   ...(mac ? { titlebar: { get inset() { return macRoom(); }, onChange: (listener: Listener<number>) => { fullScreen.on(() => listener(macRoom())); zoom.on(() => listener(macRoom())); } } } : {}),
   ...(windows ? { titlebar: { inset: 0, get insetRight() { return windowsInset(zoom.get()); }, onChange: (listener: (inset: number, insetRight?: number) => void) => { zoom.on((z) => listener(0, windowsInset(z))); } } } : {}),
   /* in order, each with its picture: two pointed at quickly must not swap or share a screenshot */
@@ -929,7 +970,7 @@ export const ready = hello.then((h) => {
     copyReport: native.agents.copyReport,
   },
   localAgents: native.localAgents,
-  openSettings: (section: string) => command?.({ type: 'settings', section: section === 'providers' ? 'providers' : 'agents' }),
+  openSettings: (section: string) => command?.({ type: 'settings', section: section === 'providers' || section === 'account' ? section : 'agents' }),
   async hello() {
     const h = await ready;
     await projectReady;

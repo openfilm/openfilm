@@ -47,8 +47,9 @@ ${captions ? '<section><track src="subs.vtt" kind="captions" label="Captions"></
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
-    /* tall, so nothing a person would scroll to is out of the way */
-    const page = await browser.newPage({ viewport: { width: 1600, height: 1500 }, locale: 'en-US', reducedMotion: 'reduce' });
+    /* tall, so nothing a person would scroll to is out of the way; dark, as Studio looks as the system does, and a light edge
+       beside the picture would be counted among its white pixels */
+    const page = await browser.newPage({ viewport: { width: 1600, height: 1500 }, locale: 'en-US', reducedMotion: 'reduce', colorScheme: 'dark' });
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.setDefaultTimeout(PATIENCE);

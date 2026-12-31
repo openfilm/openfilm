@@ -1,0 +1,20 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/libtv/skills/libtv",
+  "order": 201,
+  "icon": "plug",
+  "title": {
+    "en": "LibTV",
+    "zh-CN": "LibTV",
+    "ja": "LibTV",
+    "ko": "LibTV",
+    "es": "LibTV"
+  },
+  "summary": {
+    "en": "Storyboard a scene and generate images, video and audio.",
+    "zh-CN": "在画布上排分镜，生成图片、视频和音频。",
+    "ja": "キャンバスで絵コンテを作り、画像・動画・音声を生成します。",
+    "ko": "캔버스에서 스토리보드를 만들고 이미지, 영상, 오디오를 생성하세요.",
+    "es": "Crea guiones gráficos y genera imágenes, vídeo y audio."
+  },
+  "requires": []
+}

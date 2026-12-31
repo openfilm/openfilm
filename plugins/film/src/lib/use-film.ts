@@ -17,6 +17,7 @@
  * does not read is.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { receipt } from './keepsake-live.ts';
 import { applyOps, EditError } from '../../server/ops.mjs';
 import { DEFAULT_STAGE, filmHead } from '../../lib/film-doc.mjs';
 import { filmApi } from '../index.ts';
@@ -268,6 +269,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
     }
     prepare(null);
     const before = current.value;
+    const recordWrite = receipt(projectId);
     const next = { value: after, rev: current.rev };
     ref.current = next;
     setState(next);
@@ -305,6 +307,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
         return why;
       }
       pending.current -= 1;
+      if (!done.rebased) recordWrite?.((session) => session.commit(before, done.value, ops, record, label));
       const here = ref.current;
       if (!here) return null;
       /* the film shown here now: the one it was with this edit done (the file's, unless another write came in under
@@ -419,7 +422,7 @@ export function useFilm(projectId: string, initial: FilmState | null, onChange: 
   const forget = useCallback(() => setSteps(() => ({ done: [], undone: [] })), [setSteps]);
 
   return {
-    film: state?.value ?? null, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, hold, commitOutside, undo, redo, last, rollbackTo, forget, steps,
+    film: state?.value ?? null, writing: pending.current > 0, rev: state?.rev ?? null, candidate, present, showUndrawn, refresh, savedRevision, error, broken, edit, record, hold, commitOutside, undo, redo, last, rollbackTo, forget, steps,
     canUndo: steps.done.length > 0, canRedo: steps.undone.length > 0, settled: () => queue.current,
   };
 }

@@ -102,10 +102,10 @@ import { externalDestination, requireDestination, observeStage, discardStage, qu
 import { isCompanion, nameRetries, publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
-import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, nvencMain10, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
+import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, h264ColorTags, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, nvencMain10, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, curvedSound, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
 import { browserBacklog, minuteFramePace } from './picture-eta.mjs';
-import { draftProgress } from './draft-progress.mjs';
+import { draftMediaProgress, draftProgress } from './draft-progress.mjs';
 import { AS_DRAWN, decoderMemory, defaultWorkers, drawingMemory, machine, memoryBack, memoryShort, moreWorkers, peakWorkerMemory } from '../lib/render.mjs';
 import { diskFull, failureOf, keepRendering } from '../lib/render-retry.mjs';
 import { watchWindowsMemory } from '../lib/windows-memory.mjs';
@@ -119,6 +119,7 @@ import { movedColor } from '../lib/color-motion.mjs';
 import { curveClock } from '../lib/speed-curve.mjs';
 import { layerBlocks, rowBadges, trackKind } from './track-layout.mjs';
 import { recentFilm, revOf } from './film.mjs';
+import { fitFades } from './ops.mjs';
 import { fcpxmlDocument } from './fcpxml.mjs';
 import { blenderNotes, capCutMoveNotes, cutOnlyXmlNotes, timedAudioNotes } from './i18n/export-notes.mjs';
 import { cutOnlyXml } from './xmeml-cut-view.mjs';
@@ -1176,6 +1177,8 @@ async function filmElsewhere(root, dir, value, timeline = '', privateRate) {
   const moved = { ...value, tracks: value.tracks.map((t) => ({ ...t,
     ...(t.captions ? { captions: { ...t.captions, src: back(t.captions.src) } } : {}),
     clips: t.clips.map((c) => ({ ...mapClipSources(c, back), ...(typeof c.style === 'string' ? { style: urls(c.style) } : {}) })) })) };
+  /* a clip drawn over whole frames can be a little shorter than in the project: its fades with it, or the film is not read */
+  fitFades(moved);
   // Keep the editor's element for the first HTML response, before CSS runs. Only the
   // internal timing readers (including the timeline's unhosted fetch) need the extra precision.
   const clipView = privateRate ? filmHtml(moved, head) : undefined;
@@ -1460,14 +1463,14 @@ function tempo(speed) {
 }
 
 /**
- * A source an editor can't read, made into one it can: video → ProRes 422 HQ, or with its alpha the export's alpha
- * codec (PNG, ProRes 4444 or HEVC with alpha); sound → 48 kHz WAV (`segment`: only those source seconds, at that
- * speed, exactly `seconds` long). `video`: the picture's size and rate, which HEVC's bitrate follows.
+ * A source an editor can't read, made into one it can: H.264 for ordinary VP9 in drafts, otherwise ProRes 422 HQ
+ * or the export's alpha codec. Sound alone becomes 48 kHz WAV (`segment`: only those source seconds, at that
+ * speed, exactly `seconds` long).
  * `premultiplied`: a PNG's color multiplied by its alpha, as a 剪映 or CapCut draft's (draft-media.mjs finishDraftPicture).
  * @param {Extract<import('./nle.mjs').NleMediaJob, { kind: 'transcode' }>} make @param {string} out @param {AbortSignal} signal
- * @param {{ w: number, h: number, fps?: number }} [video] @param {boolean} [premultiplied] @param {(seconds: number) => void} [onTime]
+ * @param {{ video?: { w: number, h: number, fps?: number }, premultiplied: boolean, onTime?: (seconds: number) => void, onEncoder: (encoder: string) => void }} options
  */
-async function transcode(make, out, signal, video, premultiplied = false, onTime) {
+async function transcode(make, out, signal, { video, premultiplied, onTime, onEncoder }) {
   if (make.to === 'wav') {
     const seg = make.segment;
     if (seg?.curve) {
@@ -1486,14 +1489,32 @@ async function transcode(make, out, signal, video, premultiplied = false, onTime
       '-c:a', 'pcm_s16le', '-ar', '48000', out], signal, undefined, onTime);
     return;
   }
+  const have = await encoders();
+  if (make.to === 'h264') {
+    // Keep the recording's size, every frame and every sound track, including unused handles.
+    // The source rate sets the keyframe spacing and bitrate only. A draft may run at a different rate.
+    const size = video ?? { w: 1920, h: 1080 };
+    const fps = video?.fps ?? 30, gop = Math.max(1, Math.round(fps * 2));
+    const bits = Math.min(120e6, Math.max(2e6, size.w * size.h * fps * BPP.high * 1.5));
+    const chip = await hardwareEncoder('h264', have, process.platform, size);
+    return onTheChip(chip, async (encoder, decoding) => {
+      const codec = encoder
+        ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop, quality: await holdsQuality(encoder, size) ? 'high' : undefined })]
+        : ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(H264_CRF.high), '-g', String(gop), '-pix_fmt', 'yuv420p'];
+      onEncoder(encoder ?? 'libx264');
+      const args = [...decoding, '-i', make.from, '-map', '0:V:0', '-map', '0:a?', '-fps_mode', 'passthrough',
+        ...codec, ...h264ColorTags(make.color), ...SOUND_CODECS.m4a, '-ar', '48000', out];
+      await withNvencSlot(encoder, () => run(args, signal, undefined, onTime), signal);
+    }, signal);
+  }
   const alpha = make.to !== 'prores422hq';
   const prores = make.to === 'prores422hq' || make.to === 'prores4444';
-  const have = await encoders();
   /* decoded on the graphics chip and, ProRes, written by the Mac's ProRes engine when it can, else by ffmpeg's own encoder */
   const chip = prores ? await hardwareEncoder('prores', have) : null;
   await onTheChip(chip, async (encoder, decoding) => {
     const own = prores ? null : encoding('png', 'master', video ?? { w: 1920, h: 1080 }, video?.fps ?? 30, have).format;
     const { video: codec, pix } = own ? { video: own.video, pix: /** @type {{ pix: string }} */ (/** @type {unknown} */ (own)).pix } : proresOptions(encoder ?? 'prores_ks', alpha);
+    onEncoder(own ? 'png' : encoder ?? 'prores_ks');
     const tail = ['-map', '0:v:0', '-map', '0:a?', '-vf', own && premultiplied ? `${pix},${await premultiplyFilter()}` : pix, ...codec, '-c:a', 'pcm_s16le', '-ar', '48000', out];
     /* VP9's alpha is a side channel ffmpeg's own decoder drops: libvpx reads it */
     if (alpha) {
@@ -2166,13 +2187,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
    * `attempt` over as many tries as that takes (keepRendering): each failure it goes on after noted for the exports log,
    * and said on the export while memory is waited for.
    * @template T @param {ExportJob} job @param {AbortSignal} signal @param {Parameters<typeof keepRendering<T>>[0]} attempt
-   * @param {{ short?: () => boolean, destination?: import('./export-volume.mjs').Destination | null }} [o] `destination`:
+   * @param {{ short?: () => boolean, plenty?: () => boolean, destination?: import('./export-volume.mjs').Destination | null }} [o] `destination`:
    *   the drive it writes to, which has to be there at each try
    */
-  const lasting = (job, signal, attempt, { short, destination = null } = {}) => keepRendering((...start) => {
+  const lasting = (job, signal, attempt, { short, plenty, destination = null } = {}) => keepRendering((...start) => {
     if (job.phase === 'memory') phase(job, 'retrying');
     return attempt(...start);
-  }, { signal, short, room: memoryBack, onRetry: async ({ error, ...why }) => {
+  }, { signal, short, plenty, room: memoryBack, onRetry: async ({ error, ...why }) => {
     await requireDestination(destination);
     const drawing = drawnOf.get(job) ?? {};
     drawnOf.set(job, drawing);
@@ -2195,12 +2216,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const resumes = opts.resumeAs && !previews.has(job);
     let folder = '';
     let short = () => false;
+    let plenty = () => false;
     delete job.resumable;
     try {
       return await lasting(job, signal, async (start, onKept, onBrowsers) => {
         const routes = routeOptions(job);
         const memory = process.platform === 'win32' ? watchWindowsMemory() : null;
-        if (memory) short = memory.short;
+        if (memory) ({ short, plenty } = memory);
         let browsers = 0;
         try {
           const result = await render([target, ...range], { ...opts, ...routes, ...(reuse ? { repeatScope: repeatSession + '/' + job.project } : {}),
@@ -2223,7 +2245,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           memory?.stop();
           if (memory) recordMemory(job, memory.stats, browsers);
         }
-      }, { short: () => short(), destination });
+      }, { short: () => short(), plenty: () => plenty(), destination });
     } catch (e) {
       if (resumes && /** @type {{ kept?: number }} */ (e)?.kept) job.resumable = true;
       throw e;
@@ -2864,10 +2886,19 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const probeSignal = process.platform === 'darwin' ? signal : undefined;
     const checkedStills = new Set();
     /** @param {string} path @returns {Promise<import('./nle.mjs').SourceFacts>} */
+    const readFacts = async (path) => {
+      if (!existsSync(path)) return {};
+      const source = await probeSource(path, app === 'jianying', probeSignal);
+      // Some custom FFmpeg builds can write MOV but lack an MP4 encoder. Check only eligible recordings.
+      if (app && source.draftH264 && ((source.hasAudio && !have.has('aac')) ||
+        (!have.has('libx264') && !await hardwareEncoder('h264', have)))) delete source.draftH264;
+      return source;
+    };
+    /** @param {string} path @returns {Promise<import('./nle.mjs').SourceFacts>} */
     const factsOf = (path) => {
       const known = facts.get(path);
       if (known) return known;
-      const pending = existsSync(path) ? probeSource(path, app === 'jianying', probeSignal) : Promise.resolve({});
+      const pending = readFacts(path);
       facts.set(path, pending);
       return pending;
     };
@@ -3566,7 +3597,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
          pictures are thinned while the next ones draw. One that fails stops the others */
       const renders = [...owner.keys()].filter((f) => f.job.kind === 'render').sort((a, b) => framesOf(b) - framesOf(a));
       const totalFrames = renders.reduce((n, f) => n + framesOf(f), 0);
-      const draft = app && totalFrames ? draftProgress(totalFrames, (progress) => update(job, progress)) : null;
+      const others = [...owner.keys()].filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
+      const bar = app ? draftMediaProgress(totalFrames, others) : null;
+      const draft = bar && totalFrames ? draftProgress(totalFrames, (event) => update(job, { ...event, progress: bar.drawing(event.progress) })) : null;
       const tick = frames(job, 0.88);
       /** @type {Map<string, number>} */
       const drawnFrames = new Map();
@@ -4000,8 +4033,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (signal.aborted) throw new Error('cancelled');
       if (failed) throw failed;
 
-      update(job, { phase: 'encoding', phaseProgress: null, progress: 0.9, rate: 0, etaMs: null });
-      const others = [...owner.keys()].filter((f) => f.job.kind !== 'render' && f.job.kind !== 'link');
+      update(job, { phase: 'encoding', phaseProgress: null, progress: bar?.media(0) ?? 0.9, rate: 0, etaMs: null });
       /** @type {{ browser?: import('playwright-core').Browser }} */
       const raster = {};
       try {
@@ -4042,7 +4074,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           } else if (make.kind === 'transcode') {
             const finish = process.platform === 'darwin' ? startMediaCopy('transcode', !!make.segment, copyObserver(job)) : undefined;
             try {
-              await transcode(make, to, signal, file.video, Boolean(app), onTime);
+              await transcode(make, to, signal, { video: file.video, premultiplied: Boolean(app), onTime, onEncoder: encoder => update(job, { encoder }) });
               finish?.('made', to);
             } catch (error) {
               finish?.(signal.aborted ? 'cancelled' : 'failed');
@@ -4053,8 +4085,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           }
         }, (completed) => {
           // Keep sub-percent motion for progressAt even while the tray shows the same rounded number.
-          const progress = app ? (900 + 80 * completed / others.length) / 1000
-            : Math.floor((0.9 + 0.08 * (completed / others.length)) * 100) / 100;
+          const progress = bar?.media(completed) ?? Math.floor((0.9 + 0.08 * (completed / others.length)) * 100) / 100;
           if (process.platform !== 'win32' || progress !== job.progress) update(job, { progress });
         });
       } finally {

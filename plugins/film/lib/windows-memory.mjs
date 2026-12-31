@@ -26,13 +26,16 @@ const snapshot = () => ({ free: freemem(), commit: windowsCommitAvailable() });
 
 /** Less than this left is short: the next browser or encoder may not get what it asks for. */
 const SHORT = 2 ** 30;
+/** With this much left all along, what a program could not allocate was not for want of the computer's memory. */
+const PLENTY = 4 * 2 ** 30;
 /** A render that fails this long after memory was short may have failed for it: a page that can't go on says so only after a minute (host.mjs). */
 const LATELY_MS = 90_000;
 
 /**
  * Windows' memory while a render draws. It is only read, and a render never stopped for it: Windows grows its page file
  * as programs ask for more, and what can't be allocated fails by itself. `stats`: at the start and at its lowest, for
- * the exports log; `short`: whether it was short lately, which tells what a browser that ended, ended for.
+ * the exports log; `short`: whether it was short lately, which tells what a browser that ended, ended for; `plenty`:
+ * whether both were read, and neither was ever near its end.
  * @param {{ read?: () => Snapshot }} [options]
  */
 export function watchWindowsMemory({ read = snapshot } = {}) {
@@ -50,5 +53,6 @@ export function watchWindowsMemory({ read = snapshot } = {}) {
   note(first);
   const timer = setInterval(() => note(read()), 500);
   timer.unref?.();
-  return { stats, short: () => Date.now() - shortAt < LATELY_MS, stop: () => clearInterval(timer) };
+  const plenty = () => Math.min(stats.minFreeMemoryBytes, stats.minCommitAvailableBytes ?? 0) >= PLENTY;
+  return { stats, short: () => Date.now() - shortAt < LATELY_MS, plenty, stop: () => clearInterval(timer) };
 }

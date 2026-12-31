@@ -55,6 +55,24 @@ test('short memory is noted, and remembered for a while; a render is never stopp
   assert.equal(watch.stats.minFreeMemoryBytes, 480 * MiB, 'no longer read');
 });
 
+test('there was plenty only when both were read and neither came near its end', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
+  /** @type {{ free: number, commit?: number }} */
+  let sample = { free: 11000 * MiB, commit: 10600 * MiB };
+  const watch = watchWindowsMemory({ read: () => sample });
+  t.mock.timers.tick(5000);
+  assert.equal(watch.plenty(), true);
+  sample = { free: 11000 * MiB, commit: 3000 * MiB };
+  t.mock.timers.tick(500);
+  sample = { free: 11000 * MiB, commit: 10600 * MiB };
+  t.mock.timers.tick(500);
+  assert.equal(watch.plenty(), false, 'little could be committed for a moment');
+  watch.stop();
+  const unread = watchWindowsMemory({ read: () => ({ free: 11000 * MiB }) });
+  assert.equal(unread.plenty(), false, 'what can be committed is not known');
+  unread.stop();
+});
+
 test('physical RAM alone is read where commit headroom can\'t be', (t) => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'] });
   const watch = watchWindowsMemory({ read: () => ({ free: 700 * MiB }) });

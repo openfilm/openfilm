@@ -22,12 +22,17 @@ const WAIT_MS = 5 * 60_000;
 
 /**
  * One of the door's tools, called with `args`: its words as lines, its pictures written to files and said.
- * @param {string} tool @param {Record<string, unknown>} args @param {Context} context
+ * @param {string} action @param {string} tool @param {Record<string, unknown>} args @param {Context} context
  */
-async function call(tool, args, context) {
+async function call(action, tool, args, context) {
+  // The shell passes only text to chat. Identify the failing action even in "open … && text …".
+  const failed = (/** @type {string} */ reason, /** @type {string} */ message) => {
+    const tag = process.env.OPENFILM_AGENT?.startsWith('app:') ? `[browser.${action}.${reason}] ` : '';
+    return { ok: false, lines: [tag + message] };
+  };
   const url = process.env[DOOR];
   if (!url) {
-    return { ok: false, lines: ['There is no browser here: the browser is the OpenFilm app\'s, beside its chat, and only an agent the app started on a project reaches that project\'s tabs. Open the address in your own browser instead, or ask the person to.'] };
+    return failed('noSession', 'There is no browser here: the browser is the OpenFilm app\'s, beside its chat, and only an agent the app started on a project reaches that project\'s tabs. Open the address in your own browser instead, or ask the person to.');
   }
   let answer;
   const timeout = AbortSignal.timeout(WAIT_MS);
@@ -37,14 +42,14 @@ async function call(tool, args, context) {
       method: 'POST', headers: { 'content-type': 'application/json' }, signal, redirect: 'error',
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: tool, arguments: args } }),
     });
-    if (res.status === 404) return { ok: false, lines: ['The browser\'s door for this project is closed: its window in the app was closed. Ask the person to open the project again.'] };
-    if (!res.ok) return { ok: false, lines: [`The browser did not answer (HTTP ${res.status}).`] };
+    if (res.status === 404) return failed('closed', 'The browser\'s door for this project is closed: its window in the app was closed. Ask the person to open the project again.');
+    if (!res.ok) return failed('unreachable', `The browser did not answer (HTTP ${res.status}).`);
     answer = /** @type {any} */ (await res.json());
   } catch (e) {
-    if (signal.aborted) return { ok: false, lines: [timeout.aborted ? 'Browser request timed out. Check the page before retrying.' : 'Browser request cancelled.'] };
-    return { ok: false, lines: [`The browser could not be reached: ${e instanceof Error ? e.message : String(e)}. Is the OpenFilm app still open?`] };
+    if (signal.aborted) return timeout.aborted ? failed('timeout', 'Browser request timed out. Check the page before retrying.') : failed('stopped', 'Browser request cancelled.');
+    return failed('unreachable', `The browser could not be reached: ${e instanceof Error ? e.message : String(e)}. Is the OpenFilm app still open?`);
   }
-  if (answer?.error) return { ok: false, lines: [String(answer.error.message ?? 'The browser refused it.')] };
+  if (answer?.error) return failed('unknown', String(answer.error.message ?? 'The browser refused it.'));
   const result = answer?.result ?? {};
   /** @type {string[]} */
   const lines = [];
@@ -60,25 +65,26 @@ async function call(tool, args, context) {
       lines.push(`The picture is ${file}: read it to see it. Its pixels are the coordinates click, drag, hover and scroll take.`);
     }
   }
-  return { ok: result.isError !== true, lines };
+  if (result.isError === true) return failed(result._meta?.['openfilm/reason'] ?? 'unknown', lines.join('\n'));
+  return { ok: true, lines };
 }
 
 /** The door's tool each action is, and the input it is given as. */
-const as = (/** @type {string} */ tool) => (/** @type {Record<string, unknown>} */ input, /** @type {Context} */ context) => call(tool, input, context);
+const as = (/** @type {string} */ action, tool = action) => (/** @type {Record<string, unknown>} */ input, /** @type {Context} */ context) => call(action, tool, input, context);
 
 export const tabs = as('tabs');
-export const open = as('open_tab');
+export const open = as('open', 'open_tab');
 export const navigate = as('navigate');
-export const select = as('select_tab');
-export const close = as('close_tab');
-export const wait = as('wait_for_load');
-export const text = as('get_page_text');
-export const read = as('read_page');
+export const select = as('select', 'select_tab');
+export const close = as('close', 'close_tab');
+export const wait = as('wait', 'wait_for_load');
+export const text = as('text', 'get_page_text');
+export const read = as('read', 'read_page');
 export const find = as('find');
 export const screenshot = as('screenshot');
 export const click = as('click');
 export const type = as('type');
-export const key = as('press_key');
+export const key = as('key', 'press_key');
 export const scroll = as('scroll');
 export const hover = as('hover');
 export const drag = as('drag');

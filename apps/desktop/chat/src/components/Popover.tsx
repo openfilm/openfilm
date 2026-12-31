@@ -44,6 +44,7 @@ export function Popover({
   anchorRef,
   insideRefs = EMPTY_INSIDE_REFS,
   bare = false,
+  shrinks = false,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
@@ -52,6 +53,8 @@ export function Popover({
   placement?: 'top' | 'bottom' | 'auto';
   /** end: the panel's right edge aligns with the trigger's (keeps triggers near the right edge on screen). */
   align?: 'start' | 'end';
+  /** The trigger may be narrower than its words where the room is short (it cuts them itself); else it keeps its width. */
+  shrinks?: boolean;
   /** The visible trigger when its margins extend it outside the wrapper. */
   anchorRef?: React.RefObject<HTMLElement | null>;
   insideRefs?: Array<React.RefObject<HTMLElement | null>>;
@@ -181,8 +184,8 @@ export function Popover({
     ) : null;
 
   return (
-    <div ref={ref} className="inline-flex w-fit">
-      <div className="inline-flex w-fit" onMouseDown={keepFocus} onClick={() => onOpenChange(!open)}>
+    <div ref={ref} className={`inline-flex w-fit ${shrinks ? 'min-w-0 max-w-full' : ''}`}>
+      <div className={`inline-flex w-fit ${shrinks ? 'min-w-0 max-w-full' : ''}`} onMouseDown={keepFocus} onClick={() => onOpenChange(!open)}>
         {trigger}
       </div>
       {typeof document !== 'undefined' && panel ? createPortal(panel, chatLayer()) : null}

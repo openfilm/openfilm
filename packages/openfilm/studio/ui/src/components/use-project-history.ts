@@ -12,6 +12,7 @@
  * film and Studio's state of it again (shell/history tells each: its `restored`).
  */
 import React from 'react';
+import { keepsakeScope } from '@/lib/keepsakes';
 import { projectEvents } from '@/api';
 import { useT } from '@/i18n';
 import {
@@ -123,7 +124,18 @@ export function useProjectHistory(projectId: string, {
   }, [onError, refresh, t]);
   /** The same for what reads or changes the folder: the edits still waiting to be written land first. */
   const change = <T,>(name: string, run: () => Promise<HistoryResult<T>>, quiet?: (result: Refused) => boolean) =>
-    act(name, async () => { await beforeChange?.(); return run(); }, quiet);
+    act(name, async () => {
+      await beforeChange?.();
+      const scope = keepsakeScope();
+      const signal = (kind: string) => {
+        if (scope && scope === keepsakeScope()) window.dispatchEvent(new CustomEvent('openfilm:version', { detail: { projectId, kind } }));
+      };
+      if (name === 'checkout') signal('restore');
+      const result = await run();
+      if (name === 'save' && result.ok) signal('save');
+      if (name === 'checkout' && !result.ok) signal('cancel');
+      return result;
+    }, quiet);
 
   return {
     state,

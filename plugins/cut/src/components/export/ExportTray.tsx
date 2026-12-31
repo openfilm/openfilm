@@ -4,6 +4,7 @@ import React from 'react';
 import { ContextMenu, Popover } from 'openfilm/studio/ui';
 
 import { usePageInFront, useT } from 'openfilm/studio/react';
+import { finishedJobs } from '@openfilm/film/page';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
@@ -59,6 +60,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     void run.catch((error) => onError?.(t(error?.code === 'export-open-failed' ? 'plugin.cut.exportTray.openFailed' : 'plugin.cut.exportTray.fileGone')));
   };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
+  React.useEffect(() => { finishedJobs(jobs); }, [jobs]);
   const [open, setOpen] = React.useState(false);
   const [more, setMore] = React.useState<{ job: ExportJob; trigger: HTMLButtonElement; x: number; y: number } | null>(null);
   const id = React.useId();

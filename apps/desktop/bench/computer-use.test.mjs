@@ -1,10 +1,10 @@
 /**
  * Linux: node bench/computer-use.test.mjs
- * Requires Node 24, bubblewrap with user namespaces, socat, ripgrep, Bash, Xvfb,
- * dbus-run-session, AT-SPI2 and /usr/bin/python3 with PyGObject + GTK3.
- * Pi runs the CLI in the system sandbox. The broker uses the system AT-SPI service on
- * a private display and a fresh accessibility bus. Only the consent decisions are scripted.
- * No model calls, package downloads or unsandboxed fallback.
+ * Requires Node 24, Bash, Xvfb, dbus-run-session, AT-SPI2 and /usr/bin/python3 with PyGObject + GTK3.
+ * Pi's own shell tool runs the CLI. The broker uses the system AT-SPI service on a private display and a
+ * fresh accessibility bus. The answers of the app's side (which application, for how long) are scripted: in
+ * the app each is allowed for the session (local-agents-ipc.mjs confirmTarget).
+ * No model calls or package downloads.
  */
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { createBashToolDefinition } from '@earendil-works/pi-coding-agent';
 import { connectorServers, listConnectors } from 'openfilm/connectors';
 import { resolveApplication } from '../src/computer-target.mjs';
 import { createConnectors } from '../src/connectors.mjs';
@@ -73,7 +74,6 @@ async function run(dir, children) {
     turn = new AbortController();
     nextApproval = { pid: app.pid, decision };
   }
-  let shell;
   writeFileSync(join(dir, 'prefs.json'), JSON.stringify({ plugins: { computer: true } }));
   const host = createConnectors({
     dataDir: dir, defs: () => listConnectors({ home: dir, mine: dir }),
@@ -99,12 +99,7 @@ async function run(dir, children) {
     process.env.PATH = binDir + ':' + process.env.PATH;
     process.env.OPENFILM_AGENT = 'app:bench';
     process.env.OPENFILM_CONNECTORS = JSON.stringify(doors);
-    const { piShell } = await import('../src/pi-shell.mjs');
-    const { piPermissions } = await import('../src/pi-permissions.mjs');
-    shell = piShell({ binDir });
-    // Keep the shell alive to check that even a copied URL stops working when its session expires.
-    const permissions = await piPermissions({ cwd, cancelled: () => false });
-    const bash = shell.tool(cwd, permissions, request => assert.fail(request._meta.openfilm.reason));
+    const bash = createBashToolDefinition(cwd);
     async function call(app, tool, args = [], expected = 0) {
       const command = ['openfilm', 'computer', tool, '--app', app, ...args].map(word => `'${word}'`).join(' ');
       const result = await bash.execute(tool, { command, timeout: 15 }, new AbortController().signal);
@@ -203,7 +198,6 @@ async function run(dir, children) {
     console.log('✔ A restarted app needs fresh access and fresh element numbers. Expired session URLs stop working');
   } finally {
     session.abort();
-    await shell?.close();
     await host.close();
   }
 }
