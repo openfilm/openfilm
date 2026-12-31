@@ -460,6 +460,92 @@ function cicpRgba16Png(width, height, transfer, alpha16) {
   ]);
 }
 
+test('a paused still reload replaces its effects, pending frame and masks even at the same URL and size', { timeout: 60000 }, async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'of-still-reload-'));
+  writeFileSync(join(root, 'index.html'), '<!doctype html><body>');
+  const site = await serve(root);
+  const browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  t.after(async () => {
+    await browser.close();
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
+  });
+  const page = await browser.newPage();
+  await page.goto(site.url + '/index.html');
+  const loads = [[13, 255, 'a'], [18, 255, 'b'], [13, 160], [13, 80]];
+  let load = -1, heads = 0;
+  await page.route('**/reload.png', (route) => {
+    const head = route.request().method() === 'HEAD';
+    if (head) heads++; else load++;
+    const [transfer, alpha, version] = loads[load];
+    return route.fulfill({
+      contentType: 'image/png', headers: { 'cache-control': 'no-store', ...(version && { 'x-openfilm-media-id': version }) },
+      body: head ? '' : cicpRgba16Png(384, 216, transfer, alpha * 257),
+    });
+  });
+  // Read the input alpha as a mask, exercising the real worker caches without downloading a model.
+  await page.route('**/vision-analyzer.mjs', (route) => route.fulfill({
+    contentType: 'text/javascript',
+    body: `
+      export function clearFrameAnalysis() {}
+      export function analyzeFrame({ frame }) {
+        const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+        ctx.drawImage(frame, 0, 0, 1, 1);
+        return { person: { w: 1, h: 1, data: new Uint8Array([ctx.getImageData(0, 0, 1, 1).data[3]]) } };
+      }
+    `,
+  }));
+  const result = await page.evaluate(async () => {
+    const { drawVideoEffects, effectsPicture, videoEffectsState, findPeople, peopleIn } = await import('/__film/video-effects.mjs');
+    const img = document.body.appendChild(new Image());
+    img.style.cssText = 'visibility:visible;--of-body-slim:0.05';
+    const clip = { id: 'p', el: img, src: 'reload.png', shown: true };
+    const reload = async () => {
+      img.removeAttribute('src');
+      await new Promise((r) => requestAnimationFrame(r));
+      await new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = '/reload.png'; });
+    };
+    const draw = () => drawVideoEffects(clip, 0, false, { playing: false });
+    const frames = () => videoEffectsState(clip).frames;
+    const masks = [], stamps = [];
+    const post = Worker.prototype.postMessage;
+    let hold;
+    Worker.prototype.postMessage = function (msg, ...rest) {
+      if (msg.type === 'people') stamps.push(msg.sourceVersion);
+      if (hold) { hold(() => post.call(this, msg, ...rest)); hold = null; return; }
+      return post.call(this, msg, ...rest);
+    };
+    const mask = async () => {
+      if (peopleIn(clip)) throw new Error('the new picture inherited the last mask');
+      await findPeople(clip, { exact: true });
+      masks.push(peopleIn(clip).data[0]);
+    };
+    await reload(); await draw(); await mask();
+    await reload(); await draw(); await draw(); await mask();
+    const count = frames();
+    const rgb = (ctx) => [...ctx.getImageData(192, 108, 1, 1).data].slice(0, 3);
+    const ctx = new OffscreenCanvas(384, 216).getContext('2d', { colorSpace: 'srgb' });
+    ctx.drawImage(img, 0, 0);
+    const want = rgb(ctx), got = rgb(effectsPicture(clip).getContext('2d'));
+    // The old worker reply arrives after the replacement loads but before the next draw.
+    img.style.setProperty('--of-body-slim', '0.08');
+    const held = new Promise((resolve) => { hold = resolve; });
+    const pending = draw(), release = await held;
+    await reload(); release(); await pending;
+    const late = frames();
+    await draw(); await mask();
+    await reload(); await mask();
+    return { count, got, want, late, final: frames(), masks, stamps };
+  });
+  assert.equal(result.count, 2, 'one paused draw per load, with unchanged draws reused');
+  assert.ok(result.got.every((v, i) => Math.abs(v - result.want[i]) <= 4), `HLG reload: ${result.got} vs ${result.want}`);
+  assert.equal(result.late, 2, 'the previous load cannot paint its late reply');
+  assert.equal(result.final, 3);
+  assert.equal(heads, 4);
+  assert.deepEqual(result.stamps, ['a', 'b', null, null]);
+  assert.deepEqual(result.masks, [255, 255, 160, 80], 'even unversioned replacement bytes get their own analysis');
+});
+
 test('ungraded HLG and PQ video frames and stills tone-map to sRGB before WebGL effects while preserving alpha and LUT inputs', { timeout: 90000 }, async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'of-hdr-effects-'));
   let site, browser;
