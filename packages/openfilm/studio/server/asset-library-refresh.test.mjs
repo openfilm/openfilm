@@ -151,3 +151,29 @@ test('a cold poll reads the full local library and linked walks progress two at 
   for (let i = 0; i < 5 && listing.busy; i++) listing = await libraryWall({ wait: true });
   assert.deepEqual([peak, walks, listing.busy, listing.files.length], [2, 3, false, 4]);
 });
+
+test('browsing a read-only library refreshes a private snapshot, metadata edits still fail', async (t) => {
+  const root = process.env.OPENFILM_SAVED = await fs.mkdtemp(join(home, 'store-'));
+  const file = join(root, '.openfilm-library.json');
+  await fs.writeFile(join(root, 'note.png'), 'first');
+  await catalogListing();
+  await editAssets({ paths: ['saved/note.png'], tags: { add: ['first'] } });
+  const before = await fs.readFile(file, 'utf8');
+  await fs.writeFile(join(root, 'new.png'), 'second');
+  const { open } = fs;
+  let code;
+  t.mock.method(fs, 'open', async (path, ...args) => {
+    if (path === `${file}.000000000000.tmp`) throw Object.assign(new Error('read only'), { code });
+    return open(path, ...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+  for (code of ['EACCES', 'EROFS', 'EPERM']) {
+    const list = await catalogListing();
+    assert.deepEqual(list.files.map(f => f.path).sort(), ['saved/new.png', 'saved/note.png']);
+    await assert.rejects(editAssets({ paths: ['saved/note.png'], tags: { add: ['new'] } }), { code });
+    assert.equal(await fs.readFile(file, 'utf8'), before);
+  }
+  code = 'ENOSPC';
+  await assert.rejects(catalogListing(), { code });
+});
