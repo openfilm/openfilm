@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { checkSurface, checkedSurfaceHash } from './surface-check.mjs';
-import { mount, surfaceConfig, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
+import { encodeSurface, mount, surfaceConfig, SurfaceError, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
 import { backgroundLimit, backgroundTimes, preferSurface, surfaceDevice } from './surface-video.mjs';
 import { render } from './render.mjs';
 
@@ -224,6 +224,42 @@ test('surface AVC retimes an untagged stream without HRD and rejects relabelled 
     checkSurface(conflictOut, { size: { w: 128, h: 72 }, rate, count: 4, reference: new Map([[0, ref], [2, ref]]) }),
     /Surface image mismatch at frame 0/,
   );
+});
+
+test('surface checks every original AVC colour declaration before the remux can overwrite it', {
+  skip: !h264Tools, timeout: 30000,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-surface-colour-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const render = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+    'color=c=0x808080:s=128x72:r=30', ...args, 'pipe:1'], { windowsHide: true });
+  const grey = render('-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe');
+  const avc = (...args) => render('-frames:v', '5', '-c:v', 'libx264', '-profile:v', 'high',
+    '-threads:v', '1', '-bf', '0', '-g', '2', '-sc_threshold', '0', ...args, '-f', 'h264');
+  // Substitute only the browser's output. The writer, packet checks and reference comparisons are real.
+  let n = 0;
+  const deliver = (...batches) => {
+    const stage = { take: i => batches[i]?.toString('base64') ?? '', close() {} };
+    const page = { evaluateHandle: async () => ({ evaluate: async (fn, i) => fn(stage, i), dispose: async () => {} }) };
+    return encodeSurface({ film: { page }, file: join(dir, ++n + '.mp4'), a: 0, b: 5, rate: { num: 30, den: 1 },
+      config: { width: 128, height: 72 }, format: { video: ['-c:v', 'h264_qsv'] }, signal: new AbortController().signal,
+      seek: async () => {}, referenceAt: async () => grey, progress() {} });
+  };
+  const missing = avc();
+  const srgb = avc('-bsf:v', 'h264_metadata=transfer_characteristics=13:matrix_coefficients=1');
+  assert.equal((await deliver(missing)).checks, 3);
+  assert.equal((await deliver(srgb)).checks, 3);
+  // The sampled frames (0, 2, 4) are neutral grey. A wrong range passes those comparisons but crushes
+  // the shadows in between. Reject the conflict even with the browser's limited-range declaration.
+  const full = avc('-vf', "drawbox=c=0x202020:t=fill:enable='eq(mod(n,2),1)',scale=in_range=tv:out_range=pc,format=yuv420p",
+    '-color_range', 'pc');
+  const conflict = error => error instanceof SurfaceError && /Unexpected surface AVC colour/.test(error.message);
+  await assert.rejects(deliver(full), conflict);
+  for (const field of ['colour_primaries', 'matrix_coefficients', 'transfer_characteristics']) {
+    const changed = avc('-bsf:v', 'h264_metadata=' + field + '=6');
+    await assert.rejects(deliver(Buffer.concat([missing, changed])), conflict);
+    await assert.rejects(deliver(missing, changed), conflict);
+  }
 });
 
 test('each painted page carries its own frame number through AVC seams and an unsupported surface retries cleanly', {

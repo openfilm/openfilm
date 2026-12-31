@@ -3,6 +3,7 @@
 // from a few lossless reference pictures used to check the actual output.
 import { acquireNvencSlot, mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { ffmpeg, kill } from 'openfilm/kernel/media-tools';
+import { readAvcSps } from './avc-samples.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { ffmpegRate } from './rate.mjs';
 import { backgroundWindows } from './surface-video.mjs';
@@ -256,6 +257,25 @@ export async function encodeSurface(opts) {
   }
 }
 
+// take() batches complete Annex B access units. Scan the original SPSs in every batch:
+// the remux below fills missing fields but would also conceal an explicit disagreement.
+// A three-byte start code also finds the suffix of a four-byte one.
+const startCode = Buffer.from([0, 0, 1]);
+function checkSurfaceColours(data, { width, height }) {
+  let start = data.indexOf(startCode);
+  if (start < 0) throw Error('Invalid surface AVC packet');
+  while (start >= 0) {
+    const header = start + startCode.length;
+    start = data.indexOf(startCode, header);
+    if ((data[header] & 31) !== 7) continue;
+    const vui = readAvcSps(data.subarray(header, start < 0 ? data.length : start), width, height);
+    // 1 = BT.709, 2 = unspecified, 13 = the canvas's sRGB transfer.
+    if (vui?.full || vui?.colors?.some((v, i) => v !== 1 && v !== 2 && !(i === 1 && v === 13))) {
+      throw Error('Unexpected surface AVC colour');
+    }
+  }
+}
+
 // With no HRD, FFmpeg can infer low_delay_hrd_flag=1 and reject
 // forcing fixed_frame_rate_flag=1. Keep the encoder's flag and set
 // the exact tick rate. checkSurface checks each MP4 PTS, DTS and duration.
@@ -307,6 +327,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       if (packet) {
         if (typeof packet !== 'string' || packet.length > 24 * 1024 * 1024) throw Error('invalid encoded output');
         const data = Buffer.from(packet, 'base64');
+        checkSurfaceColours(data, config);
         bytes += data.length;
         await wait(new Promise((resolve, reject) => pipe.write(data, err => err ? reject(err) : resolve())));
       }
