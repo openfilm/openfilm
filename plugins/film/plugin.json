@@ -347,6 +347,11 @@
                 "type": "number",
                 "minimum": 1
               },
+              "encoderMode": {
+                "description": "Video encoding only, independent of frame composition. Use --encoder-mode auto, software or apple-only. Automatic selection is the default on all platforms. Apple-only requires supported H.264 or HEVC on Apple silicon and stops if hardware encoding fails. Accepts quality or average --bitrate, without --maxrate, file size limits or a cover frame.",
+                "type": "string",
+                "enum": ["auto", "apple-only", "software"]
+              },
               "maxrate": {
                 "description": "With a bitrate, its peaks: up to twice it.",
                 "type": "number",
