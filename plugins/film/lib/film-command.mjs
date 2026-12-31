@@ -1,7 +1,7 @@
 // @ts-check
 /**
  * Film look and render commands work in the current project or the one containing the target.
- * A format-only check stops after reading film.html.
+ * A format check reads film.html and its visible caption tracks without playing media.
  * Otherwise, in a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
  * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
  * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
 import { outerProject } from 'openfilm/kernel/project-folder';
+import { checkCaptions } from './caption-check.mjs';
 import { clipEnd, clipFade, clipSpan, FILM_FILE, kindOf, readFilmUtf8 } from './film-doc.mjs';
 import { overlapWarning, UsageError } from './shared.mjs';
 
@@ -100,7 +101,10 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
         if (conflict) return { ok: false, lines: [conflict] };
         // Reuse the parser's clocks. Never guess a duration for a page or an untrimmed file.
         const end = spans.reduce((n, s) => Math.max(n, s.end ?? 0), 0);
-        const timing = spans.every(s => s.end != null) ? `explicit cut ends at ${Number(end.toFixed(6))}s` : 'end depends on source durations';
+        const timed = spans.every(s => s.end != null);
+        const timing = timed ? `explicit cut ends at ${Number(end.toFixed(6))}s` : 'end depends on source durations';
+        const captions = await checkCaptions(project, doc, text, timed ? end : Infinity);
+        if (captions.problems.length) return { ok: false, lines: [...captions.problems, ...captions.notes] };
         const counts = ['video', 'still', 'page', 'sound'].flatMap(kind => {
           const n = spans.filter(s => s.kind === kind).length;
           return n ? [`${kind} × ${n}`] : [];
@@ -116,6 +120,7 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
         const reused = [...cues].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4);
         return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`,
           spans.length ? `Enabled clips: ${counts.join(', ')} · ${timing}` : 'No enabled clips.',
+          ...captions.notes,
           ...checkDissolves(doc),
           ...(reused.length ? ['Recurring sound sources (including different trims): ' +
             reused.map(([src, n]) => `${JSON.stringify(src)} × ${n}`).join(', ')] : [])] };

@@ -157,8 +157,11 @@ export function avcReader(lane, validPicture, unchanged) {
     if (held.has(goal)) {
       avcStats.avcHits++;
       if (trail.has(goal) && through < goal) avcStats.avcRevisits++;
-    } else if (!decoder || next < target.start || id <= skipped || (id < next && through >= goal)) start(target.start);
-    else avcStats.avcContinued++;
+    } else if (!decoder || id < origin || next < target.start || id <= skipped || (id < next && through >= goal)) {
+      // Before the first output, through is -1. No pending frame can precede
+      // the keyframe where this decoder started, even after a cancelled read.
+      start(target.start);
+    } else avcStats.avcContinued++;
     const owner = decoder;
     const check = () => {
       signal.throwIfAborted();
@@ -252,7 +255,7 @@ export function avcReader(lane, validPicture, unchanged) {
   }
   // On a reverse drag the next requested picture can be closer to the
   // random-access point. Redirect only if still reachable without a reset.
-  const approaching = id => !!decoder && id >= 0 && packets[id].pts < goal &&
+  const approaching = id => !!decoder && id >= origin && packets[id].pts < goal &&
     (id >= next || (id > skipped && packets[id].pts > through) || held.has(packets[id].pts));
   // Hand the existing reference chain to the regular preview clock. Every
   // picture after the still must be queued, in flight, or yet to be fed.

@@ -120,6 +120,7 @@ test('every connector: shipped first, the Community\'s and the person\'s own, ea
   assert.deepEqual(byId.get('davinci-resolve')?.local?.windowsShortcut, {
     link: 'Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk',
     app: 'Resolve.exe', program: 'ResolveMCP.exe', publisher: 'Blackmagic Design Pty Ltd',
+    publisherAliases: ['Blackmagic Design Pty Ltd.'],
   });
   assert.equal(byId.get('jianying')?.local?.package?.name, '@capcut/jianying-mcp');
   assert.equal(byId.get('capcut')?.url, 'https://www.capcut.com/api/external_mcp');
@@ -145,6 +146,10 @@ test('a Windows shortcut names only a relative Start Menu link and signed compan
   const shortcut = { link: '应用 软件/Editor.lnk', app: 'Editor.exe', program: 'EditorMCP.exe', publisher: 'Publisher' };
   const parse = change => localOf({ app: 'Editor', windowsShortcut: { ...shortcut, ...change } }, scratch)?.windowsShortcut;
   assert.deepEqual(parse({ args: ['--ignored'] }), shortcut);
+  assert.deepEqual(parse({ publisherAliases: ['Publisher.'] }), { ...shortcut, publisherAliases: ['Publisher.'] });
+  for (const publisherAliases of ['Publisher.', [''], ['  '], ['Bad\nname'], ['x'.repeat(161)], ['Publisher.', null], Array(9).fill('Extra')]) {
+    assert.equal(parse({ publisherAliases }), undefined);
+  }
   for (const link of ['/root.lnk', '../untrusted.lnk', 'C:/App.lnk', '//network/App.lnk', 'App/../other.lnk',
     'App\\Other.lnk', 'App/./Other.lnk', 'App/.lnk', 'App/Other.lnk --args', 'App*.lnk', 'App.exe']) {
     assert.equal(parse({ link }), undefined, link);

@@ -25,6 +25,7 @@ import { setAppMode, useChatHere } from '@/lib/app-mode';
 import { commandOfOwn, exampleFolder, referenceOf, studioRefOf } from '@/lib/own-references';
 import type { Reference } from '@/lib/references';
 import { holdMediaQueue, mediaFetch } from '@/lib/media-queue';
+import { previewPriority } from '@/lib/preview-priority';
 import { mediaProbeTargets, pageFailureOf, withPageFailure, type PageFailure } from '@/lib/media-probes';
 import { useHoverOpen } from '@/lib/hover-open';
 import { leaveProject } from '@/lib/navigate';
@@ -52,6 +53,7 @@ import { PageAsks, PageWindows, TopBar, usePageWindows } from './top-bar';
 import { AmongPanes, EditorPending, InPanesPlace, useWorkbenchShown } from './workbenches';
 
 const isPreviewPaused = () => document.documentElement.hasAttribute('data-openfilm-preview-paused');
+const BULK_MEDIA = 48;
 function watchPreviewPause(changed: () => void) {
   window.addEventListener('openfilm:preview-paused', changed);
   window.addEventListener('openfilm:preview-resumed', changed);
@@ -75,6 +77,7 @@ export function useProjectFrame(projectId: string, front = true) {
   /* ── the project and its files, as the folder has them (shell/project-read) ── */
   const read = useProjectRead(projectId, navigation);
   const { loaded, setLoaded, filesTick, rawListing, listFiles } = read;
+  const bulk = !!rawListing && rawListing.files.length + rawListing.pages.length + (rawListing.others?.length ?? 0) >= BULK_MEDIA;
   const [facts, setFacts] = React.useState<Map<string, ReturnType<typeof factsOfProbe> & { audio?: boolean }>>(new Map());
 
   /* media facts (length, size, sound) of the project's videos, stills and sounds and its web pages, probed once each: a
@@ -143,7 +146,8 @@ export function useProjectFrame(projectId: string, front = true) {
       const request = new AbortController();
       const owner: Probe = { version, listed: listed.current.has(path), state: priority, request };
       probed.current.set(path, owner);
-      void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, { signal: request.signal }, priority)
+      const queue = priority === 'visible' && first.size >= BULK_MEDIA ? 'timeline' : priority;
+      void mediaFetch(`/api/projects/${encodeURIComponent(projectId)}/media?what=probe&path=${encodeURIComponent(path)}&v=${version}`, { signal: request.signal }, queue)
         .then(async (r) => {
           const body = await r.json().catch(() => null);
           if (probed.current.get(path) !== owner) return;
@@ -166,7 +170,13 @@ export function useProjectFrame(projectId: string, front = true) {
         }).catch(() => { if (probed.current.get(path) === owner) probed.current.delete(path); });
     }
   }, [rawListing, filesTick, projectId, factsIn, previewPaused]);
-  React.useEffect(() => { probeMedia([]); }, [probeMedia]);
+  React.useEffect(() => {
+    /* Let the workbench name the film's sources first. Otherwise a large film aborts and queues hundreds
+       of probes again as soon as its timeline arrives. probeMedia also covers the rest of the folder. */
+    if (!bulk) return probeMedia([]);
+    const timer = window.setTimeout(() => probeMedia([]), 750);
+    return () => window.clearTimeout(timer);
+  }, [bulk, probeMedia]);
 
   /*
    * proxies (studio/server/proxies.mjs): asked for the project's heavy footage whenever its files change or the
@@ -183,6 +193,28 @@ export function useProjectFrame(projectId: string, front = true) {
     unplayed.current.add(src);
     askProxies.current?.();
   }, []);
+  /* A viewer's lease also covers cueing. During a brief seek only contact the encoder if there's optional
+     work to put on hold. Necessary compatibility copies keep running under either lease. */
+  const optionalCopies = React.useRef(false);
+  const prioritizePlayback = React.useCallback((reason: 'playback' | 'seek' = 'playback') => {
+    const release = holdMediaQueue(reason);
+    if (reason === 'seek' && !optionalCopies.current) return release;
+    const viewer = crypto.randomUUID();
+    const tell = (playing: boolean) => {
+      void fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies/playing`, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ viewer, playing }),
+      }).catch(() => {});
+    };
+    tell(true);
+    const timer = window.setInterval(() => tell(true), 5000);
+    return () => { window.clearInterval(timer); tell(false); release(); };
+  }, [projectId]);
+  const priority = React.useMemo(() => previewPriority(
+    () => prioritizePlayback('seek'), (reason) => wiringStore.get()?.reloadPicture?.(reason),
+  ), [prioritizePlayback]);
+  React.useLayoutEffect(() => front ? priority.activate() : undefined, [front, priority]);
+  /* Give the first picture a head start over a large bin's thumbnails and probes. */
+  React.useLayoutEffect(() => { if (front && bulk) priority.seek(); }, [front, bulk, priority]);
   /* Only the front project owns the wiring. Keep the last states it saw across tab switches so a copy
      completed while hidden can repair its picture on return. A cached copy was already available at load. */
   const shownProxies = React.useRef<Record<string, MediaProxy>>({});
@@ -198,27 +230,13 @@ export function useProjectFrame(projectId: string, front = true) {
     const wiring = wiringStore.get();
     /* A video with playable audio but no picture may never fire a decode error. Recover the current clip too. */
     const blocked = [...unplayed.current, ...(wiring?.srcsInUse?.(true) ?? [])];
-    if (ready.some(([path, s]) => s.needed && blocked.some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.();
+    if (ready.some(([path, s]) => s.needed && blocked.some((src) => srcHitsAsset(src, path)))) priority.proxyReady(true);
     else {
       const sources = wiring?.srcsInUse?.() ?? [];
-      if (ready.some(([path]) => before[path] && before[path].state !== 'ready' && sources.some((src) => srcHitsAsset(src, path)))) wiring?.reloadPicture?.('proxy');
+      if (ready.some(([path]) => before[path] && before[path].state !== 'ready' && sources.some((src) => srcHitsAsset(src, path)))) priority.proxyReady(false);
     }
-  }, [front, proxies]);
+  }, [front, proxies, priority]);
 
-  /* The picture can be cueing before its clock runs. Hold the page's thumbnails and the server's optional
-     transcodes through both, renewing the latter so even a window lost mid-play leaves no permanent hold. */
-  const prioritizePlayback = React.useCallback(() => {
-    const release = holdMediaQueue();
-    const viewer = crypto.randomUUID();
-    const tell = (playing: boolean) => {
-      void fetch(`/api/projects/${encodeURIComponent(projectId)}/proxies/playing`, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ viewer, playing }),
-      }).catch(() => {});
-    };
-    tell(true);
-    const timer = window.setInterval(() => tell(true), 5000);
-    return () => { window.clearInterval(timer); tell(false); release(); };
-  }, [projectId]);
   const folder = loaded?.folder ?? '';
   const mediaSources = React.useMemo<MediaSources>(() => {
     const media = (what: string, path: string, mtime: number | string) => `/api/projects/${encodeURIComponent(projectId)}/media?what=${what}&path=${encodeURIComponent(path)}&v=${mtime}`;
@@ -303,6 +321,7 @@ export function useProjectFrame(projectId: string, front = true) {
       undecoded.clear();
       const states = answer.states ?? {};
       const entries = Object.entries(states);
+      optionalCopies.current = !!answer.more || entries.some(([, s]) => !s.needed && (s.state === 'waiting' || s.state === 'making'));
       const changed = !before || entries.length !== Object.keys(before).length || entries.some(([path, s]) => {
         const old = before?.[path];
         return !old || s.state !== old.state || s.ratio !== old.ratio || s.needed !== old.needed || s.reason !== old.reason;
@@ -348,7 +367,7 @@ export function useProjectFrame(projectId: string, front = true) {
   }, [projectId, filesTick]);
 
   /* ── media pane actions ── */
-  const { show: showToast } = toast;
+  const { show: showToast, showError } = toast;
   const projectApi = `/api/projects/${encodeURIComponent(projectId)}`;
   const mediaResult = async (res: Response): Promise<MediaResult> => (res.ok ? 'ok' : res.status === 409 ? recycleRefusalOf(await res.json().catch(() => null)) ?? 'taken' : 'failed');
   /* media kept on this computer (files.mjs bringIn): picked in the system's dialog (the app's own for a folder, when
@@ -470,8 +489,10 @@ export function useProjectFrame(projectId: string, front = true) {
   })), [projectApi]);
   /** Shown in the system's file manager ('': the project's own folder). */
   const reveal = React.useCallback((path: string, original?: boolean) => {
-    void fetch(`${projectApi}/reveal`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ path, ...(original ? { original } : {}) }) });
-  }, [projectApi]);
+    void postJson(`${projectApi}/reveal`, { path, ...(original ? { original } : {}) }).then(({ ok, status }) => {
+      if (!ok) showError(t(status === 404 ? 'projects.linkedFileMissing' : 'resourceCenter.sourceOffline'));
+    }, () => showError(t('resourceCenter.sourceOffline')));
+  }, [projectApi, postJson, showError, t]);
   /* the project under another name, from its own panel: its title and its folder follow; why not is said */
   const renameProject = React.useCallback(async (name: string): Promise<boolean> => {
     try {
@@ -713,7 +734,7 @@ export function useProjectFrame(projectId: string, front = true) {
   return {
     projectId, windowProjectId, chatAlone, toast, showToast, slots, slotRefs,
     loaded, setLoaded, failure: read.failure, slowRead: read.slow, stuckRead: read.stuck, readAgain: read.readAgain, firstRead: read.firstRead, adoptFilm: read.adoptFilm, readFilm: read.readFilm, listFiles: read.listFiles,
-    filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prefsTick, folder, mediaSources, listing,
+    filesTick, rawListing, facts, pageFailures, probeMedia, proxies, onUndecoded, prioritizePlayback, prioritizeSeek: priority.seek, prefsTick, folder, mediaSources, listing,
     mediaMade, madeWords, madeVersions, missingMedia, setMissingMedia, findMissing,
     projectApi, onPick, onBring, onRelink, onCollect, onImport, onMove, onMoveCheck, onDelete, onExtractAudio, onNewFolder, reveal, renameProject,
     projectSidebar,

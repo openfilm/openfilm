@@ -122,6 +122,26 @@ test('redirect during the first range reads it once and never feeds the abandone
   assert.equal(state.sent.length, 7);
 });
 
+test('reversing past the first keyframe before any output starts at the earlier GOP', async t => {
+  const { seek, state, approaching } = scene(t);
+  const turn = new AbortController(), batch = new AbortController();
+  const delay = Promise.withResolvers();
+  state.delay = delay.promise;
+  const old = seek(25, turn.signal, batch.signal);
+  await setImmediate();
+  const within = approaching(19), earlier = approaching(15);
+  turn.abort();
+  delay.resolve();
+  await assert.rejects(old, { name: 'AbortError' });
+  assert.equal(state.sent.length, 0);
+  assert.equal((await seek(15)).timestamp, state.packets[15].pts);
+  assert.equal(within, true);
+  assert.equal(earlier, false);
+  assert.equal(state.decoders[0].resets, 1);
+  assert.deepEqual(state.ranges, [state.packets[16].offset, state.packets[0].offset]);
+  assert.equal(state.sent[0].timestamp, state.packets[0].pts);
+});
+
 test('leaving a visible shot during a second read preserves only its completed prefix', async t => {
   const { seek, state } = scene(t, { spacing: 8 * 1024 * 1024 });
   const front = await seek(1);

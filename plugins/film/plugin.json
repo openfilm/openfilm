@@ -68,7 +68,7 @@
                 }
               },
               "check": {
-                "description": "Check film.html syntax and clip properties without opening Studio, drawing frames or changing the film. Use alone after edits.",
+                "description": "Check film.html, clip properties and visible local WebVTT captions. Reports cue counts and times to inspect. Use alone after edits. Does not open Studio, draw frames or change the film.",
                 "type": "boolean"
               },
               "count": {

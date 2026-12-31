@@ -1187,6 +1187,8 @@ export const ko: Words = {
     connectorReconnect: "다시 연결",
     connectorExpired: "{name} 로그인이 만료되었습니다. 「다시 연결」로 한 번 더 로그인하세요.",
     connectorFailed: "연결하지 못했습니다: {why}",
+    connectorUnavailable: "{name} 연결 서비스를 일시적으로 이용할 수 없습니다(HTTP {status}). 잠시 후 다시 시도하세요.",
+    connectorUnsplashWeb: "Unsplash 웹사이트에서 사진 찾기",
     connectorTurnedAway: "{name}에서 아직 OpenFilm의 로그인을 허용하지 않아 지금은 연결할 수 없습니다. 사용자 쪽에서 고칠 것은 없습니다.",
     connectorAway: "이 컴퓨터의 {name}이(가) 응답하지 않습니다. {name}을(를) 열고 MCP 서버를 켠 다음 「연결」을 다시 누르세요.",
     connectorDesktopOnly: "커넥터는 OpenFilm 데스크톱 앱에서 연결합니다.",

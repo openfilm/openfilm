@@ -28,6 +28,48 @@ const { LIBRARY_PICTURES_IN_FLIGHT, MEDIA_IN_FLIGHT, holdMediaQueue, mediaFetch,
 const tick = () => new Promise((done) => setTimeout(done, 0));
 const answer = async (url: string) => { answers.get(url)!(); await tick(); await tick(); };
 
+test('scrubbing holds bulk probes and pictures without checking cached copies, but admits a direct request', async () => {
+  asked.length = looked.length = 0;
+  const release = holdMediaQueue('seek');
+  const poster = '/api/projects/p1/media?what=poster&path=scrub.html';
+  const folder = '/media?what=probe&path=folder.html';
+  const film = '/media?what=probe&path=film-scene.html';
+  const direct = '/media?what=probe&path=just-added.html';
+  const pending = [mediaFetch(folder, undefined, 'background'), mediaFetch(film, undefined, 'timeline'),
+    mediaImage(poster, undefined, 'visible'), mediaFetch(direct, undefined, 'visible')];
+  await answer(direct);
+  assert.deepEqual(asked, [direct]);
+  assert.deepEqual(looked, []);
+  release();
+  assert.deepEqual(asked, [direct, film, poster]);
+  await answer(film);
+  await answer(folder);
+  await answer(poster);
+  await Promise.all(pending);
+  asked.length = 0;
+});
+
+test('playback following a seek can show kept pictures without releasing the background queue', async () => {
+  asked.length = looked.length = 0;
+  const poster = '/api/projects/p1/media?what=poster&path=overlap.html';
+  made.add(poster);
+  const endSeek = holdMediaQueue('seek');
+  const stop = holdMediaQueue();
+  const pending = [mediaFetch('bulk-probe', undefined, 'timeline'), mediaImage(poster)];
+  await tick();
+  assert.deepEqual(looked, []);
+  endSeek();
+  endSeek();
+  await tick();
+  assert.deepEqual(asked, [poster]);
+  await answer(poster);
+  assert.equal(out, 0);
+  stop();
+  await answer('bulk-probe');
+  await Promise.all(pending);
+  asked.length = 0;
+});
+
 test('aborting a held probe settles it before playback stops without taking a slot', async () => {
   const release = holdMediaQueue();
   const controller = new AbortController();
