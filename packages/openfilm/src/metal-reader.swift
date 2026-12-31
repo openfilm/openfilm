@@ -1,5 +1,6 @@
 import AVFoundation
 import CoreVideo
+import VideoToolbox
 import Foundation
 
 struct MovieRequest: Decodable {
@@ -9,7 +10,7 @@ struct MovieRequest: Decodable {
 }
 
 private enum MovieError: Error {
-    case invalidRequest, unsupportedTrack, unsupportedColor, invalidClock, missingPicture
+    case hardwareDecoderRequired, invalidRequest, unsupportedTrack, unsupportedColor, invalidClock, missingPicture
 }
 
 // A request for NV12 also succeeds by bringing a deeper source down. Check the coded profile and the original sample
@@ -117,6 +118,9 @@ final class MovieReader {
     let turn: Int
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
+    private let session: VTDecompressionSession
+    private var reordered: [CMTime: CVPixelBuffer] = [:]
+    private var verified = false
     private let cursor: AVSampleCursor
     /// Where nought of the edited track is in the media, when its first picture comes, and the last where more is asked for.
     private let origin, begins, stays: CMTime
@@ -218,20 +222,70 @@ final class MovieReader {
         pending = head.presentationTimeStamp - origin
         let end = tail.stepInPresentationOrder(byCount: 1) == 1 ? tail.presentationTimeStamp - origin : range.end
         guard end.isNumeric, end > to, end <= range.end else { throw MovieError.invalidClock }
-        // Starting inside a sample clips its reported PTS. Seek to its exact boundary instead.
+        // AVAssetReader only demuxes. Start at a full sync sample, then retain
+        // just the pictures that arrive early in decode order (B frames).
+        guard let sync = track.makeSampleCursor(presentationTimeStamp: pending + origin) else { throw MovieError.invalidClock }
+        while !sync.currentSampleSyncInfo.sampleIsFullSync.boolValue {
+            guard sync.stepInDecodeOrder(byCount: -1) == -1 else { throw MovieError.invalidClock }
+        }
+        let start = sync.presentationTimeStamp - origin
+        guard start >= begins, start <= pending else { throw MovieError.invalidClock }
         reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(start: pending, end: end)
-        output = AVAssetReaderTrackOutput(track: track, outputSettings: [
+        reader.timeRange = CMTimeRange(start: start, end: end)
+        output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+        let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
+        let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: format,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:],
             kCVPixelBufferMetalCompatibilityKey as String: true
-        ])
+        ]
+        var created: VTDecompressionSession?
+        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: description,
+            decoderSpecification: spec as CFDictionary, imageBufferAttributes: attrs as CFDictionary,
+            outputCallback: nil, decompressionSessionOut: &created) == noErr, let created else {
+            throw MovieError.hardwareDecoderRequired
+        }
+        session = created
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw MovieError.unsupportedTrack }
         reader.add(output)
     }
 
+    private func decoded() throws -> CVPixelBuffer {
+        var empty = 0
+        while reordered[pending] == nil {
+            guard reordered.count < 16, let packet = output.copyNextSampleBuffer() else { throw MovieError.missingPicture }
+            if CMSampleBufferGetNumSamples(packet) == 0 && empty < 32 { empty += 1; continue }
+            guard CMSampleBufferGetNumSamples(packet) == 1, CMSampleBufferDataIsReady(packet) else { throw MovieError.invalidClock }
+            let pts = CMSampleBufferGetOutputPresentationTimeStamp(packet)
+            var frame: CVPixelBuffer?
+            let status = VTDecompressionSessionDecodeFrame(session, sampleBuffer: packet,
+                flags: [], infoFlagsOut: nil) { code, flags, image, time, _ in
+                    if code == noErr && !flags.contains(.frameDropped) && time == pts { frame = image }
+                }
+            guard status == noErr, let frame, pts.isNumeric else { throw MovieError.hardwareDecoderRequired }
+            if !verified {
+                var property: CFTypeRef?
+                guard VTSessionCopyProperty(session, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+                    allocator: nil, valueOut: &property) == noErr, property as? Bool == true else {
+                    throw MovieError.hardwareDecoderRequired
+                }
+                verified = true
+                if ProcessInfo.processInfo.environment["OPENFILM_VT_AUDIT"] == "1" {
+                    FileHandle.standardError.write(Data("MovieReader UsingHardwareAcceleratedVideoDecoder=true\n".utf8))
+                }
+            }
+            if pts >= pending {
+                guard reordered[pts] == nil else { throw MovieError.invalidClock }
+                reordered[pts] = frame
+            }
+        }
+        guard let result = reordered.removeValue(forKey: pending) else { throw MovieError.missingPicture }
+        return result
+    }
+
     deinit {
+        VTDecompressionSessionInvalidate(session)
         if reader.status == .reading { reader.cancelReading() }
     }
 
@@ -241,10 +295,8 @@ final class MovieReader {
         let target = min(max(CMTime(value: times[index], timescale: 1_000_000), begins), stays)
         while pending <= target {
             try autoreleasepool {
-                guard let sample = output.copyNextSampleBuffer(), CMSampleBufferDataIsReady(sample),
-                      CMSampleBufferGetPresentationTimeStamp(sample) == pending,
-                      let buffer = CMSampleBufferGetImageBuffer(sample),
-                      CVPixelBufferGetPixelFormatType(buffer) == format, CVPixelBufferGetPlaneCount(buffer) == 2,
+                let buffer = try decoded()
+                guard CVPixelBufferGetPixelFormatType(buffer) == format, CVPixelBufferGetPlaneCount(buffer) == 2,
                       CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height else {
                     throw MovieError.missingPicture
                 }

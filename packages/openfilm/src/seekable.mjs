@@ -49,7 +49,7 @@ import { Worker } from 'node:worker_threads';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
-import { colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { appleCopyPolicy, colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
@@ -771,6 +771,11 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
   }, signal);
   const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, download = '') => {
+    const policy = appleCopyPolicy.getStore();
+    if (policy && (encoder !== 'h264_videotoolbox' || !decoding.includes('videotoolbox'))) {
+      policy.refused = true;
+      throw new Error('Apple-only export requires a VideoToolbox media copy.');
+    }
     const chip = Boolean(encoder) || decoding.length > 0;
     /* a chip that hung is not tried again for this copy: straight to the processor */
     if (chip && stalled) throw new Error('the graphics chip hung');
@@ -791,11 +796,12 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
       ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
         '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(outputTags)]
+        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }),
+          ...(policy ? ['-allow_sw', '0', '-require_sw', '0'] : []), ...h264ColorTags(outputTags)]
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded || conversion ? h264ColorTags(outputTags) : [])]),
     ];
-    if (write) return write(part, { coding, decoding, together: chip ? 3 : 2,
+    if (write) return write(part, { coding, decoding, together: policy ? 1 : chip ? 3 : 2,
       encode: (input, how, out, cwd) => encode(input, how, out, chip && !(how[0] === '-c' && how[1] === 'copy'), cwd ? { cwd } : {}) });
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
