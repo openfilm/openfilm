@@ -54,6 +54,8 @@ test('what a render failed for: what another try can mend, and what it cannot', 
   assert.equal(failureOf(coded('ffmpeg ran out of memory with 4 browsers rendering at once', 'ENCODER_OOM')), 'memory');
   /* a graphics chip's own memory and its sessions are no shortage of the computer's */
   assert.equal(failureOf(new Error('ffmpeg: OpenEncodeSessionEx failed: out of memory (10)')), 'encoder');
+  /* nor is a filter ffmpeg would not set up, as 0.6.1 had of a long volume line with 19 GB free */
+  assert.equal(failureOf(new Error('ffmpeg: [Parsed_aeval_32 @ 000001ac] Failed to configure output pad on Parsed_aeval_32\r\n[fc#0 @ 000001ac] Error reinitializing filters!\r\n[fc#0 @ 000001ac] Task finished with error code: -12 (Cannot allocate memory)')), 'encoder');
   assert.equal(failureOf(coded('ffmpeg: encoder stopped responding for 60 s', 'ENCODER_STALLED')), 'encoder');
   assert.equal(failureOf(coded('write ENOSPC', 'ENOSPC')), 'disk');
   assert.equal(failureOf(new Error('ffmpeg: av_interleaved_write_frame(): No space left on device')), 'disk');
@@ -146,6 +148,15 @@ test('what another try cannot mend is told at once', async () => {
     assert.equal((await drawn([[60, error]])).result, 'movie', `${error.message}: once it worked, it is tried again`);
     assert.equal((await drawn([[60, error], [0, error]], { again: true })).starts.length, 3);
   }
+});
+
+test('a program that says it has no memory while there is a lot of it met another limit: its own error is told, and soon', async () => {
+  const refused = new Error('ffmpeg: Cannot allocate memory');
+  const { result, starts } = await drawn([[60, refused], [0, refused]], { again: true, plenty: () => true });
+  assert.equal(result, refused);
+  assert.equal(result.code, undefined, 'not said to be short of memory');
+  assert.equal(starts.length, 3);
+  assert.equal(result.kept, 60);
 });
 
 test('short memory is waited for, then tried in all the same', async () => {

@@ -6,7 +6,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { gradedCopies, gradedCopy, gradeKey, gradeSoon, gradeFilter, hdrKind } from './seekable.mjs';
+import { copyBitrate, gradedCopies, gradedCopy, gradeKey, gradeSoon, gradeFilter, hdrKind } from './seekable.mjs';
+
+test('only Linux Quick Sync caps the bitrate of small playback copies', () => {
+  const small = { w: 160, h: 90, fps: 30 };
+  assert.equal(copyBitrate(small, 'h264_qsv', 'linux'), 1_728_000);
+  assert.equal(copyBitrate({ w: 640, h: 360, fps: 30, previewRatio: 4 }, 'h264_qsv', 'linux'), 1_728_000);
+  assert.equal(copyBitrate({ w: 32, h: 32, fps: 10 }, 'h264_qsv', 'linux'), 100_000);
+  assert.equal(copyBitrate({ w: 1920, h: 1080, fps: 30 }, 'h264_qsv', 'linux'), 18_662_400);
+  assert.equal(copyBitrate(small, 'h264_nvenc', 'linux'), 4_000_000);
+  assert.equal(copyBitrate(small, 'h264_videotoolbox', 'darwin'), 4_000_000);
+  assert.equal(copyBitrate(small, 'h264_qsv', 'win32'), 4_000_000);
+});
 
 let ffmpeg = true;
 try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); } catch { ffmpeg = false; }

@@ -4,6 +4,7 @@ import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
 import { workbenchImportMap, workbenchInputs } from './workbenches';
+import { festivalAssets } from './festival-assets';
 
 const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
@@ -11,7 +12,7 @@ const at = (path: string) => fileURLToPath(new URL(path, import.meta.url));
    workbenches of OpenFilm's own plugins as entries of their own (workbenches.ts) */
 export default defineConfig({
   root: __dirname,
-  plugins: [react(), tailwind(), workbenchImportMap(), thirdPartyNotices(__dirname, at('../..'))],
+  plugins: [festivalAssets(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(__dirname, at('../..'))],
   resolve: { alias: { '@': at('./src') } },
   build: {
     outDir: 'dist', emptyOutDir: true, target: 'es2022', sourcemap: false,

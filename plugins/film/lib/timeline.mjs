@@ -2393,8 +2393,12 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
     // connection while those copies are made, keeping even the first frame from reading its own bytes.
     nearOf('video', AWAKE_MAX, t, only || (EXACT_HOST && window.filmHost?.preparingVideo), WAKE_AHEAD, exact);
   }
-  if (scrub) dwell(t);
-  else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD, exact);
+  if (scrub) scrubPages(t);
+  else {
+    lastScrub = null;
+    cancelScrubPoster();
+    nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD, exact);
+  }
   if (!only) stillsNear(t, playing);
   colorsAhead(t);
 }
@@ -2409,6 +2413,70 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
  */
 /** this page's real clock: a host holds performance.now() at a frame's t while it draws (host.mjs FILM_CLOCK) */
 const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
+
+// An animation can spend the entire time the pointer is over it just running its
+// startup scripts. For a single plain page, try its existing poster under the live
+// captions. Keep at most the image in sight and the latest request. A slow drag
+// within one scene starts opening the page too, even if the pointer never rests.
+const POSTER_LEAD_MS = 65;
+let lastScrub = null, posterRequest = null, scrubPoster = null;
+function cancelScrubPoster() {
+  if (!posterRequest) return;
+  const { image, timer } = posterRequest;
+  posterRequest = null;
+  clearTimeout(timer);
+  if (image !== scrubPoster) image.removeAttribute('src');
+}
+function hideScrubPoster() {
+  scrubPoster?.remove();
+  scrubPoster = null;
+}
+function scrubPages(t) {
+  // A click starts with a single scrub sample. Open its page immediately.
+  const moving = lastScrub != null && (lastScrub !== t || posterRequest);
+  lastScrub = t;
+  if (moving && tryScrubPoster(t)) return;
+  cancelScrubPoster();
+  dwell(t);
+}
+function tryScrubPoster(t) {
+  if (!LIVE_PREVIEW() || INSIDE || !pageClips.length || document.hidden) return false;
+  const page = pageClips.find(c => !c.child && activeAt(c, t));
+  if (!page || page.preview || page.overrides || page.dissolve || page.fade || page.css || page.row.class || page.row.box ||
+      page.nw !== stage.w || page.nh !== stage.h || pictureClips.some(c => c !== page && activeAt(c, t))) return false;
+  if (posterRequest?.page === page) {
+    // A previous opening may have occupied the only slot at the deadline.
+    if (posterRequest.opening && !page.awake) dwell(t);
+    return true;
+  }
+  const src = url(page.row.src);
+  if (src.origin !== location.origin || src.search || nestedFilm(page.row.src)) return false;
+  let file;
+  try { file = decodeURIComponent(fromFilm(src)); } catch { return false; }
+  if (file.startsWith('../')) return false;
+  cancelScrubPoster();
+  const image = new Image();
+  const open = () => {
+    if (posterRequest?.image !== image) return;
+    clearTimeout(posterRequest.timer);
+    posterRequest.opening = true;
+    if (!page.child && !page.awake && activeAt(page, shownT)) dwell(shownT);
+  };
+  posterRequest = { page, image, opening: false, timer: setTimeout(open, POSTER_LEAD_MS) };
+  image.dataset.scrubPoster = page.id;
+  image.src = '__film/scrub-poster?' + new URLSearchParams({ of: file, w: String(stage.w), h: String(stage.h) });
+  void image.decode().then(() => {
+    if (posterRequest?.image !== image || !activeAt(page, shownT) || page.child) return;
+    Object.assign(image.style, {
+      position: 'absolute', left: '0', top: '0', width: stage.w + 'px', height: stage.h + 'px',
+      background: 'black', pointerEvents: 'none', zIndex: page.el.style.zIndex,
+    });
+    hideScrubPoster();
+    scrubPoster = image;
+    document.body.append(image);
+  }, open);
+  return true;
+}
 function dwell(t) {
   let opening = 0;
   for (const c of pagesAwake) if (!c.child && !c.wakeFailed) opening++;
@@ -2659,6 +2727,8 @@ function pendingScrub(t, reconsider) {
   return pending.length ? to => pending.some(holds => holds(to)) : null;
 }
 function prepareSeekPages(t) {
+  lastScrub = null;
+  cancelScrubPoster();
   clearTimeout(settleNear);
   for (const c of pagesAwake) {
     if (c.seekLoading && !c.shown && !activeAt(c, t) && !cueing.has(c)) restPage(c, true);
@@ -4113,6 +4183,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   if (live) standsSince = NaN;
   if (live) { watchedAt = realNow(); warmSoon(); }
   if (!playing) stopRolling();
+  if (!live || playing) hideScrubPoster();
   clearTimeout(settleNear);
   if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { playing, exact: !live });
   if (scrub && how.moving) {
@@ -4241,6 +4312,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
          stays until the one coming is open (a moment of the scene before, not of nothing); over a video or a still,
          which are drawn, an old page would be the wrong title on the right picture, and goes as always */
       const held = partial && !clips.some((c) => c.shown && c.kind !== 'sound' && (c.kind !== 'page' || c.child));
+      if (!held || !posterRequest) hideScrubPoster();
       if (held) unlinger(going.flatMap((c) => (c.kind === 'page' ? [c.el] : [])));
       if (complete) {
         standsSince = realNow();

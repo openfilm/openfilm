@@ -1,0 +1,19 @@
+.parcel { display:block; flex:none; overflow:visible; pointer-events:none; filter:drop-shadow(0 3px 3px #150a021c); }
+.letter,.lid,.stars { transform-box:fill-box; transform-origin:50% 100%; }
+.parcel[data-mode=empty] .letter,.parcel[data-mode=empty] .stars { opacity:0; }
+.parcel[data-mode=reading] .letter { transform:translateY(6px) rotate(9deg); }
+@media (prefers-reduced-motion:no-preference) {
+  .letter,.lid,.stars { transition:transform .32s cubic-bezier(.2,.78,.24,1); }
+  button:is(:hover,:focus-visible) .parcel .letter { transform:translateY(-8px) rotate(5deg); }
+  button:is(:hover,:focus-visible) .parcel .lid { transform:scaleY(1.18); }
+  button:is(:hover,:focus-visible) .parcel .stars { transform:translateY(-3px) scale(1.08); }
+  button:active .parcel .letter { transform:translateY(9px); transition-duration:.1s; }
+  .parcel[data-mode=opening] .letter { animation:send .62s cubic-bezier(.23,.78,.21,1) both; }
+  .parcel[data-mode=opening] .lid { animation:lift .52s ease both; }
+  .parcel[data-mode=opening] .stars { animation:spark .58s ease both; }
+  .parcel[data-mode=waiting] .letter { animation:wait 1.4s ease-in-out infinite alternate; }
+  @keyframes wait { from { transform:translateY(8px); } to { transform:translateY(-1px); } }
+  @keyframes send { 0% { transform:translateY(11px); } 44% { transform:translateY(-7px) rotate(6deg); } 100% { transform:translateY(-38px) rotate(13deg); } }
+  @keyframes lift { from { transform:scaleY(.35); } 60% { transform:scaleY(1.2); } }
+  @keyframes spark { 0% { opacity:0; transform:scale(.6); } 50% { opacity:1; } 100% { opacity:0; transform:translateY(-16px) scale(1.35); } }
+}

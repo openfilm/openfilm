@@ -47,7 +47,7 @@ function stream(res, item) {
 
 const message = (id, text) => ({ type: 'message', id, role: 'assistant', status: 'completed', content: [{ type: 'output_text', text }] });
 const real = { timeout: 35_000, skip: !ffmpegOnPath(process.env.PATH) };
-test('video access outside the project needs a current attachment and explicit approval', real, async t => {
+test('video access outside the project needs a current attachment', real, async t => {
   const folder = mkdtempSync(join(tmpdir(), 'of-attached-video-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const cwd = join(folder, 'project');
@@ -56,24 +56,26 @@ test('video access outside the project needs a current attachment and explicit a
   execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=128x72:d=1', '-c:v', 'ffv1', file]);
   const args = { path: '../outside.mkv', question: 'What changed?' };
   let turn = videoTurn([]);
-  let approvals = 0;
-  const tool = videoTool({
-    cwd, current: () => ({ model: astra, key: 'test-key', turn }),
-    confirm: async () => { approvals++; return { action: 'decline' }; },
-  });
+  /* answered here, never by the service: the first request is what shows that the clip was let through */
+  let requests = 0;
+  const server = createServer((_req, res) => { requests++; res.writeHead(400); res.end(); });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const model = { ...astra, baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1' };
+  const tool = videoTool({ cwd, current: () => ({ model, key: 'test-key', turn }) });
   const inspect = async () => (await tool.execute('test', args)).content[0].text;
   assert.match(await inspect(), /Choose a video/);
-  assert.equal(approvals, 0);
+  assert.equal(requests, 0);
   turn = videoTurn([{ type: 'text', text: '<local_references>\n' + JSON.stringify([{ kind: 'file', path: file }]) + '\n</local_references>' }]);
-  assert.match(await inspect(), /No permission/);
+  assert.match(await inspect(), /unavailable/);
   assert.match(await inspect(), /Do not retry/);
-  assert.equal(approvals, 1, 'do not ask again during this turn');
+  assert.equal(requests, 1, 'a service that refused is not tried again during this turn');
   turn = videoTurn([]);
   assert.match(await inspect(), /Choose a video/);
-  assert.equal(approvals, 1);
+  assert.equal(requests, 1);
 });
 
-test('real Pi over ACP switches video on and off, asks before each analysis, isolates native media and falls back', real, async t => {
+test('real Pi over ACP switches video on and off, looks at a clip without asking, isolates native media and falls back', real, async t => {
   const folder = mkdtempSync(join(tmpdir(), 'of-native-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const cwd = join(folder, 'project');
@@ -81,7 +83,7 @@ test('real Pi over ACP switches video on and off, asks before each analysis, iso
   execFileSync('ffmpeg', ['-v','error','-f','lavfi','-i','testsrc2=size=128x72:rate=8:duration=4',
     '-f','lavfi','-i','sine=frequency=640:duration=4','-c:v','ffv1','-c:a','pcm_s16le',join(cwd,'fixture.mkv')]);
   const main = [], native = [], questions = [], updates = [];
-  let askForClip = false, allow = true, unsupported = false;
+  let askForClip = false, unsupported = false;
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const data of req) raw += data;
@@ -118,8 +120,7 @@ test('real Pi over ACP switches video on and off, asks before each analysis, iso
     onUpdate: u => updates.push(u),
     onQuestion: async ({ questions: [q] }) => {
       questions.push(q.question);
-      const index = allow ? 0 : 1;
-      return { [q.id]: { label: q.options[index].label, index } };
+      return { [q.id]: { label: q.options[0].label, index: 0 } };
     },
   });
   t.after(() => session.close());
@@ -132,8 +133,6 @@ test('real Pi over ACP switches video on and off, asks before each analysis, iso
   assert.ok(!main.at(-1).tools.some(tool => tool.name === 'inspect_video'));
   await session.setConfigOption('model', 'a');
   await send();
-  assert.equal(questions.length, 1, JSON.stringify(main.map(m => m.tools?.map(tool => tool.name))));
-  assert.match(questions[0], /127\.0\.0\.1.*API.*\n.*fixture.mkv.*1–3 s/);
   assert.equal(native.length, 3, JSON.stringify(main.at(-1).input.at(-1)).slice(-600));
   assert.ok(native.every(m => m.url === '/v1/responses' && m.auth === 'Bearer fixture-key-one' && m.body.model === astra.model));
   assert.equal(native[1].body.input.at(-1).output.duration_seconds, 2);
@@ -142,11 +141,6 @@ test('real Pi over ACP switches video on and off, asks before each analysis, iso
   assert.match(supplied.audio.audio_url, /^data:audio\/wav/);
   assert.doesNotMatch(JSON.stringify(native), /fixture\.mkv|帮我看/);
   assert.match(JSON.stringify(main.at(-1).input.at(-1)), /Add 1 s.*2 frames and 1 s.*Movement/);
-  allow = false;
-  await send();
-  assert.equal(native.length, 3);
-  assert.match(JSON.stringify(main.at(-1).input.at(-1)), /No permission.*film look/);
-  allow = true;
   unsupported = true;
   await send();
   assert.equal(native.length, 4);
@@ -154,5 +148,6 @@ test('real Pi over ACP switches video on and off, asks before each analysis, iso
   await session.setConfigOption('model', 'b');
   await send();
   assert.ok(!main.at(-1).tools.some(tool => tool.name === 'inspect_video'));
+  assert.deepEqual(questions, [], 'the person is asked nothing');
   assert.doesNotMatch(JSON.stringify([main, updates]), /data:(audio|image)|fixture-key-|Private gateway error/);
 });

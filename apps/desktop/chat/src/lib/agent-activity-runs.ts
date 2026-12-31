@@ -1,4 +1,5 @@
 import type { AgentActAsset } from '@openfilm/shared';
+import type { BrowserFailure } from './browser-step';
 
 /**
  * How a turn's activity is laid out in rows.
@@ -24,6 +25,7 @@ export interface ActivityRunItem {
   inputState?: 'steer' | 'followUp' | 'unsent' | 'unknown';
   phase?: 'commentary' | 'final_answer';
   outcome?: 'completed' | 'failed' | 'interrupted';
+  browserFailure?: BrowserFailure;
   /** Fraction supplied by the tool, absent for indeterminate work. */
   progress?: number;
   pending?: boolean;
@@ -51,9 +53,26 @@ function isEphemeral(item: ActivityRunItem): boolean {
   return item.kind === 'act' && !unfinished(item) && !!item.label && EPHEMERAL_ACT_LABELS.has(item.label);
 }
 
-/** A failed or interrupted call must never be counted as a successful step. */
+/** What a browser step failed on that the person can put right; the rest (a button covered, a page changed) is the agent's own to try again. */
+const FOR_THE_PERSON = new Set<BrowserFailure['reason']>(['off', 'noSession', 'closed', 'unreachable', 'crashed', 'held']);
+
+/**
+ * A step kept in sight, apart from the work: one cut off, or a browser step only the person can put right.
+ *
+ * A step that failed is not: an agent tries things, some fail, and it goes another way. It folds with the rest,
+ * under a name that does not say it was done (`stepLabel`). A turn that fails says so itself.
+ */
 export function unfinished(item: ActivityRunItem): boolean {
-  return item.outcome === 'failed' || item.outcome === 'interrupted';
+  return item.outcome === 'interrupted' || (item.outcome === 'failed' && !!item.browserFailure && FOR_THE_PERSON.has(item.browserFailure.reason));
+}
+
+/** The i18n key a step goes by: its own, or what kind of step it was when it was not done. A command that failed was run all the same. */
+export function stepLabel(item: ActivityRunItem): string {
+  const label = item.label ?? '';
+  if (!item.outcome || item.outcome === 'completed' || (item.outcome === 'failed' && label === 'act.command.run')) return label;
+  return label === 'act.external' ? 'activityStep.external'
+    : label === 'act.command.run' ? 'activityStep.command'
+      : label.startsWith('act.files.') ? 'activityStep.files' : 'activityStep.tool';
 }
 
 /** A question to the person gets its own row, not folded into a summary: the question and answer must show at a glance. */
@@ -93,31 +112,6 @@ export function buildRuns<T extends ActivityRunItem>(items: T[]): ActivityRun<T>
   return runs;
 }
 
-/* how an agent works, rather than what it makes: its commands, and the files it reads, looks through and changes */
-const BEHIND_THE_WORK = new Set(['act.command.run', 'act.files.read', 'act.files.search', 'act.files.edit']);
-/* a row without the file or command it named, by the row: the same one each time, as the list's memos need */
-const unnamed = new WeakMap<object, object>();
-
-/**
- * A turn's rows for someone who came for a film (the app's Chat, lib/developer `usePlainSteps`): what the agent says,
- * and the steps that are about the film, none naming a file or a command. The rest are left out; while one of them runs
- * the status row says the agent is working.
- */
-export function plainRows<T extends ActivityRunItem & { detail?: string }>(items: readonly T[]): T[] {
-  return items.flatMap((item) => {
-    if (item.kind !== 'act') return [item];
-    if (item.label != null && BEHIND_THE_WORK.has(item.label) && !item.asset && !unfinished(item) && item.progress == null) return [];
-    if (!item.detail) return [item];
-    let row = unnamed.get(item) as T | undefined;
-    if (!row) {
-      const { detail: _detail, ...rest } = item;
-      row = rest as T;
-      unnamed.set(item, row);
-    }
-    return [row];
-  });
-}
-
 /** Work still running now (for the status row). */
 export function pendingWork<T extends ActivityRunItem>(items: readonly T[]): T[] {
   return items.filter((item) => (item.kind === 'act' || item.kind === 'thought') && item.pending && !isEphemeral(item));
@@ -144,7 +138,7 @@ export function actGroupParts<T extends ActivityRunItem>(items: readonly T[]): A
   const parts: Array<{ label: string; count: number }> = [];
   const at = new Map<string, number>();
   items.forEach((item) => {
-    const label = item.kind === 'thought' ? 'turnFrame.thoughtShort' : item.label ?? '';
+    const label = item.kind === 'thought' ? 'turnFrame.thoughtShort' : stepLabel(item);
     const found = at.get(label);
     if (found === undefined) { at.set(label, parts.length); parts.push({ label, count: 1 }); }
     else parts[found]!.count += 1;

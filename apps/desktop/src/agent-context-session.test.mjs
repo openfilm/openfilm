@@ -71,6 +71,7 @@ test('an agent is told all with its first message, nothing while nothing changes
     assert.match(said(0)[0].text, /<\/openfilm_instructions>\n\n<openfilm_context>\nThe project's folder, where you work: /);
     assert.match(said(0)[0].text, /- `openfilm\/film`: /);
     assert.match(said(0)[0].text, /- `openfilm\/canvas`/);
+    assert.match(said(0)[0].text, /\nThese are not in any skill tool of your own/, 'an outside agent may have one, which fails on OpenFilm\'s skills');
     assert.deepEqual(said(0)[1], { type: 'text', text: 'hello' });
     await session.prompt([{ type: 'text', text: 'again' }]);
     assert.deepEqual(said(1), [{ type: 'text', text: 'again' }], 'nothing changed: nothing told');

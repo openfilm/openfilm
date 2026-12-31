@@ -5,9 +5,10 @@
  * on the tool itself while it does. One that is off is on again once it is used, and one whose sign-in ran out is signed
  * in to first.
  */
+import { withAccount } from '@/lib/sign-in-gate';
 import * as React from 'react';
 import { Copy, FileText, Flag, FolderInput, FolderOpen, History, ImagePlus, MessagesSquare, Pencil, Plug, RefreshCw, SquarePen, Trash2, Upload, AudioLines, WandSparkles } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import type { ThingId } from '@/lib/home-page';
 import { standAs, starOf, usedTool, type ToolKind } from '@/lib/home-tools';
 import { studioHost } from '@/lib/host';
@@ -22,6 +23,7 @@ import { workUrl } from '@/lib/work-links';
 import { ConfirmDialog } from '../../ConfirmDialog';
 import type { ContextMenuEntry } from '../../ContextMenu';
 import { connectConnector } from '../../library/ConnectorPanel';
+import { connectorFailure, connectorWebsite } from '../../library/ConnectorFailure';
 import { PairPicker } from '../../library/PairPicker';
 import { ReportDialog } from '../../library/ReportDialog';
 import { fillIn } from '../../library-page/words';
@@ -86,6 +88,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   toast: { show: (words: string, action?: ToastAction) => void; showError: (words: string) => void };
 }): Doing {
   const t = useT();
+  const language = useLanguage();
   const consent = useScriptsConsent();
   const [going, setGoing] = React.useState<ReadonlyMap<ThingId, Going>>(new Map());
   const [asking, setAsking] = React.useState<Asking | null>(null);
@@ -101,7 +104,13 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   const signIn = async (thing: Thing, id: string | null): Promise<boolean> => {
     if (!id || !connects(thing)) return true;
     const result = await connectConnector(id);
-    if (result && !result.ok && !result.needsKey && !result.cancelled) throw new Error(result.error);
+    if (result && !result.ok && !result.needsKey && !result.cancelled) {
+      if (!result.unavailableStatus) throw new Error(result.error);
+      const message = connectorFailure(t, thing.name, result);
+      const website = connectorWebsite(id, result, t, language);
+      if (website) toast.show(message, website);
+      else toast.showError(message);
+    }
     return Boolean(result?.ok);
   };
   /* on, off: a skill's by its own record, a connector's by its plugin, one of OpenFilm's own here */
@@ -184,6 +193,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   const copy = (address: string) => { void navigator.clipboard.writeText(address).then(() => toast.show(t('work.linkCopied')), () => {}); };
   const line = (id: string): ContextMenuEntry => ({ id, separator: true });
   const item = (id: string, words: string, Drawn: typeof Copy, onSelect: () => void, more: { danger?: boolean } = {}): ContextMenuEntry => ({ id, label: words, icon: <Drawn size={15} strokeWidth={1.7} />, onSelect, ...more });
+  const publish = (kind: ToolKind, thing?: Thing) => withAccount('publish', () => onPublish(kind, thing));
   const more = (thing: Thing): ContextMenuEntry[] => {
     const voice = tools.voiceOf(thing), mine = ownVoice(thing), skill = skillOf(thing), who = madeBy(thing), out: ContextMenuEntry[] = [];
     if (voice) {
@@ -197,7 +207,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
     const update1 = newer(thing), here = !skill || skill.installed !== false;
     if (update1 && !update1.needsOpenFilm) out.push(item('update', fillIn(t('homeTools.updateTo'), { version: update1.version }), RefreshCw, () => (update1.adds ? setAsking({ what: 'grow', thing }) : update(thing))));
     if (thing.kind === 'skill' && who === 'mine') out.push(item('change', t('homeTools.letChange'), SquarePen, () => onWrite(fillIn(t('homeTools.sayChange'), { name: thing.name }))), item('cover', t('gallery.changeCover'), ImagePlus, () => { covered.current = thing; cover.current?.click(); }));
-    if (who === 'mine' && skill) out.push(item('publish', t(thing.kind === 'skill' ? 'homeTools.publishSkill' : 'homeTools.publishConnector'), Upload, () => onPublish(thing.kind === 'skill' ? 'skills' : 'connectors', thing)));
+    if (who === 'mine' && skill) out.push(item('publish', t(thing.kind === 'skill' ? 'homeTools.publishSkill' : 'homeTools.publishConnector'), Upload, () => publish(thing.kind === 'skill' ? 'skills' : 'connectors', thing)));
     if (thing.kind === 'skill') out.push(item('text', t('homeTools.readText'), FileText, () => onSee(thing, 'text')));
     if (who === 'community' && here) out.push(item('versions', t('gallery.verTitle'), History, () => onSee(thing, 'versions')));
     if (who !== 'mine' && skill) out.push(item('link', t('work.copyLink'), Copy, () => copy(workUrl(`skill:${skill.uid.toLowerCase()}`))));
@@ -210,7 +220,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   const adds: Doing['adds'] = (at) => [
     at === 'skills' ? item('bring-skills', t('homeTools.bringSkill'), FolderInput, () => onMake({ what: 'bring', kind: at })) : item('bring-connectors', t('homeTools.bringConnector'), Plug, () => onMake({ what: 'bring', kind: at })),
     item('create', t('homeTools.createWith'), WandSparkles, () => onMake({ what: 'create', kind: at })),
-    line('line-publish'), item('publish', t('homeTools.toCommunity'), Upload, () => onPublish(at)),
+    line('line-publish'), item('publish', t('homeTools.toCommunity'), Upload, () => publish(at)),
   ];
 
   const changeCover = async (file: File) => {
@@ -238,7 +248,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   </>;
   return {
     act, tag, going: (thing) => going.get(thing.id), use, keep: (thing) => { toast.show(t(tools.kept(thing) ? 'homeTools.unkept' : 'homeTools.kept')); toggleFavorite(starOf(thing.id)); },
-    newer, update: (thing) => (newer(thing)?.adds ? setAsking({ what: 'grow', thing }) : update(thing)), turn, leave, more, see: onSee, publish: onPublish, make: onMake, adds,
+    newer, update: (thing) => (newer(thing)?.adds ? setAsking({ what: 'grow', thing }) : update(thing)), turn, leave, more, see: onSee, publish, make: onMake, adds,
     cancel: (thing) => { if (thing.kind === 'connector') void studioHost?.connectors?.cancel(connectorIdOf(thing.plugin)); },
     pair: (first) => setAsking({ what: 'pair', first }),
     dialogs,

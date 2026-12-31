@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { markOf } from './marks.ts';
 import { RELEASE, compareVersions, releaseNotes, type ReleaseNotes } from './whats-new.ts';
 
 const release = (version: string): ReleaseNotes => ({ version, date: '2026-01-01', notes: { en: [], 'zh-CN': [], ja: [], ko: [], es: [] } });
@@ -24,7 +25,11 @@ test('the release says what is new in every language, a line a change', () => {
   assert.match(RELEASE.date, /^\d{4}-\d{2}-\d{2}$/);
   for (const [language, notes] of Object.entries(RELEASE.notes)) {
     assert.ok(notes.length >= 1 && notes.length <= 24, `${RELEASE.version} ${language}: 1 to 24 lines`);
-    for (const n of notes) assert.ok(n.text.trim().length > 0, `${RELEASE.version} ${language}`);
+    for (const n of notes) {
+      assert.ok(n.text.trim(), `${RELEASE.version} ${language}`);
+      if (n.title !== undefined) assert.ok(n.title.trim(), `Empty title in ${language}`);
+      if (n.icon !== undefined) assert.ok(markOf(n.icon), `Unknown icon in ${language}: ${n.icon}`);
+    }
   }
 });
 

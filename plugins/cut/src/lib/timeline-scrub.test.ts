@@ -1,6 +1,52 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pastedStartMs, rulerTimeMs, savedTailPaste, scrubFrames } from './timeline-scrub.ts';
+import { pastedStartMs, rulerTimeMs, savedTailPaste, scrubFrames, scrubReports } from './timeline-scrub.ts';
+
+test('a long ruler drag publishes the most recent cumulative spans and one Layers refresh on release', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const changes: [number | undefined, boolean][] = [];
+  const reports = scrubReports<number>((spans, shown) => changes.push([spans, shown]));
+  reports.learned(1);
+  t.mock.timers.tick(90);
+  reports.moving(true);
+  for (let i = 2; i <= 100; i++) {
+    reports.learned(i);
+    reports.appeared();
+    t.mock.timers.tick(130);
+  }
+  assert.equal(reports.dragging, true);
+  assert.deepEqual(changes, []);
+  reports.moving(false);
+  reports.moving(false);
+  t.mock.timers.tick(500);
+  assert.equal(reports.dragging, false);
+  assert.deepEqual(changes, [[100, true]]);
+  reports.appeared();
+  assert.deepEqual(changes.at(-1), [undefined, true]);
+});
+
+test('reloading supersedes queued page reports and the normal batch period resumes after a scrub', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const changes: [string | undefined, boolean][] = [];
+  const reports = scrubReports<string>((spans, shown) => changes.push([spans, shown]));
+  reports.moving(true);
+  reports.learned('old film');
+  reports.appeared();
+  reports.clear();
+  reports.learned('new film');
+  t.mock.timers.tick(200);
+  assert.deepEqual(changes, []);
+  reports.moving(false);
+  assert.deepEqual(changes, [['new film', false]]);
+  reports.learned('first');
+  t.mock.timers.tick(110);
+  reports.learned('second');
+  t.mock.timers.tick(10);
+  reports.learned('cancelled');
+  reports.clear();
+  t.mock.timers.tick(200);
+  assert.deepEqual(changes, [['new film', false], ['second', false]]);
+});
 
 test('the group start and the first copied media can differ, and captions alone have no media to wait for', () => {
   const clip = (id: string, at: number) => ({ id, src: 'card.svg', at });

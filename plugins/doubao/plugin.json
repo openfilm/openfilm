@@ -43,7 +43,7 @@
             },
             {
               "id": "seed-tts-2.0",
-              "name": "Doubao TTS 2.0",
+              "name": "Doubao TTS 3.0",
               "legacy": true
             },
             {
@@ -72,7 +72,6 @@
           "urls": [
             "OPENFILM_DOUBAO_URL",
             "OPENFILM_DOUBAO_ASR_URL",
-            "OPENFILM_DOUBAO_TTS_URL",
             "OPENFILM_DOUBAO_VOICE_URL",
             "OPENFILM_DOUBAO_PODCAST_URL"
           ]

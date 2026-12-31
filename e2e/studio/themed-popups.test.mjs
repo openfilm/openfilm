@@ -40,8 +40,9 @@ async function menuAppearance(page, theme) {
    editor). Every one is Studio's own (MenuSelect, ColorSwatch, a menu), so none is left in what ships. */
 test('no popup in what ships is drawn by the system', () => {
   const where = ['packages/openfilm/studio/ui/src', 'apps/desktop/chat/src', 'apps/desktop/shell', 'plugins'];
-  const found = spawnSync('git', ['grep', '-nE', String.raw`<(select|datalist)([[:space:]>/]|$)|type=["']color["']|createElement\(["'](select|datalist)["']\)`, '--', ...where,
+  const found = spawnSync('git', ['grep', '--untracked', '-nE', String.raw`<(select|datalist)([[:space:]>/]|$)|type=["']color["']|createElement\(["'](select|datalist)["']\)`, '--', ...where,
     ':!*.test.*', ':!**/test/**', ':!**/vendor/**', ':!**/dist/**', ':!*.md'], { cwd: new URL('../..', import.meta.url), encoding: 'utf8' });
+  assert.ok(found.status === 0 || found.status === 1, found.stderr || 'Unable to check Studio popups');
   assert.equal(found.stdout.trim(), '', 'use MenuSelect, ColorSwatch or a menu of .of-menu lines instead');
 });
 

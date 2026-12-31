@@ -296,6 +296,36 @@ test('the desktop launcher opens editors and URLs, and keeps the startup editor 
   }, { launcher: true, plugins: { browser: true } });
 });
 
+test('Browser fits beside the chat without split handles from Cut or another timeline', { timeout: 60_000 }, async () => {
+  await withWorkspace(async page => {
+    const front = page.locator('[data-page-front]');
+    const layout = await openLayout(page);
+    await layout.locator('[data-layout-preset="vertical"]').click();
+    await closeLayout(page);
+    const splits = page.locator('[data-workspace-seam]');
+    await splits.first().waitFor();
+    const count = await splits.count();
+    await front.locator('[data-timeline-tabs]').getByRole('tab', { name: 'Second', exact: true }).click();
+    await front.locator('[data-timeline-tabs]').getByRole('tab', { name: 'Second', selected: true }).waitFor();
+    await page.setViewportSize({ width: 1100, height: 810 });
+    await page.locator('[data-add-workbench]').click();
+    const chat = page.locator('#test-chat');
+    const left = await rect(chat);
+    assert.equal((await rect(front.locator('[data-new-workbench-page]'))).x, left.x + left.width);
+    await front.locator('[data-mode-option="browser"]').click();
+    const browser = front.locator('[plugin="browser"]');
+    assert.equal((await rect(browser)).x, left.x + left.width);
+    assert.equal(await splits.count(), 0);
+    await place(page, 'right', 'chat');
+    await page.waitForFunction(() => document.querySelector('[data-page-front] [plugin="browser"]').getBoundingClientRect().left === 0);
+    const right = await rect(browser);
+    assert.equal(right.x + right.width, (await rect(chat)).x);
+    await page.locator('[data-workbench-tab="cut"]').click();
+    await splits.first().waitFor();
+    assert.equal(await splits.count(), count);
+  }, { launcher: true, conversations: true, start: 'cut', plugins: { browser: true }, timelines: ['Second'] });
+});
+
 test('workbench tab menus close to either side or keep only the clicked tab', { timeout: 60_000 }, async () => {
   await withWorkspace(async (page) => {
     const tab = (name) => page.locator(`[data-workbench-tab="${name}"]`);

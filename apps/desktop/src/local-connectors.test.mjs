@@ -12,7 +12,7 @@ import { promisify } from 'node:util';
 import { runConnectorCommand } from '../../../packages/openfilm/src/connector-cli.mjs';
 import { localOf } from '../../../packages/openfilm/src/local-connector.mjs';
 import { createConnectors } from './connectors.mjs';
-import { blenderExecutable, createPrograms, findApp, installNeed, placesOf, programArgs, runOf, setUp } from './local-programs.mjs';
+import { blenderExecutable, createPrograms, findApp, installNeed, placesOf, programArgs, runOf, setUp, shortcutProgram } from './local-programs.mjs';
 
 const windows = process.platform === 'win32';
 
@@ -140,6 +140,28 @@ function resolveLocal() {
   return { ...localOf(extensions['dev.openfilm'].local, plugin.pathname), server: mcpServers['davinci-resolve'] };
 }
 
+test('Resolve accepts either exact Blackmagic name on each signed file in the same Windows folder', () => {
+  const { windowsShortcut } = resolveLocal();
+  const target = 'E:\\剪辑 软件\\Resolve.exe';
+  const server = 'E:\\剪辑 软件\\ResolveMCP.exe';
+  const publisher = 'Blackmagic Design Pty Ltd';
+  const result = { target, publisher, programPublisher: publisher + '.', version: '21.2.2.9' };
+  const exists = file => file === target || file === server;
+  const find = (...targets) => shortcutProgram(windowsShortcut, targets, exists);
+  assert.deepEqual(find(result), { server, version: '21.2.2.9' });
+  assert.ok(shortcutProgram({ ...windowsShortcut, publisherAliases: undefined }, [result], exists).unverified);
+  assert.equal(find({ ...result, programPublisher: publisher, version: '21.2.1.7' }).server, server);
+  assert.equal(find({ ...result, publisher: publisher + '.' }).server, server);
+  assert.equal(find({ ...result, publisher: publisher + '.', programPublisher: publisher }).server, server);
+  for (const bad of ['', 'Other Publisher', publisher + '..', publisher + '. Other', publisher + '。']) {
+    assert.ok(find({ ...result, publisher: bad }).unverified);
+    assert.ok(find({ ...result, programPublisher: bad }).unverified);
+  }
+  const wrong = { ...result, publisher: '' };
+  assert.equal(find(wrong, result).server, server);
+  assert.ok(find(wrong, { ...result, programPublisher: '' }).unverified);
+});
+
 test('Resolve finds the signed server beside a relocated editor and ignores shortcut arguments', { skip: !windows }, async t => {
   const root = mkdtempSync(join(tmpdir(), 'of-Resolve 试装 '));
   t.after(() => rmSync(root, { recursive: true, force: true }));
@@ -150,7 +172,7 @@ test('Resolve finds the signed server beside a relocated editor and ignores shor
   mkdirSync(dirname(target));
   writeFileSync(target, '');
   const publisher = 'Blackmagic Design Pty Ltd';
-  const result = { target, publisher, programPublisher: publisher, version: '21.2.1.7', arguments: '--not-an-mcp-option' };
+  const result = { target, publisher, programPublisher: publisher + '.', version: '21.2.2.9', arguments: '--not-an-mcp-option' };
   const shortcuts = async declaration => {
     assert.equal(declaration.link, 'Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk');
     return [result];
@@ -162,7 +184,7 @@ test('Resolve finds the signed server beside a relocated editor and ignores shor
   writeFileSync(server, '');
   const found = await findApp(local, { env, shortcuts });
   assert.ok(found.ok);
-  assert.equal(found.version, '21.2.1.7');
+  assert.equal(found.version, '21.2.2.9');
   assert.equal(found.app, server);
   assert.equal(found.run.command, server);
   assert.deepEqual(found.run.args, []);

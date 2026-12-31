@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_HOME_Y, FILM_SUBTITLE_LOOKS, FILM_SUBTITLE_PORTRAIT_Y, FILM_SUBTITLE_SIZE_PCT,
-  filmSubtitleAt, filmSubtitleCss, filmSubtitleCssText, filmSubtitleCuesInRange, filmSubtitleFrameHtml, filmSubtitleLanguageOf, filmSubtitleOpacity,
+  filmSubtitleAt, filmSubtitleCss, filmSubtitleCssText, filmSubtitleCuesInRange, filmSubtitleCuesInRanges, filmSubtitleFrameHtml, filmSubtitleLanguageOf, filmSubtitleOpacity,
   filmSubtitleShown, filmSubtitleSrt, filmSubtitleStyleFor, filmSubtitleTranscript, filmSubtitleVtt, filmSubtitleWords, matchFilmSubtitleLook,
   parseFilmSubtitleStyle, sameFilmSubtitleLanguage,
 } from './film-subtitle.mjs';
@@ -114,6 +114,14 @@ test('a range can bring different starts together without extending a line or re
   ], 1000, 3000);
   assert.equal(filmSubtitleSrt(cues), '1\n00:00:00,000 --> 00:00:00,500\nLong\nShort\nAlso short\n\n2\n00:00:00,500 --> 00:00:02,000\nLong\n');
   assert.equal(filmSubtitleTranscript(cues, true), '[00:00:00.000] Long\n[00:00:00.000] Short\n[00:00:00.000] Also short\n');
+});
+
+test('sidecars omit zero-length cues at fractional frame boundaries without rounding each stretch', () => {
+  const cues = [{ startMs: 0, durMs: 67, text: 'Before' }, { startMs: 67, durMs: 200, text: 'Here' }];
+  const frame = 1000 / 30;
+  const selected = filmSubtitleCuesInRanges(cues, [[2 * frame, 3 * frame], [3 * frame, 4 * frame]]);
+  assert.equal(filmSubtitleSrt(selected), '1\n00:00:00,000 --> 00:00:00,033\nHere\n\n2\n00:00:00,033 --> 00:00:00,067\nHere\n');
+  assert.equal(filmSubtitleTranscript(selected), 'Here\nHere\n');
 });
 
 test('files: a VTT line with & or < reads as written, not as a tag', () => {

@@ -14,7 +14,7 @@ import { wav } from './providers/common.mjs';
 async function fixture(run) {
   const dir = await mkdtemp(join(tmpdir(), 'of-private-voices-'));
   const vars = ['OPENFILM_HOME', 'OPENFILM_SHARED_HOME', 'OPENFILM_LIBRARY', 'OPENFILM_TRASH_DIR', 'OPENFILM_API_URL',
-    'OPENFILM_ELEVENLABS_URL', 'OPENFILM_INWORLD_URL', 'OPENFILM_DOUBAO_TTS_URL', 'OPENFILM_DOUBAO_PODCAST_URL', 'ELEVENLABS_API_KEY', 'INWORLD_API_KEY', 'OPENFILM_API_KEY', 'DOUBAO_SPEECH_API_KEY', 'DOUBAO_ASR_API_KEY'];
+    'OPENFILM_ELEVENLABS_URL', 'OPENFILM_INWORLD_URL', 'OPENFILM_DOUBAO_VOICE_URL', 'OPENFILM_DOUBAO_PODCAST_URL', 'ELEVENLABS_API_KEY', 'INWORLD_API_KEY', 'OPENFILM_API_KEY', 'DOUBAO_SPEECH_API_KEY', 'DOUBAO_ASR_API_KEY'];
   const previous = new Map(vars.map((name) => [name, process.env[name]]));
   const calls = [];
   const control = { verification: false, failClone: false, rejectClone: false, training: false, redirect: false, forgetDown: false };
@@ -61,12 +61,12 @@ async function fixture(run) {
         { voice_id: 'public-voice', name: 'Public', category: 'premade' },
         { voice_id: 'someone-else', name: 'Library', category: 'professional', is_owner: false },
       ], has_more: false });
-      else if (req.url === '/api/v3/tts/unidirectional') {
+      else if (req.url.startsWith('/api/v3/text-to-speech/')) {
         res.writeHead(200, { 'content-type': 'application/json' });
         const pcm = Buffer.alloc(48000);
-        const one = JSON.stringify({ code: 0, data: pcm.subarray(0, 24000).toString('base64'), sentence: { words: [{ word: '你好', startTime: 0.1, endTime: 0.8 }] } });
-        const two = JSON.stringify({ code: 0, data: pcm.subarray(24000).toString('base64') });
-        res.write(one.slice(0, 111)); res.end(`${one.slice(111)}\n${two}\n`);
+        const one = JSON.stringify({ event: 'audio', audio: pcm.subarray(0, 24000).toString('base64') });
+        const rest = [{ event: 'alignment', words: [{ word: '你好', startTime: 0.1, endTime: 0.8 }] }, { event: 'audio', audio: pcm.subarray(24000).toString('base64') }, { event: 'final' }];
+        res.write(one.slice(0, 111)); res.end([one.slice(111), ...rest.map((e) => JSON.stringify(e))].join('\n'));
       } else if (req.url === '/api/v3/podcast/sse') {
         const half = Buffer.alloc(24000).toString('base64');
         res.writeHead(200, { 'content-type': 'text/event-stream' }).end(JSON.parse(call.body).nlp_texts.map((t) => [['360', { payload: { speaker: t.speaker, text: t.text } }], ['361', { data: half }], ['362', { payload: {} }]]).flat()
@@ -76,7 +76,7 @@ async function fixture(run) {
     });
     await new Promise((done) => upstream.listen(0, '127.0.0.1', done)); origin = `http://127.0.0.1:${upstream.address().port}`;
     process.env.OPENFILM_ELEVENLABS_URL = origin; process.env.OPENFILM_INWORLD_URL = origin; process.env.OPENFILM_API_URL = origin;
-    process.env.OPENFILM_DOUBAO_TTS_URL = `${origin}/api/v3/tts/unidirectional`;
+    process.env.OPENFILM_DOUBAO_VOICE_URL = origin;
     process.env.OPENFILM_DOUBAO_PODCAST_URL = `${origin}/api/v3/podcast/sse`;
     studio = await startStudio({ port: 0, openBrowser: () => {} });
     const call = async (path, method = 'GET', body, expected = 200, key = studio.key) => {
@@ -176,22 +176,27 @@ test('removing a voice asks the service to delete its clones; when it cannot be 
   assert.equal(calls.slice(before).filter((c) => c.path === '/v1/media/voices/forget').length, 1, 'once deleted, it is not asked again');
 }));
 
-test('multilingual stock voices also omit unsupported subtitles when the caller supplies only a voice ID', () => fixture(async ({ call, calls }) => {
+test('a voice of TTS 2.0, taken down, is spoken by TTS 3.0; starred, it is the voice that speaks for it', () => fixture(async ({ call, calls }) => {
   const { project } = await call('projects', 'POST', { name: 'French narrator' });
-  const voice = libraryVoices().voices.find((v) => v.provider === 'doubao' && v.language === 'fr');
-  assert.ok(voice);
+  const { voices } = libraryVoices();
+  const voice = voices.find((v) => v.provider === 'doubao' && v.language === 'fr');
+  assert.ok(voice?.legacy);
   const made = await call('get', 'POST', { folder: project.path, verb: 'tts', via: 'doubao', model: 'seed-tts-2.0',
     args: { text: 'Bonjour, voici ma voix.', voice: voice.id, out: 'french' } });
-  assert.equal(made.ok, true);
-  const request = JSON.parse(calls.find((c) => c.path === '/api/v3/tts/unidirectional').body);
-  assert.equal(request.req_params.audio_params.enable_subtitle, undefined);
+  assert.equal(made.ok, true, made.text);
+  const asked = calls.filter((c) => c.path.startsWith('/api/v3/text-to-speech/'));
+  assert.deepEqual(asked.map((c) => c.path), [`/api/v3/text-to-speech/${voice.id.replace(/^fr_(.*)_uranus_bigtts$/, 'multi_$1_v3_uranus_bigtts')}/streaming`]);
+  assert.equal(JSON.parse(asked[0].body).model_id, 'doubao-seed-tts-3.0');
+  const old = voices.find((v) => v.provider === 'doubao' && v.now);
+  const { ids } = await call('library/favorites', 'PUT', { ids: [`voice:doubao/${old.id}`, `voice:doubao/${old.now}`] });
+  assert.deepEqual(ids, [`voice:doubao/${old.now}`]);
 }));
 
 test('two voices speak a dialogue: the same voice-over command, a turn a line, with Doubao\'s podcast model; a pair is in the library', () => fixture(async ({ call, calls }) => {
   const { project } = await call('projects', 'POST', { name: 'Dialogue' });
   const listed = await call('library/voices');
   const pairs = listed.voices.filter((v) => v.pair);
-  /* the voices the podcast model speaks are TTS 2.0's: listed apart, offered for a dialogue only */
+  /* the podcast model speaks the voices TTS 2.0 had: listed apart, offered for a dialogue only */
   assert.ok(listed.voices.every((v) => !v.legacy) && listed.legacy.length > 400 && listed.legacy.every((v) => v.provider === 'doubao' && !/_v3_/.test(v.id)));
   assert.ok(listed.legacy.some((v) => v.dialogue !== false));
   assert.ok(pairs.length >= 2 && pairs.every((p) => p.provider === 'doubao' && p.members.length === 2 && p.id === p.members.map((m) => m.id).join('+')));

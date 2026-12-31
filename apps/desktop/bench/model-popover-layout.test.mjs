@@ -85,7 +85,8 @@ test('agent submenus stay inside the viewport as options and window dimensions c
     assert.equal(await summary.getAttribute('title'), longModel);
     assert.ok(await fits(title), 'the chosen name is visible in the composer');
     await picker.evaluate((el) => { el.style.width = '188px'; el.style.display = 'flex'; });
-    assert.ok(await fits(title) && await fits(picker), 'long names wrap instead of overflowing a narrow composer');
+    assert.ok(await fits(picker), 'a long name stays inside a narrow composer');
+    assert.ok(await title.evaluate((el) => el.clientHeight <= 18 && el.scrollWidth > el.clientWidth), 'on one line, its end cut');
     assert.deepEqual(errors, []);
   } finally {
     await browser?.close();

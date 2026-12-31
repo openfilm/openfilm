@@ -177,6 +177,30 @@ export async function clearVideoAnalysisCache() {
   for (const s of states.values()) { s.output = null; s.fine = s.known = null; }
   await Promise.all([...new Set(['interactive', ...lanes.keys()])].map((lane) => processFrame(null, { type: 'clear' }, undefined, lane)));
 }
+const hdrTransfer = (transfer) => transfer === 'hlg' || transfer === 'pq';
+const stillHdr = new WeakMap();
+function isStillHdr(img, picture) {
+  if (picture && stillHdr.has(picture)) return stillHdr.get(picture);
+  if (!globalThis.VideoFrame) return false;
+  let probe;
+  try {
+    probe = new VideoFrame(img, { timestamp: 0 });
+    const transfer = probe.colorSpace?.transfer;
+    const hdr = hdrTransfer(transfer);
+    if (picture && transfer != null) stillHdr.set(picture, hdr);
+    return hdr;
+  } catch {
+    return false;
+  } finally { probe?.close(); }
+}
+function toneMapHdr(source, width, height, straight) {
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas is unavailable for HDR video effects.');
+  if (straight) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, width, height);
+  return straight ? createImageBitmap(canvas, { premultiplyAlpha: 'none' }) : canvas.transferToImageBitmap();
+}
 function ensureState(c) {
   let s = states.get(c);
   if (!s) { s = { active: true, phase: 'loading', settings: '', generation: 0, edit: 0, job: null, desired: null, playing: false, side: 256, frames: 0 }; states.set(c, s); }
@@ -206,7 +230,7 @@ async function run(c, s, request) {
     const size = pictureSize(c.el), ratio = Math.min(1, plan.side / Math.max(size.w, size.h));
     const resizeWidth = Math.max(1, Math.round(size.w * ratio)), resizeHeight = Math.max(1, Math.round(size.h * ratio));
     const paused = still || (!s.playing && c.el.paused);
-    let frame, snapshot, picture, texture, graded;
+    let frame, snapshot, picture, texture, graded, hdr = false;
     try { if (!still && globalThis.VideoFrame && (!lut || paused)) snapshot = new VideoFrame(c.el); } catch {}
     try {
       if (still) picture = decodedPicture(c.el, 0);
@@ -225,13 +249,27 @@ async function run(c, s, request) {
       // the worker has already, is drawn anew from it: a slider then costs one draw, and no bitmap is made at all.
       // Where the worker has let either go, it says so and is asked again with the pixels.
       if (picture) texture = `${picture.id}:${resizeWidth}x${resizeHeight}:${lut?.revision ?? 0}`;
-      if (!texture || request.refresh || lanes.get(lane)?.texture !== texture
-        || (!keyOnly(settings) && s.known !== `${lane}\0${texture}\0${analysisVariant(plan.settings)}`)) {
+      const needFrame = !texture || request.refresh || lanes.get(lane)?.texture !== texture
+        || (!keyOnly(settings) && s.known !== `${lane}\0${texture}\0${analysisVariant(plan.settings)}`);
+      if (needFrame) {
         graded = lut?.capture(plan.side, picture);
-        if (lut && !graded) texture = null;
-        /* a photo is made much smaller, and may be clear in places: its colors there are kept as they are */
-        const fine = still ? { resizeQuality: 'high', premultiplyAlpha: 'none' } : {};
-        frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight, ...fine }));
+        if (lut && !graded) {
+          texture = null;
+          try { if (!still && !snapshot && globalThis.VideoFrame) snapshot = new VideoFrame(c.el); } catch {}
+        }
+      }
+      // WebGL RGBA8 unpacks HDR ImageBitmaps linearly and clips highlights above SDR white.
+      // Tone-map ungraded HLG/PQ frames through an sRGB 2D canvas before worker upload and inference.
+      hdr = (!lut || (needFrame && !graded)) && (still ? isStillHdr(c.el, picture) : hdrTransfer(snapshot?.colorSpace?.transfer));
+      if (needFrame) {
+        if (hdr) {
+          const straight = still || Boolean(snapshot?.format?.includes('A'));
+          frame = await toneMapHdr(still ? c.el : snapshot ?? c.el, resizeWidth, resizeHeight, straight);
+        } else {
+          /* a photo is made much smaller, and may be clear in places: its colors there are kept as they are */
+          const fine = still ? { resizeQuality: 'high', premultiplyAlpha: 'none' } : {};
+          frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight, ...fine }));
+        }
       }
     } finally { snapshot?.close(); }
     // Slider changes, playback jumps and source swaps may supersede a
@@ -239,7 +277,7 @@ async function run(c, s, request) {
     if (stale()) { frame?.close(); return; }
     const started = now();
     const result = await processFrame(frame, {
-      src: lut ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion, still,
+      src: lut ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion, still, sdr: hdr,
       sourceSize: `${size.w}x${size.h}`, frameSize: `${resizeWidth}x${resizeHeight}`, analysisSide: s.side, texture, detail: request.fullKey,
     }, (status) => { if (s.active && s.generation === generation) { s.phase = status.phase; s.download = status.download; } }, lane);
     bitmap = result.bitmap;

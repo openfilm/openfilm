@@ -22,6 +22,7 @@ export type CommunityChange =
   | { change: 'index' }
   | { change: 'social'; ids: string[]; items?: Record<string, SocialCount> }
   | { change: 'notifications'; unread: number }
+  | { change: 'badges' }
   | { change: 'submissions' };
 
 /** What Studio passes on: a change, or whether it hears the Community now. */
@@ -171,6 +172,7 @@ function changeOf(event: CommunityEvent): CommunityChange | null {
       return { change: 'social', ids, ...(items ? { items } : {}) };
     }
     case 'notifications': return typeof event.unread === 'number' ? { change: 'notifications', unread: event.unread } : null;
+    case 'badges': return { change: 'badges' };
     case 'submissions': return { change: 'submissions' };
     default: return null;
   }

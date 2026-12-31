@@ -645,6 +645,10 @@
     "qBitrate": "ビットレート",
     "qHigh": "高画質",
     "qMaster": "マスター",
+    "encoderApple": "Apple ハードウェアのみ",
+    "appleUnavailable": "H.264 または HEVC のハードウェアエンコードに対応する Apple シリコン搭載 Mac が必要です。",
+    "appleLimits": "Apple 専用モードでは先頭のカバーをオフにし、画質か平均ビットレートを選択してください。サイズとピークの制限は使えません。",
+    "appleHint": "Apple 専用モードではエンコード失敗時に停止します。ビットレートは平均目標値で、映像の合成方式は別に決まります。",
     "encoderMode": "動画エンコーダー",
     "encoderAutomatic": "自動",
     "encoderSoftware": "ソフトウェアエンコード",
@@ -774,6 +778,22 @@
     "close": "閉じる"
   },
   "exportTray": {
+    "encoderReasons": {
+      "rateSoftware": "macOS の自動モードでは、ビットレートを制限するためにソフトウェアエンコードを使用します。",
+      "required": "Apple ハードウェアのみ。ソフトウェアへの切り替えは無効です。",
+      "average": "Apple ハードウェアのみ。ビットレートは平均目標値です。",
+      "browserVT": "ブラウザは {count} 個のプレーヤーで VideoToolbox の使用を報告しました。",
+      "decodeScope": "ネイティブ MovieReader にはハードウェアデコードが必要です。ブラウザと FFmpeg のハードウェアデコードセッションは未確認です。",
+      "software": "ソフトウェアを指定しました。",
+      "hardware": "ハードウェアを自動選択しました。",
+      "format": "形式に合わせて自動選択しました。",
+      "retry": "エンコードエラー後に再試行しました。",
+      "unexpected": "ハードウェア限定時に予期せずエンコーダーが変わりました。",
+      "changed": "レンダラーがエンコーダーを変更しました。"
+    },
+    "encoderReason": "選択理由",
+    "composition": "映像合成",
+    "encoder": "エンコーダー",
     "more": "その他",
     "social": "複数のプラットフォームに投稿…",
     "showFailureDetails": "書き出しに失敗しました。エラーの詳細を開くと、内容を確認してコピーできます。",

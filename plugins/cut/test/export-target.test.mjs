@@ -35,7 +35,7 @@ test('video exports offer quality, bitrate, file size and a phone frame in both 
       await page.route((url) => url.pathname.endsWith('/exports') && url.searchParams.get('view') === 'settings', async (route) => {
         const response = await route.fetch();
         const settings = await response.json();
-        await route.fulfill({ json: { ...settings, can: { ...settings.can, h264EncoderChoice: true, proresEncoderChoice: false } } });
+        await route.fulfill({ json: { ...settings, can: { ...settings.can, appleHardwareOnly: true, appleH264: true, h264EncoderChoice: true, proresEncoderChoice: false } } });
       });
       const queued = [];
       await page.route(`**/api/plugins/film/projects/${project.id}/exports`, async (route) => {
@@ -55,6 +55,7 @@ test('video exports offer quality, bitrate, file size and a phone frame in both 
       assert.equal(await dialog.getByRole('button', { name: words.high, exact: true }).getAttribute('aria-pressed'), 'true');
       let job = await send();
       assert.equal(job.quality, 'high');
+      assert.equal(job.encoderMode, undefined, 'automatic remains the default on Apple silicon');
       assert.equal(Object.hasOwn(job, 'hardware'), false, 'automatic uses the existing encoder selection');
       assert.equal(Object.hasOwn(job, 'bitrate'), false);
 
@@ -90,10 +91,13 @@ test('video exports offer quality, bitrate, file size and a phone frame in both 
       assert.match(await encoder.innerText(), new RegExp(words.software));
       await dialog.getByRole('button', { name: words.bitrate, exact: true }).click();
       const rate = dialog.getByRole('textbox', { name: `${words.bitrate} (Mb/s)` });
-      assert.equal(await encoder.count(), 0);
+      assert.equal(await encoder.count(), 1);
+      await encoder.click();
+      await page.getByRole('option', { name: zh ? '仅苹果硬件' : 'Apple hardware only', exact: true }).click();
+      assert.equal(await dialog.getByRole('button', { name: words.size, exact: true }).count(), 0);
       await rate.fill('2.5');
       job = await send();
-      assert.equal(Object.hasOwn(job, 'hardware'), false, 'bitrate has its own encoder');
+      assert.equal(job.encoderMode, 'apple-only');
       assert.deepEqual([job.bitrate, job.quality, job.maxrate], [2_500_000, undefined, undefined]);
 
       await open();
@@ -101,6 +105,8 @@ test('video exports offer quality, bitrate, file size and a phone frame in both 
       assert.equal(await dialog.getByRole('button', { name: words.bitrate, exact: true }).getAttribute('aria-pressed'), 'true', 'kept for the next export');
       /* the quality in view says what decides it now */
       assert.equal(await dialog.getByRole('button', { name: words.high, exact: true }).getAttribute('aria-pressed'), 'false');
+      await encoder.click();
+      await page.getByRole('option', { name: zh ? '自动' : 'Automatic', exact: true }).click();
       await dialog.getByRole('button', { name: words.size, exact: true }).click();
       const size = dialog.getByRole('textbox', { name: `${words.size} (MB)` });
       assert.equal(await encoder.count(), 0);

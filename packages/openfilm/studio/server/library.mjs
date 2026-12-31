@@ -417,8 +417,8 @@ export const libraryVoices = () => read('voices.json', { version: 1, providers: 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
  * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it. The voices of
- * a model a newer one took the place of (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, a
- * dialogue still speaks them, and a film that has one keeps it.
+ * a model taken down (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, Doubao's podcast model
+ * still speaks them in a dialogue, and alone each is spoken by a TTS 3.0 voice (`now`: another one of the library).
  * @param {{ voices: { legacy?: boolean }[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
@@ -499,11 +499,16 @@ export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 /** A connector starred, by its plugin's id or its skill's uid; and one of the person's own voices, by its identity. */
 const TOOL_STAR = /^(?:connector:[\w.-]{1,80}(?:\/[\w.-]{1,80})?|own-voice:[\w-]{1,80})$/;
 
+/** A voice starred whose model was taken down is, from then on, the one that speaks for it (voices.json `now`). */
+const voiceNow = () => new Map((/** @type {{ voices: { provider: string, id: string, now?: string }[] }} */ (libraryVoices())).voices
+  .flatMap((v) => v.now ? [/** @type {const} */ ([voiceKey(v), voiceKey({ provider: v.provider, id: v.now })])] : []));
+
 /** Keep skill stars by UID so they survive going offline or moving between Installed and Discover. */
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || TOOL_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
+  const now = voiceNow();
+  return [...new Set(ids.map((id) => now.get(id) ?? id).filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || TOOL_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {

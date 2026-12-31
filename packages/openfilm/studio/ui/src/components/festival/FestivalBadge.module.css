@@ -1,0 +1,112 @@
+.viewer {
+  --glow: 42 78 146;
+  position: fixed; inset: 0; padding: 0; margin: auto; overflow: auto;
+  width: min(510px, 92vw); max-height: 94vh; color: #f9f7f3; background: #141415;
+  border: 1px solid #ffffff1c; border-radius: 21px; box-shadow: 0 30px 115px #0009;
+}
+.viewer[data-badge-preview="debut"] { --glow: 154 38 22; }
+.viewer[data-badge-preview="invite"] { --glow: 17 110 104; }
+.viewer[data-badge-preview="contribute"] { --glow: 150 78 39; }
+.viewer::backdrop { background: #09090bd6; backdrop-filter: blur(14px); }
+.viewer > div {
+  padding: 22px 24px 26px;
+  background: radial-gradient(closest-side at 50% 45%, rgb(var(--glow) / .42), transparent 115%), linear-gradient(165deg,#ffffff06,transparent 75%);
+}
+.viewer :is(header, footer) { display: flex; align-items: center; }
+.viewer :is(header, footer) button { display: grid; place-items: center; color: inherit; }
+.viewer header { justify-content: space-between; gap: 18px; }
+.viewer header p { margin: 0 0 3px; font-size: 12px; color: #cdbb9a; }
+.viewer header h2 { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: .01em; line-height: 1.35; }
+.viewer header button, .viewer footer > button {
+  flex: none; width: 33px; height: 33px; color: #e0dedd; border-radius: 50%; background: #ffffff0e;
+}
+.viewer header button:hover, .viewer footer > button:hover { color: white; background: #ffffff20; }
+.viewer button:focus-visible { outline: 2px solid #f5d69b; outline-offset: 3px; }
+.viewer .stage {
+  position: relative; display: grid; place-items: center; width: 100%; height: min(428px, 57vh, 78vw);
+  min-height: 148px; padding: 0; border: 0; border-radius: 16px;
+  background: none; touch-action: none; user-select: none; cursor: grab; -webkit-app-region: no-drag;
+}
+.viewer .stage:focus-visible { outline: none; }
+.viewer .stage:focus-visible + .help {
+  color: #f6ebd7; text-decoration: underline; text-decoration-color: #dbbd81; text-underline-offset: 5px;
+}
+.stage:active, .stage[data-dragging] { cursor: grabbing; }
+.stage::after {
+  content: ''; pointer-events: none; position: absolute; bottom: 1%; width: 65%; height: 7%;
+  border-radius: 50%; background: radial-gradient(closest-side,#0009,transparent);
+  transform: scaleX(var(--shadow)); transition: transform .46s;
+}
+.disc {
+  display: block; pointer-events: none; position: relative; z-index: 1; width: min(340px, 44vh, 60vw);
+  aspect-ratio: 1; container-type: inline-size; perspective: min(1500px, 215vh, 295vw);
+}
+/* The relief has room around it for a raised or enlarged edge. At rest it is the photograph, which lies over it to the
+   pixel (the last half of one is measured) and fades once it is drawn, so that the change is not seen. */
+.relief { position: absolute; left: -15%; top: -15%; width: 130%; height: 130%; opacity: 0; }
+.photo { position: absolute; left: -3.33%; top: -3.33%; width: 106.66%; height: 106.66%; max-width: none; transform: translateY(-.15%) scale(.998); }
+.disc[data-drawn="relief"] .relief { opacity: 1; }
+.disc[data-drawn="relief"] .photo { opacity: 0; transition: opacity .2s; }
+.disc[data-drawn="coin"] .photo, .stage[data-dragging] .disc[data-drawn="relief"] .photo { display: none; }
+.disc:not([data-drawn="coin"]) .coin { visibility: hidden; }
+.coin {
+  display: block; position: absolute; inset: 0; transform-style: preserve-3d;
+  transform: scale(var(--zoom)) rotateX(var(--tilt)) rotateY(var(--turn));
+  transition: transform .48s cubic-bezier(.22,.72,.24,1);
+}
+/* Tangent facets give the coin a continuous, reeded rim even when viewed edge-on. */
+.coin > i {
+  position: absolute; height: 7.9cqw; inset: 0; margin: auto; backface-visibility: hidden;
+  background-image:
+    linear-gradient(180deg, #ffe7acb8, #58320c6b 9%, #ffe496ad 14%, transparent 20% 80%, #58320c99 88%, #ffe6a1 94%, #4325109c),
+    repeating-linear-gradient(90deg,#3f230977 0 .14cqw, #ffefb391 .24cqw, transparent .5cqw .72cqw);
+}
+.face {
+  position: absolute; inset: 0; display: block; border-radius: 50%; overflow: hidden;
+  background: #b88147; backface-visibility: hidden; transform: translateZ(3.93cqw);
+}
+.face[data-back] { transform: rotateY(180deg) translateZ(3.93cqw); }
+/* The preview renders have slightly different optical centers. Align the brass shoulders. */
+.face img { position: absolute; width: 106.66%; height: 105%; max-width: none; left: -4.65%; top: -2.25%; }
+.face[data-back] img { width: 106.85%; height: 105.6%; top: -2.63%; }
+.face::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit;
+  background: linear-gradient(115deg,transparent 30%, #fff4cc20 43%, transparent 49%, #fff5e018 53%, transparent 64%)
+    var(--shine) center / 240% 100%;
+  box-shadow: inset 0 0 0 1px #fff4ce7d, inset 0 0 3.5cqw rgb(76 42 1 / .2);
+  transition: background-position .48s;
+}
+.face::before {
+  content: ''; position: absolute; inset: 0; z-index: 1; background: #271604;
+  opacity: calc(var(--shade) * .32); transition: opacity .32s;
+}
+.stage[data-dragging] .coin, .stage[data-dragging]::after { transition: none; }
+.stage[data-dragging] .face::after, .stage[data-dragging] .face::before { transition: none; }
+.help { margin: 6px 0 17px; color: #b5b3b4; font-size: 13px; line-height: 1.5; text-align: center; }
+.viewer footer { justify-content: center; gap: 14px; }
+.viewer footer > div { display: flex; background: #ffffff10; border-radius: 22px; padding: 3px; }
+.viewer footer > div button {
+  min-width: 72px; padding: 6px 15px; border-radius: 18px; font-size: 13px; font-weight: 500; color: #c6c5c7;
+}
+.viewer footer > div button:hover { color: white; }
+.viewer footer > div [aria-pressed="true"] { color: #151414; background: #f7f4ee; }
+@media (max-height: 550px), (max-width: 420px) {
+  .viewer > div { padding: 14px 16px 18px; }
+  .viewer footer { gap: 9px; }
+  .viewer footer > div button { min-width: 62px; padding: 6px 13px; }
+  .help { font-size: 12px; margin: 3px 0 10px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .coin, .face::before, .face::after, .stage::after, .disc[data-drawn] .photo { transition: none; }
+}
+
+.originals {
+  display: flex; justify-content: center; align-items: center; gap: 6px 16px; flex-wrap: wrap;
+  padding-top: 14px; margin-top: 17px; border-top: 1px solid #ffffff13;
+}
+.originals button {
+  display: inline-flex; gap: 7px; align-items: center; font-size: 13px; color: #e5cfad; padding: 6px 8px; border-radius: 8px;
+}
+.originals button:hover { color: #fff2dc; background: #ffffff0f; }
+.originals button:disabled { opacity: .6; cursor: progress; }
+.originals span { flex-basis: 100%; font-size: 12px; color: #ffbaaa; text-align: center; }

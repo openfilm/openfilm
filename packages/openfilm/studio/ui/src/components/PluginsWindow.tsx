@@ -9,6 +9,8 @@ import { ARTICLE_ICON, FILM_ICON } from './feature-kinds';
 import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
 import { socialWords } from '@/i18n/social';
 import { useLanguage, useT } from '@/i18n';
+import { festivalPrefix, listedOffer, useFestival } from './festival/campaign';
+import { getEvent, entryName } from './festival/catalog';
 import { inLanguage, useActivities } from '@/lib/activities';
 import { studioHost } from '@/lib/host';
 import type { Plugin } from '@/lib/plugins';
@@ -23,6 +25,7 @@ import { watchCommunity } from '@/lib/community-live';
 const ICON = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const;
 
 export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: string | null; /** an editor's Open */ onShowWorkbench?: (plugin: Plugin) => void }) {
+  const festivalState = useFestival();
   const t = useT();
   const placeState = usePluginsWindow();
   const { open, line, page, query: asked, sub, fromHome } = placeState;
@@ -122,6 +125,8 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
   const author = line.startsWith('author:') ? line.slice('author:'.length) : null;
   const category = author ? 'creators' : shown;
   const activity = line.startsWith('activity:') ? activities?.find(({ id }) => line === `activity:${id}`) : undefined;
+  const festivalId = line.startsWith('activity:' + festivalPrefix) ? line.slice('activity:'.length + festivalPrefix.length) : null;
+  const festival = festivalId && listedOffer(festivalId, festivalState) ? getEvent(festivalId, language !== 'zh-CN') : undefined;
   const where = names[category];
   const below = line !== 'tools' ? undefined : sub === 'skills' ? t('desktopNavigation.libSkills')
     : sub === 'connectors' ? t('desktopNavigation.libConnectors') : sub === 'editors' ? t('assetDrawer.tab_plugins') : undefined;
@@ -164,7 +169,7 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
           : [
             /* the place (all of it: a sort of it and a page put away), the sort of it, the page: each a way back up */
             ...(where ? [{ label: where, onPick: () => { leaveSearch(); showPluginsLine(category); } }] : []),
-            ...(line.startsWith('activity:') ? [{ label: activity ? inLanguage(activity.title, language) : t('desktopNavigation.libDetails') }] : []),
+            ...(line.startsWith('activity:') ? [{ label: festival ? entryName(festival) : activity ? inLanguage(activity.title, language) : t('desktopNavigation.libDetails') }] : []),
             ...(author ? [{ label: `@${author}`, onPick: () => showPluginsLine(line) }] : []),
             ...(line === 'tutorials' && sub ? [{ label: sub === PICKS_SUB ? t('articles.picked') : article ? articleTitle(article, language) : t('desktopNavigation.libDetails') }] : []),
             /* a post being written: under the Posts, where it will be */

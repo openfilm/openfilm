@@ -1,7 +1,4 @@
-/**
- * Chat | Studio: the app's two modes (lib/app-mode), each a click away at any time: at the top of the sidebar, and, in
- * Chat with the sidebar put away, on the bar (`compact`). The two names are the modes' own in every language.
- */
+/** The sidebar's mode switch (lib/app-mode). Chat and Studio keep their names in every language. */
 import * as React from 'react';
 import { Clapperboard, MessageCircle } from 'lucide-react';
 import { useT } from '@/i18n';
@@ -14,7 +11,7 @@ const MODES: ReadonlyArray<{ mode: AppMode; name: string; note: string; icon: Re
   { mode: 'studio', name: 'Studio', note: 'appMode.studioNote', icon: <Clapperboard size={14} strokeWidth={1.9} aria-hidden /> },
 ];
 
-export function AppModeSwitch({ compact = false }: { compact?: boolean }) {
+export function AppModeSwitch() {
   const t = useT();
   const { mode, both } = useAppMode();
   const group = React.useRef<HTMLDivElement>(null);
@@ -24,7 +21,7 @@ export function AppModeSwitch({ compact = false }: { compact?: boolean }) {
     group.current?.querySelector<HTMLElement>(`[data-app-mode-option="${next}"]`)?.focus({ preventScroll: true });
   };
   return (
-    <div ref={group} role="radiogroup" aria-label={t('appMode.label')} className={styles.switch} data-app-mode={mode} data-compact={compact || undefined}
+    <div ref={group} role="radiogroup" aria-label={t('appMode.label')} className={styles.switch} data-app-mode={mode}
       onKeyDown={event => {
         if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
         event.preventDefault();

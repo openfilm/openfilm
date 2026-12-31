@@ -15,7 +15,7 @@ import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   captionTrackNow, cueEditOf, CoverTile, FilmFullscreenBar, FullscreenButton, Icon, ofTrial, onCaptionTracksWritten, PATH_PAUSE, PATH_PLAY, Player,
-  useCaptionTracksOf, useFilmCover, useFilmHand, useFilmTimelines, useReloadPicture, VolumeControl, writeCaptionTracksWith,
+  useCaptionTracksOf, useDeliveryLoudness, useFilmCover, useFilmHand, useFilmTimelines, useReloadPicture, VolumeControl, writeCaptionTracksWith,
   cuePlain, filmClipKind, filmReference, filmRefOf, momentRef, regionRef,
   type ClipSpan, type Film as FilmValue, type FilmInfo, type FilmRef as StudioRef, type PreviewHandle,
 } from '@openfilm/film/page';
@@ -168,6 +168,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     p.onAnchor = (anchor) => preview.current?.play?.(anchor);
     return () => { p.onAnchor = null; p.close(); };
   }, []);
+  useDeliveryLoudness(player, projectId, info, live.soundVersion);
   React.useEffect(() => { if (live.error) toast(live.error, { error: true }); }, [live.error]);
   const told = React.useRef<(info: FilmInfo) => void>(() => {});
   const onInfo = React.useCallback((next: FilmInfo) => {
@@ -652,7 +653,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
           <div className="min-w-0 flex-1"><Scrubber ref={scrubber} duration={duration} clock={time} playing={playing} aspect={stage.w / stage.h} pictures={pictures} marks={marks}
             place={placed ? { where: placed, went: true } : held?.where ? { where: held.where, went: false } : where ? { where, went: false } : null} carry={onStrip}
             words={{
-              go: w('go'), remove: w('remove'), lane: used.moment && used.range ? null : w('laneEmpty'),
+              go: w('go'), remove: w('remove'),
               laneHints: [...(used.moment ? [] : [w('hintMoment')]), ...(used.range ? [] : [w('hintRange')])],
               barHints: closer ? (used.along ? [] : [w('hintAlong')]) : used.closer ? [] : [w('hintZoom', { mod: MOD })],
               viewHints: used.bar ? [] : [w('hintBar')], closer: w('hintZoom', { mod: MOD }),

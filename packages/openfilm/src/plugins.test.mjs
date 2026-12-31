@@ -149,7 +149,7 @@ test('OpenFilm comes with Cut, Canvas, Avatar, Sound, Browser, the connectors, t
     'kapwing', 'invideo', 'submagic', 'sync-so', 'veed', 'spline', 'wistia', 'happyscribe', 'cleanvoice', 'loudly', 'one-of-ten', 'deepl', 'fathom',
     'circleback', 'krisp', 'plaud', 'otter', 'tactiq', 'fellow', 'readwise', 'lucid', 'whimsical', 'eraser', 'excalidraw', 'tldraw', 'mermaid',
     'flourish', 'pixso', 'mastergo', 'flowus', 'flomo', 'weibo', 'typeform', 'tally', 'jotform', 'bitly', 'klaviyo', 'brevo', 'mailerlite',
-    'wrike', 'smartsheet', 'composio', 'unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer'];
+    'wrike', 'smartsheet', 'composio', 'unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer', 'libtv'];
   /* those on this computer (an app's own MCP server, run by the app: src/local-connector.mjs), each with its skill */
   const LOCAL = ['blender', 'davinci-resolve', 'jianying'];
   const PROJECTS = ['unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro'];
@@ -171,11 +171,11 @@ test('OpenFilm comes with Cut, Canvas, Avatar, Sound, Browser, the connectors, t
   assert.deepEqual(PLUGINS.filter((p) => p.skills.length && !p.workbench && !p.extends?.length && !p.tab && !p.library && !p.mcpServers && !p.commandLine).map((p) => p.id), [], 'none is a skill alone, which the Community would list nowhere');
   assert.equal(PLUGINS.some((p) => p.soon), false, 'nothing listed that is not made: the Community lists what can be got');
   /* the film's and the media's skills are their libraries': each there while a plugin on needs it */
-  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['cut', 'cut'], ['media', 'media'], ['canvas', 'canvas'], ['sound', 'sound'], ['browser', 'browser'], ...[...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer'].map((id) => [id, id])]);
+  assert.deepEqual(coreSkills().map((skill) => [skill.name, pluginOfSkill(skill.name)]), [['film', 'film'], ['cut', 'cut'], ['media', 'media'], ['canvas', 'canvas'], ['sound', 'sound'], ['browser', 'browser'], ...[...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer', 'libtv'].map((id) => [id, id])]);
   assert.deepEqual(PLUGINS.filter((p) => !reached(p)).map((p) => [p.id, p.skills, p.requires]),
     [['film', ['film'], []], ['cut', ['cut'], ['film', 'media']], ['media', ['media'], []], ['canvas', ['canvas'], ['media']], ['avatar', [], ['media']], ['screening', [], ['film', 'media']], ['sound', ['sound'], ['film']], ['browser', ['browser'], []]]);
   assert.deepEqual(PLUGINS.filter(reached).filter((p) => p.requires.length || p.skills.length).map((p) => [p.id, p.skills, p.requires]),
-    [...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer'].map((id) => [id, [id], id === 'premiere-pro' ? ['film'] : []]));
+    [...LOCAL, ...BY_COMMAND_LINE, ...PROJECTS, 'capcut', 'computer', 'libtv'].map((id) => [id, [id], id === 'premiere-pro' ? ['film'] : []]));
   assert.deepEqual(PLUGINS.filter((p) => p.local).map((p) => [p.id, p.local?.app, Object.values(p.mcpServers ?? {}).map((s) => s.type)]),
     [['blender', 'Blender', ['stdio']], ['davinci-resolve', 'DaVinci Resolve Studio', ['stdio']], ['jianying', '剪映', ['stdio']],
       ['unreal-engine', 'Unreal Engine', ['stdio']], ['unity', 'Unity', ['stdio']], ['houdini', 'Houdini', ['stdio']],
@@ -259,7 +259,7 @@ test('an official plugin is one folder: each skill it names is in its skills/<na
     ['blender', 'openfilm/blender', pluginSkillDir('blender', 'blender')], ['davinci-resolve', 'openfilm/davinci-resolve', pluginSkillDir('davinci-resolve', 'davinci-resolve')],
     ['jianying', 'openfilm/jianying', pluginSkillDir('jianying', 'jianying')],
     ...['box', 'asana', 'shopify', 'baidu-netdisk', 'iqiyihao', 'wecom'].map((id) => [id, `openfilm/${id}`, pluginSkillDir(id, id)]),
-    ...['unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer'].map((id) => [id, `openfilm/${id}`, pluginSkillDir(id, id)]),
+    ...['unreal-engine', 'unity', 'houdini', 'godot', 'after-effects', 'premiere-pro', 'capcut', 'computer', 'libtv'].map((id) => [id, `openfilm/${id}`, pluginSkillDir(id, id)]),
   ]);
   /* a skill is no plugin of its own: the plugin's element and commands are the plugin's, not its skill's */
   for (const s of coreSkills()) assert.deepEqual([s.element, s.commands, s.scripts], [undefined, undefined, []], s.name);
@@ -317,7 +317,7 @@ test('each plugin of OpenFilm\'s own is in one category, and one made is rated, 
     tldraw: 'picture', mermaid: 'picture', flourish: 'picture', pixso: 'picture', mastergo: 'picture', flowus: 'tool', flomo: 'tool', weibo: 'tool',
     typeform: 'tool', tally: 'tool', jotform: 'tool', bitly: 'tool', klaviyo: 'tool', brevo: 'tool', mailerlite: 'tool', wrike: 'tool',
     smartsheet: 'tool', composio: 'tool', 'unreal-engine': 'material', unity: 'material', houdini: 'material', godot: 'material',
-    'after-effects': 'picture', 'premiere-pro': 'edit', capcut: 'edit', computer: 'tool',
+    'after-effects': 'picture', 'premiere-pro': 'edit', capcut: 'edit', computer: 'tool', libtv: 'material',
     box: 'material', asana: 'tool', shopify: 'tool', 'baidu-netdisk': 'material', iqiyihao: 'tool', wecom: 'tool' });
 });
 

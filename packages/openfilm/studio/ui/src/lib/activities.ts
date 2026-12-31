@@ -5,8 +5,10 @@
  * those that ended among them, are under 活动 there and on a page of their own (library/ActivitiesPage), and each has its page in the
  * Community (library/ActivityPage).
  */
+import { useKeepsakeScope } from './keepsakes.ts';
 import * as React from 'react';
 import { useLanguage, useT, type Language } from '@/i18n';
+import { activityDeadline } from './activity-words';
 import { useCommunityIndexEra } from './community-live';
 import { openPlugins, type PluginsLine } from './plugins-window';
 import { askedToSignIn, requireAccount } from './sign-in-gate';
@@ -71,12 +73,12 @@ export function useActivities(): readonly Activity[] | null {
 /** What a prize is called: 0 is the first. */
 export const prizeName = (t: (key: string) => string, prize: number): string => (prize < 3 ? t(`activity.prize${prize + 1}`) : t('activity.prizeN').replace('{n}', String(prize + 1)));
 
-/** When it is, and how it stands: in days, as they are said in the language; one with a moment it closes at, until when, by this computer's clock. */
+/** Show the exact deadline while an activity is open, then its results date or calendar range. */
 export function useActivityDays(): (activity: Activity) => { days: string; stands: string } {
   const language = useLanguage(), t = useT();
   return ({ from, until, running, closes, judging, state }) => {
     const said = t(state === 'judging' ? 'activity.judging' : running ? 'activity.running' : 'activity.over');
-    if (closes && running) return { days: t('activity.closes').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(closes))), stands: said };
+    if (closes && running) return { days: activityDeadline(closes, language), stands: said };
     if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
     const day = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC' }), start = new Date(from);
     return { days: until ? day.formatRange(start, new Date(until)) : t('activity.since').replace('{day}', day.format(start)), stands: said };
@@ -118,6 +120,7 @@ export interface Joined { joined: boolean; count: number | null; film?: string |
 export interface Joining extends Joined { busy: boolean; failed: 'sent' | 'film' | 'link' | null; turn: () => void; hand: (film: string | null, pasted: string) => Promise<boolean> }
 /** Whether the person signed up for it, or handed in a film and its post, and how many did. `turn` signs up, or takes it back; `hand` hands both in, in the place of those before; asked to sign in first where they are not. */
 export function useJoined(activity: Activity | undefined): Joining {
+  const scope = useKeepsakeScope();
   const id = activity?.join?.by === 'signup' || activity?.join?.by === 'post' ? activity.id : null;
   const [stands, setStands] = React.useState<Joined>({ joined: false, count: null });
   const [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState<Joining['failed']>(null);
@@ -127,14 +130,11 @@ export function useJoined(activity: Activity | undefined): Joining {
     return body;
   }, [id]);
   React.useEffect(() => {
-    if (!id) return;
+    if (!id || !scope) return;
     let live = true;
-    const read = () => void ask('GET').then((read) => { if (live) setStands(read); }, () => { /* not known: one may still sign up */ });
-    read();
-    /* somebody else is signed in now */
-    window.addEventListener('openfilm:account', read);
-    return () => { live = false; window.removeEventListener('openfilm:account', read); };
-  }, [id, ask]);
+    void ask('GET').then((read) => { if (live) setStands(read); }, () => { /* not known: one may still sign up */ });
+    return () => { live = false; };
+  }, [id, ask, scope]);
   const send = async (method: 'POST' | 'DELETE', handed?: Handed): Promise<boolean> => {
     const again = () => void send(method, handed);
     if (!id || !requireAccount('join', again)) return false;

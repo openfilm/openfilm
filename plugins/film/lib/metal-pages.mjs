@@ -244,6 +244,11 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       finally { onCapture?.(performance.now() - started); }
     };
     await pagesAlone(tab);
+    // Keep only the checker and its constant arguments in this tab. Each live frame still inspects the
+    // current documents and resources. The context owns the handle, including on cancellation or navigation.
+    const checker = handsOver(tab) ? await watchPagePlanning(tab.page, tab.page.evaluateHandle(
+      `(how => (${inspect})({ ...how, host: ${JSON.stringify(HOST_FLAG)}, empty: ${JSON.stringify(EMPTY_PAGE_FRAME.source)} }))`
+    )) : null;
     /** The pages that get at more than their own, and what each script file says of that. @type {Set<string>} */
     const outside = new Set();
     /** @type {Map<string, Promise<boolean>>} */
@@ -291,8 +296,10 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
         if (!changed && !faded && !fading && (active === held || holds[f - since])) { to.same(); continue; }
         await tab.seek(t);
         const inspectFrame = async (cssClock = false) => {
-          const found = await watchPagePlanning(tab.page, tab.page.evaluate(inspect,
-            { ids, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source, cssClock, caption: changes ? next : undefined, open: over }));
+          const how = { ids, cssClock, caption: changes ? next : undefined, open: over };
+          const found = await watchPagePlanning(tab.page, over && checker
+            ? checker.evaluate((check, args) => check(args), how)
+            : tab.page.evaluate(inspect, { ...how, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source }));
           for (const { id, texts, files } of found?.said ?? []) {
             if (!texts || !files || texts.some(reachesTop) || (await Promise.all(files.map(reaches))).includes(true)) outside.add(id);
           }

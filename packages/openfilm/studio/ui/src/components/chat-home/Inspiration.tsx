@@ -15,6 +15,8 @@ import { pickEntry, picksFirst, useFeatured } from '@/lib/film-picks';
 import { streamConfig } from '@/lib/film-stream';
 import { filmTags } from '@/lib/film-tags';
 import { openExample, openPlugins, openTutorial } from '@/lib/plugins-window';
+import { useFestival } from '../festival/campaign';
+import { FestivalHub } from '../festival/FestivalHub';
 import { ActivityTile } from '../library/ActivityCards';
 import { CardPicture } from '../library/CardPicture';
 import { FilmKinds } from '../library/FilmKinds';
@@ -229,6 +231,8 @@ function CommunityPicks({ tab, words, limit, videos, featured, waiting }: {
 /** What one takes part in: those that are on, then the latest that closed, as large as the films under the other tabs. The rest are on their own page. */
 function Activities({ columns }: { columns: number }) {
   const t = useT(), all = useActivities();
+  const { visible: festivalEnabled } = useFestival();
+  if (festivalEnabled) return <FestivalHub all={all} fromHome />;
   if (!all) return <div aria-busy="true" />;
   if (!all.length) return <p role="status" className={styles.none}>{t('activity.none')}</p>;
   const on = all.filter(({ running }) => running), closed = all.filter(({ running }) => !running);
@@ -288,7 +292,9 @@ function Categories({ filters, active, onChoose }: {
         <div className={styles.filters} role="group" aria-label={title}>
           {filters.map(({ id, label }, index) => <button key={id} type="button" data-inspiration-filter={id} data-label={label} aria-pressed={active === id}
             onFocus={event => { if (event.currentTarget.matches(':focus-visible')) revealFilter(rail.current!, event.currentTarget); }}
-            onKeyDown={event => navigate(event, index)} onClick={() => onChoose(id)}>{label}</button>)}
+            onKeyDown={event => navigate(event, index)} onClick={() => onChoose(id)}>
+            {id === 'activities' ? <span className={styles.eventLabel}>{label}</span> : label}
+          </button>)}
         </div>
       </div>
       {(edges.prev || edges.next) && <div className={styles.turns}>
@@ -311,6 +317,8 @@ export function Inspiration() {
   const [columns, setColumns] = React.useState(4);
   const search = React.useRef<HTMLInputElement>(null);
   const grid = React.useRef<HTMLDivElement>(null);
+  const tabs = React.useRef<HTMLDivElement>(null);
+  const heading = React.useRef<HTMLDivElement>(null);
   const returnTo = React.useRef<HTMLButtonElement | null>(null);
   const { remix, dialog } = useRemix();
   /* a group of films, or the styles', and what is chosen in it (lib/film-kinds), kept in the tab's own word */
@@ -318,8 +326,8 @@ export function Inspiration() {
   const films = React.useMemo(() => videos.map(item => item.film), [videos]);
   const filters = [
     { id: ALL, label: t('homePage.recommended') },
-    ...groupsAmong(films).map(id => ({ id: 'category:' + id, label: name(id) })),
     { id: 'activities', label: t('activity.title') },
+    ...groupsAmong(films).map(id => ({ id: 'category:' + id, label: name(id) })),
     { id: 'articles', label: t('articles.title') },
     { id: 'creators', label: t('communityHome.creators') },
     { id: 'benchmark', label: t('communityHome.benchmark') },
@@ -337,11 +345,36 @@ export function Inspiration() {
     const el = grid.current;
     if (!el) return;
     const read = () => setColumns(Number(getComputedStyle(el).getPropertyValue('--columns')) || 4);
-    read();
-    const observer = new ResizeObserver(read);
+    const row = tabs.current, head = heading.current, scroller = el.closest('[data-scroller]');
+    if (!row || !head || !scroller) return;
+    // Sticky handles layout. Only paint the full-width backing once the heading has passed the row.
+    const pin = () => row.toggleAttribute('data-pinned', head.getBoundingClientRect().bottom < row.getBoundingClientRect().top);
+    const measure = () => {
+      read();
+      el.parentElement?.style.setProperty('--tab-height', row.offsetHeight + 'px');
+      pin();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
+    observer.observe(row);
+    observer.observe(scroller);
+    scroller.addEventListener('scroll', pin, { passive: true });
+    return () => {
+      observer.disconnect();
+      scroller.removeEventListener('scroll', pin);
+    };
   }, []);
+
+  // When switching deep in the grid, start the new collection just below the sticky row.
+  const choose = (id: string) => {
+    const row = tabs.current, head = heading.current;
+    if (row && head) {
+      const offset = head.getBoundingClientRect().bottom - row.getBoundingClientRect().top;
+      if (offset < -1) row.closest('[data-scroller]')?.scrollBy({ top: offset, behavior: 'instant' });
+    }
+    setTab(id);
+  };
 
   const browse = (event: React.MouseEvent<HTMLButtonElement>) => {
     returnTo.current = event.currentTarget;
@@ -357,7 +390,7 @@ export function Inspiration() {
   const board = tab === 'benchmark' || tab === 'activities';
   return (
     <section className={styles.feed} data-home-inspiration="" aria-label={title}>
-      <div className={styles.heading}>
+      <div ref={heading} className={styles.heading}>
         <h2>{title}</h2>
         {!board && <div className={styles.search}>
           <Search size={16} aria-hidden />
@@ -371,8 +404,8 @@ export function Inspiration() {
           {query && <button type="button" aria-label={t('communityHome.searchClear')} onClick={() => { setQuery(''); search.current?.focus(); }}><X size={14} /></button>}
         </div>}
       </div>
-      <div className={styles.categories}>
-        <Categories filters={filters} active={pick.group ? 'category:' + pick.group : tab} onChoose={setTab} />
+      <div ref={tabs} className={styles.categories}>
+        <Categories filters={filters} active={pick.group ? 'category:' + pick.group : tab} onChoose={choose} />
         {tab === 'benchmark'
           ? <span className={styles.browse} aria-hidden="true">{t('homePage.more')}</span>
           : <button type="button" className={styles.browse} data-inspiration-browse="" onClick={browse}>{t('homePage.more')}</button>}

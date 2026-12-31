@@ -167,7 +167,7 @@
 
 [data-tools-page=voice] .boxes { grid-template-columns: minmax(0, 1fr); gap: 0; }
 [data-tools-page=voice] .voice { height: var(--tool-row); padding-inline: var(--tool-inset); gap: var(--tool-gap); cursor: pointer; border-radius: 10px; }
-[data-tools-page=voice] .voice .words b { font-size: var(--tool-type); font-weight: 550; line-height: 21px; }
+[data-tools-page=voice] .voice .words b { font-size: var(--tool-type); font-weight: 600; line-height: 21px; }
 [data-tools-page=voice] .voice .words small { margin-top: 2px; font-size: var(--tool-secondary); line-height: 19px; }
 [data-tools-page=voice] .voice:hover { background: var(--tool-over); }
 [data-tools-page=voice] .voice[data-plays] .words b { color: var(--accent); }

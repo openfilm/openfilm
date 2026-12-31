@@ -1,6 +1,5 @@
 /** Platform choices fill the same editable settings as the default video preset. */
-import { exportPreset, presetFps, type ExportQuality, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
-import { DELIVERY_LOUDNESS, keptLoudness } from './delivery-loudness.ts';
+import { DELIVERY_LOUDNESS, exportPreset, keptLoudness, presetFps, type ExportQuality, type ExportVideoCodec, type FilmFrameFill, type FilmFrameId } from '@openfilm/film/page';
 
 export interface VideoExportSettings {
   /** 'default', 'custom', or a platform id. */
@@ -23,7 +22,7 @@ export interface VideoExportSettings {
   sidecar: 'none' | 'srt' | 'vtt' | 'txt';
   timecodes?: boolean;
   /** The whole film's loudness in LUFS, true peaks under -1 dBTP; null: as mixed, the default. What the preview is
-      heard at too (lib/delivery-loudness). */
+      heard at too (the film library's lib/delivery-loudness). */
   loudness: number | null;
   /** The person picked the loudness (a number kept without it was the default before 0.5.0, not a choice). */
   loudnessChosen?: boolean;

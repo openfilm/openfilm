@@ -13,12 +13,16 @@ export function ModelConnectionDetails({ failure, legacyError, model }: {
   const elapsed = failure?.elapsedMs == null ? null : new Intl.NumberFormat(locale, {
     style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 1,
   }).format(failure.elapsedMs / 1000);
+  const size = failure?.bytes == null ? null : new Intl.NumberFormat(locale, {
+    style: 'unit', unit: 'megabyte', unitDisplay: 'short', maximumFractionDigits: 1,
+  }).format(failure.bytes / 1e6);
   const code = failure?.code ?? (legacyError === 'terminated' || legacyError === 'Connection error.' ? legacyError : null);
   const rows = [
     [t('composer.modelFailureStage'), t(`composer.modelFailurePhase.${phase}`)],
     [t('composer.modelFailureModel'), model],
     [t('composer.modelFailureService'), failure?.host],
     [t('composer.modelFailureElapsed'), elapsed],
+    [t('composer.modelFailureSize'), size],
     [t('composer.modelFailureRetries'), failure?.retries],
     [t('composer.modelFailureHttpStatus'), failure?.status],
     [t('composer.modelFailureCode'), code],

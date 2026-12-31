@@ -8,6 +8,7 @@ import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status === 0;
 
@@ -23,7 +24,7 @@ test('Space plays the Community film once inside its dialog and leaves typing an
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [] }));
     const project = await openProject(root);
     const movie = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:r=5:d=30', '-c:v', 'libvpx-vp9', '-f', 'webm', 'pipe:1']);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(8000);
@@ -34,6 +35,7 @@ test('Space plays the Community film once inside its dialog and leaves typing an
     const film = { id: 'test.film', title: 'Test film', owner: 'test', shared: true, videoOnly: true, video: '/sample.webm', duration: 30, segments: [] };
     await page.route('**/api/examples', route => route.fulfill({ json: { examples: [film] } }));
     await page.route('**/sample.webm', route => route.fulfill({ contentType: 'video/webm', body: movie }));
+    await signedInDesktop(page);
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
     await page.evaluate(id => window.studioCommand({ type: 'show-examples', open: { kind: 'example', id } }), film.id);
@@ -47,10 +49,12 @@ test('Space plays the Community film once inside its dialog and leaves typing an
     assert.equal(await paused(), false, 'holding Space starts playback only once');
     await page.keyboard.press('Space');
     assert.equal(await paused(), true);
-    const search = page.locator('[role="dialog"] nav input').first();
-    await search.focus();
+    /* a field of the test's own: a film's page has one only once its comments are there */
+    await page.locator('[role="dialog"]').last().evaluate((dialog) => { const field = document.createElement('input'); field.id = 'typed-in'; dialog.append(field); });
+    const field = page.locator('[role="dialog"] #typed-in');
+    await field.focus();
     await page.keyboard.press('Space');
-    assert.equal(await search.inputValue(), ' ');
+    assert.equal(await field.inputValue(), ' ');
     assert.equal(await paused(), true);
     await page.evaluate(() => {
       document.activeElement.blur();

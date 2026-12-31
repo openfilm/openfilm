@@ -16,6 +16,7 @@ import { shortcutHint } from '@/lib/shortcut-hint';
 import { setPicked, together } from '@/lib/library-picked';
 import { useLibraryPlace } from '@/lib/library-place';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
+import { KeepsakeSlot } from '../KeepsakeNotice';
 import { useAdds } from './adds';
 import { COMMUNITY, CommunityMark } from './ColumnFoot';
 import { useColumnText } from '@/i18n/library-columns';
@@ -114,6 +115,7 @@ export function Corner({ field, placeholder, bare }: {
         {inHand && !query && seen ? <SeenPanel onPick={(word) => { queryCell.set(word); field.current?.blur(); }} /> : null}
       </div>
       <div ref={holder} className={css.corner} data-library-corner="">
+        {!small && <KeepsakeSlot />}
         {adds.length && showAdd ? (
           <button ref={trigger} type="button" className={small ? css.icon : inFolder ? css.folderAdd : `${css.button} ${css.soft} ${css.small}`} aria-label={t('libraryPage.add')} title={small || inFolder ? t('libraryPage.add') : undefined} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-add=""
             onClick={() => { const box = trigger.current!.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 6 }); }}>

@@ -15,7 +15,7 @@
  * banner.
  */
 import * as React from 'react';
-import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Ban, ChevronRight, CopyCheck, CircleAlert, Diamond, GalleryHorizontal, Link2, MoveHorizontal, Plus, RotateCcw, Scissors, Speech, Unlink2, Waypoints, X } from 'lucide-react';
+import { AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal, AlignStartVertical, AlignVerticalDistributeCenter, ArrowRightToLine, Ban, ChevronRight, CopyCheck, CircleAlert, Diamond, FolderOpen, GalleryHorizontal, Link2, MoveHorizontal, Plus, RotateCcw, Scissors, Speech, Unlink2, Waypoints, X } from 'lucide-react';
 
 import { clipSlowed, compactScale, cropOf, curveSlid, declared, editsForMoves, FILM_DEFAULT_STAGE, FILM_SPEED_MAX, FILM_SPEED_MIN, filmClipKind, filmGainDbToVolume, filmSrcIsStill, filmVolumeToGainDb, flipCss, formatTimecode, isSvgTextTag, localMsOf, parseFilmDocLoc, partEndMs, scalePair, shadowOf, sourceLocBare, sourceMsAt, speedText, timecodeFps, useTimecodeFps, withDeclarations, withShadow, type ClipLook, type Flip, type FilmFrameId, type FilmOverride, type FoundKind, type MgBox, type MgTransform, type Motion, type NodeOverride, type OverridePivot, type StageElement, type StageElementStyle, type StageGeometry, type TimelineBlock } from '@openfilm/film/page';
 import { isFilterLayer, isLibraryClip, isTextClip, packToAdd, TransitionOnPicture } from '@openfilm/film/page';
@@ -653,6 +653,8 @@ function LayerPanel({
     if (next) setRev((n) => n + 1);
   };
   const copies = element.instances != null && element.instances > 1 ? element.instances : 0;
+  const src = element.picture?.src;
+  const revealPicture = React.useMemo(() => src ? pictures?.source?.(src)?.inFiles : undefined, [pictures, src]);
   const [scope, setScope] = React.useState<Scope>('one');
   /* "All like it": text with a class to go by; how many page clips it reaches, once counted */
   const likeIt = element.kind === 'text' && Boolean(element.similar) && Boolean(onEditSimilar);
@@ -854,6 +856,11 @@ function LayerPanel({
           title={t('plugin.cut.inspector.picture')}
           aside={(
             <span className="flex items-center">
+              {revealPicture ? (
+                <SectionAction label={t('projects.revealFolder')} onClick={revealPicture}>
+                  <FolderOpen size={13} />
+                </SectionAction>
+              ) : null}
               {element.picture.changed ? (
                 <SectionAction label={t('plugin.cut.stageMenu.pictureOwn')} onClick={() => pictures.put(element, null)}>
                   <RotateCcw size={13} />

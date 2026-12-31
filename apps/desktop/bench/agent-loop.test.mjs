@@ -5,16 +5,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { logsOf, turnFigures } from './agent-loop.mjs';
 
-test('turn reports count each shown card once and separate overlapping wait time from tool duration', t => {
+test('turn reports count each question once and separate overlapping wait time from tool duration', t => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-turn-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(logsOf(dir), { recursive: true });
   const events = [
     { t: 100, kind: 'sent' },
     { t: 110, kind: 'update', update: { sessionUpdate: 'tool_call', toolCallId: 'a' } },
-    { t: 120, kind: 'access', requestId: 'app' },
-    { t: 125, kind: 'access', requestId: 'app' },
-    { t: 150, kind: 'access-answer', requestId: 'app' },
+    { t: 120, kind: 'question', requestId: 'format' },
+    { t: 125, kind: 'question', requestId: 'format' },
+    { t: 150, kind: 'question-answer', requestId: 'format' },
     { t: 160, kind: 'update', update: { status: 'completed', toolCallId: 'a' } },
     { t: 180, kind: 'question', requestId: 'q' },
     { t: 195, kind: 'question-answer', requestId: 'q' },
@@ -23,8 +23,7 @@ test('turn reports count each shown card once and separate overlapping wait time
   writeFileSync(join(logsOf(dir), 'turn.jsonl'), events.map(e => JSON.stringify(e)).join('\n'));
   const turn = turnFigures(dir, 'turn.jsonl');
   assert.equal(turn.ms, 100);
-  assert.equal(turn.confirmations, 1);
-  assert.equal(turn.questions, 1);
+  assert.equal(turn.questions, 2);
   assert.equal(turn.waitingMs, 45);
   assert.equal(turn.toolMs, 50);
   for (const reason of ['end_turn', 'cancelled', 'max_tokens', 'max_turn_requests', 'refusal']) {

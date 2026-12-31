@@ -20,6 +20,7 @@ export interface Begin {
   name: string;
   /** what the person says, the conversation's first message, and the skills named in it */
   text: string;
+  freeOnly?: true;
   skills?: NamedSkill[] | undefined;
   refs?: Reference[] | undefined;
   files: readonly HeldFile[];
@@ -41,7 +42,7 @@ function templateReference({ item, title }: NonNullable<Begin['template']>, made
 }
 
 /** Make the project and open its conversation. Throws (an ApiError with a `code`) when there is nothing to show. */
-export async function beginFilm({ name, text, skills, files, refs: inline, template }: Begin): Promise<void> {
+export async function beginFilm({ name, text, skills, files, refs: inline, template, freeOnly }: Begin): Promise<void> {
   const open = studioHost?.conversations?.open;
   if (!open) throw new Error('This window has no conversations.');
   const media = files.filter((f) => f.kind !== 'file');
@@ -70,5 +71,5 @@ export async function beginFilm({ name, text, skills, files, refs: inline, templ
     ...(template ? [templateReference(template, said)] : []),
   ];
   const paths = files.flatMap((f) => (f.kind === 'file' && !f.mode && f.path ? [f.path] : []));
-  await open(made.project.id, null, { text, refs, ...(skills?.length ? { skills } : {}), ...(paths.length ? { paths } : {}) });
+  await open(made.project.id, null, { text, refs, ...(freeOnly ? { freeOnly } : {}), ...(skills?.length ? { skills } : {}), ...(paths.length ? { paths } : {}) });
 }

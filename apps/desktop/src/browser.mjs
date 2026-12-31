@@ -721,7 +721,9 @@ export function createBrowser(o) {
     page.setWindowOpenHandler(({ url, disposition }) => {
       const verdict = navigation(url);
       const p = projectOf(projectId);
-      if (verdict === 'load' && p.may(p.tabs.length)) setImmediate(() => { api.open(projectId, url, { front: disposition !== 'background-tab' }); });
+      if (verdict === 'load' && p.may(p.tabs.length)) setImmediate(() => {
+        if (tabOf(projectId, tab.id)) api.open(projectId, url, { front: disposition !== 'background-tab' });
+      });
       else if (verdict === 'outside') void openOutside(url, page);
       return { action: 'deny' };
     });
@@ -1131,13 +1133,18 @@ export function createBrowser(o) {
       show();
     },
 
-    /** A project's tabs let go (its tab of the window closed). */
-    closeProject(/** @type {string} */ projectId) {
+    /** Closing the workbench drops every page without opening a replacement. Downloads belong to the project. */
+    closeTabs(/** @type {string} */ projectId) {
       const p = projects.get(projectId);
       if (!p) return;
-      projects.delete(projectId);
-      for (const tab of p.tabs) destroy(tab);
       for (const [w, at] of placed) if (at.projectId === projectId) placed.delete(w);
+      p.active = null;
+      for (const tab of p.tabs.splice(0)) destroy(tab);
+      tell(projectId);
+    },
+    closeProject(/** @type {string} */ projectId) {
+      api.closeTabs(projectId);
+      projects.delete(projectId);
     },
     closeAll() { for (const id of [...projects.keys()]) api.closeProject(id); },
     /** Whether a page is one of the browser's (a web page: nothing of the app's may be asked from it). */

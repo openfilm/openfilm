@@ -5,9 +5,15 @@
  * has, whether each works here (a moment of video goes through it first, once a launch), and the options each takes.
  * A caller uses the processor's own encoder when the chip has none, and when the chip's fails partway (`broken`).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { readdirSync } from 'node:fs';
+
+// Keep export-only restrictions local to this async call graph. Editor
+// compatibility jobs and explicit software exports can run independently.
+/** @type {AsyncLocalStorage<{refused:boolean}>} */
+export const appleCopyPolicy = new AsyncLocalStorage();
 
 /** @typedef {'h264' | 'hevc' | 'av1' | 'prores'} ChipCodec */
 
@@ -63,12 +69,12 @@ function hwaccels() {
 /**
  * The graphics chip's encoders this platform's ffmpeg may have, in the order they are tried: the Mac's own (its media
  * engine, ProRes too); on Windows NVIDIA's, Intel's, AMD's, then Windows' own (Media Foundation, through whichever chip
- * there is); NVIDIA's on Linux.
+ * there is); on Linux NVIDIA's, then Intel's (Quick Sync Video).
  */
 const HARDWARE = /** @type {Record<string, Partial<Record<ChipCodec, string[]>>>} */ ({
   darwin: { h264: ['h264_videotoolbox'], hevc: ['hevc_videotoolbox'], prores: ['prores_videotoolbox'] },
   win32: { h264: ['h264_nvenc', 'h264_qsv', 'h264_amf', 'h264_mf'], hevc: ['hevc_nvenc', 'hevc_qsv', 'hevc_amf', 'hevc_mf'], av1: ['av1_nvenc', 'av1_qsv', 'av1_amf'] },
-  linux: { h264: ['h264_nvenc'], hevc: ['hevc_nvenc'], av1: ['av1_nvenc'] },
+  linux: { h264: ['h264_nvenc', 'h264_qsv'], hevc: ['hevc_nvenc', 'hevc_qsv'], av1: ['av1_nvenc', 'av1_qsv'] },
 });
 
 /** @typedef {'standard' | 'high' | 'master'} ChipQuality */
@@ -201,7 +207,7 @@ export function prores709(encoder, alpha) {
 /** @type {Map<string, Promise<Trial>>} */
 const tried = new Map();
 /** Missing driver or MFX implementation, before the encoder sees any rate-control options. */
-const NO_DEVICE = /Cannot load (?:nvcuda|nvEncodeAPI(?:64)?)\.dll|Error creating a MFX session: -9\b/i;
+const NO_DEVICE = /Cannot load (?:nvcuda|nvEncodeAPI(?:64)?)\.dll|Cannot load lib(?:cuda|nvidia-encode)\.so\b|No VA display found|Error creating a MFX session: -9\b/i;
 
 /** A full NVENC session pool may open up again on the next job. Keep sharing the trial
  * while it runs, but never overwrite a newer broken() or unheld() verdict.
@@ -228,13 +234,13 @@ function works(encoder, { key, dimensions }) {
 }
 
 /** Try a moment of video. A probe occupies a real session just like a render.
- * @param {string[]} options @param {string} [size] @param {string} [inputFormat] @returns {Promise<Trial>} */
-function encoderTrial(options, size = '640x360', inputFormat = '') {
+ * @param {string[]} options @param {string} [size] @param {string} [inputFormat] @param {number} [rate] @returns {Promise<Trial>} */
+function encoderTrial(options, size = '640x360', inputFormat = '', rate = 30) {
   const encoder = options[options.indexOf('-c:v') + 1];
   return withNvencSlot(encoder, () => new Promise((done) => {
     // Use a single frame for large dimensions. A hung driver needs SIGKILL.
     const frames = size.split('x').some(n => Number(n) > 2160) ? '1' : '10';
-    const source = `testsrc2=size=${size}:rate=30` + (inputFormat ? `,format=${inputFormat}` : '');
+    const source = `testsrc2=size=${size}:rate=${rate}` + (inputFormat ? `,format=${inputFormat}` : '');
     const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', source, '-frames:v', frames,
       ...options, '-f', 'null', '-'], { timeout: 20_000, killSignal: 'SIGKILL', windowsHide: true }, (error, _stdout, stderr) => {
         if (!error) done('ok');
@@ -243,6 +249,23 @@ function encoderTrial(options, size = '640x360', inputFormat = '') {
       });
     watchProbe(proc);
   }));
+}
+
+/** Probe only the requested VideoToolbox session. Keep this independent of automatic
+ * probes and their failure cache. A transient failure can recover on the next job.
+ * A bitrate is an average target with no peak or file-size guarantee.
+ * @param {'h264' | 'hevc'} codec @param {Set<string>} have
+ * @param {{ w: number, h: number, fps?: number, quality?: ChipQuality, bitrate?: number }} options
+ */
+export async function appleHardwareDelivery(codec, have, { w, h, fps = 30, quality = 'high', bitrate }) {
+  const encoder = codec + '_videotoolbox';
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' || !have.has(encoder)) return null;
+  const ten = codec === 'hevc' && quality === 'master' && bitrate == null;
+  const video = [...hardwareOptions(encoder, bitrate ?? 0, { gop: fps * 2, quality: bitrate == null ? quality : undefined }),
+    '-allow_sw', '0', '-require_sw', '0', ...BT709];
+  const trial = await encoderTrial(video, `${w}x${h}`, ten ? 'p010le' : 'yuv420p', fps);
+  if (trial !== 'ok') return null;
+  return { encoder, format: { video, ...(codec === 'hevc' ? { tag: ['-tag:v', 'hvc1', ...HEVC_709] } : {}) } };
 }
 
 // An eight-bit HEVC session does not establish Main 10 support. Feed the encoder
@@ -294,7 +317,7 @@ function trialSize(encoder, size, platform = process.platform, quality = false) 
   // verdict separate so one thumbnail cannot disable full-size quality.
   const smallAMF = quality && encoder.endsWith('_amf') && Math.min(w, h) < 360;
   const unusual = Math.min(w, h) < 160 || Math.max(w, h) > 4096 || w * h > 4096 * 2160;
-  if (!smallAMF && !(platform === 'win32' && unusual)) return usual;
+  if (!smallAMF && !((platform === 'win32' || platform === 'linux') && unusual)) return usual;
   const dimensions = `${w}x${h}`;
   return { key: `${encoder}:${dimensions}`, dimensions };
 }
@@ -345,7 +368,8 @@ export const broken = (encoder, size) => { tried.set(trialSize(encoder, size).ke
 /**
  * The first hardware encoder for H.264, HEVC, AV1 or ProRes that works here, or null.
  * @param {ChipCodec} codec @param {Set<string>} have @param {string} [platform]
- * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available.
+ * @param {{ w: number, h: number }} [qualitySize] A delivery that will use quality mode when available. On Windows and
+ * Linux, try that mode first and check unusual sizes separately from the standard trial.
  */
 export async function hardwareEncoder(codec, have, platform = process.platform, qualitySize) {
   let busy = false;
@@ -361,7 +385,7 @@ export async function hardwareEncoder(codec, have, platform = process.platform, 
       if (standard === 'busy') busy = true;
       if (standard !== 'ok') continue;
     }
-    if (platform === 'win32' && qualitySize && CHIP_QUALITY[makerOf(encoder)] && !tried.has(key)) {
+    if ((platform === 'win32' || platform === 'linux') && qualitySize && CHIP_QUALITY[makerOf(encoder)] && !tried.has(key)) {
       const result = await qualityMode(encoder, qualitySize, platform);
       if (result === 'busy') { busy = true; continue; }
       if (!tried.has(key)) {

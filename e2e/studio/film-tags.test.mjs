@@ -11,6 +11,7 @@ import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 
 test('a film\'s tags are written in its description, and lead to the films with them', { timeout: 120_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-film-tags-'));
@@ -24,6 +25,7 @@ test('a film\'s tags are written in its description, and lead to the films with 
     await writeFile(join(root, 'assets', 'sky.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#369"/></svg>');
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'sky', time: [0, 2], src: 'assets/sky.svg' }] }] }));
     const project = await openProject(root);
+    await signedInStudio(scratch, saved);
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const context = await browser.newContext({ viewport: { width: 1360, height: 1000 }, reducedMotion: 'reduce', locale: 'en-US' });
@@ -52,6 +54,7 @@ test('a film\'s tags are written in its description, and lead to the films with 
         return route.fulfill({ status: 422, json: { error: 'not today' } });
       });
     }
+    await signedInDesktop(page);
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
     const show = (tab) => page.evaluate((to) => window.studioCommand({ type: 'show-examples', open: { kind: 'community', tab: to } }), tab);

@@ -78,7 +78,6 @@ async function stop() {
 }
 /** the folders the chat's agents are working in, as the main process last told */
 let working = [];
-const agentSessions = new Map();
 /** the questions asked of the person's agent, waiting for their answers, by id; and those asked to hear each piece */
 const asking = new Map();
 const hearing = new Map();
@@ -91,11 +90,7 @@ parent.on('message', ({ data }) => {
   if (data?.type === 'proxy') useProxy(data.value);
   if (data?.type === 'ffmpeg:setup') installation.finish(data.error);
   if (data?.type === 'quit') void stop();
-  if (data?.type === 'working' && Array.isArray(data.folders)) {
-    working = data.folders.filter((f) => typeof f === 'string');
-    agentSessions.clear();
-    for (const [key, scope] of data.sessions ?? []) agentSessions.set(key, scope);
-  }
+  if (data?.type === 'working' && Array.isArray(data.folders)) working = data.folders.filter((f) => typeof f === 'string');
   if (data?.type === 'answer-part' && typeof data.delta === 'string') hearing.get(data.id)?.(data.delta);
   if (data?.type === 'answer') asking.get(data.id)?.(data);
   if (data?.type === 'released') releasing.get(data.id)?.();
@@ -156,7 +151,6 @@ const port = Number(process.env.OPENFILM_STUDIO_PORT);
 try {
   const { key, vault, preparingFfmpeg } = await secrets;
   studio = await startStudio({
-    agentSessions,
     onPluginDisabled: uid => send({ type: 'connector:disabled', id: connectorId(uid) }),
     ...(key && vault ? { key, keepKey: true, sealer: vaultSealer(Buffer.from(vault, 'hex')) } : {}),
     port: Number.isInteger(port) ? port : 0,

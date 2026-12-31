@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -22,14 +22,7 @@ const actions = Object.fromEntries(['send', 'spend'].map((effects) => [effects, 
   title: effects, description: `Simulate ${effects}`, effects, run: 'record.mjs',
   input: { type: 'object', properties: { label: { type: 'string' } }, required: ['label'] },
 }]));
-actions.output = { ...actions.send, effects: 'write', input: { type: 'object', properties: {
-  label: { type: 'string' }, files: { type: 'array', items: { type: 'string', format: 'project-file' } },
-  destination: { type: 'string', format: 'project-output' },
-} } };
 actions.manual = { ...actions.send, where: 'terminal' };
-actions.read = { ...actions.send, effects: 'read', input: { type: 'object', properties: {
-  lines: { type: 'string', format: 'project-file' },
-} } };
 writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
   $schema: 'https://agent-plugins.org/schemas/1.0.0/plugin.schema.json',
   name: 'example', extensions: { 'dev.openfilm': { title: { en: 'Example' }, on: true, actions } },
@@ -37,7 +30,7 @@ writeFileSync(join(plugin, 'plugin.json'), JSON.stringify({
 writeFileSync(join(plugin, 'record.mjs'), `
   import { appendFileSync } from 'node:fs';
   import { join } from 'node:path';
-  export default ({ lines, label = lines }, { project }) => {
+  export default ({ label }, { project }) => {
     appendFileSync(join(project, 'calls.txt'), label + '\\n');
     return { ok: true, lines: [label] };
   };
@@ -47,10 +40,9 @@ const { startStudio } = await import('./server.mjs');
 const { agentKeyOf } = await import('./projects.mjs');
 const person = randomBytes(24).toString('hex');
 const agent = agentKeyOf(person);
-const agentSessions = new Map();
 let studio;
 before(async () => {
-  studio = await startStudio({ agentSessions, port: 0, advertise: true, keepKey: true, key: person, openBrowser: () => {} });
+  studio = await startStudio({ port: 0, advertise: true, keepKey: true, key: person, openBrowser: () => {} });
 });
 after(async () => { await studio?.close(); rmSync(scratch, { recursive: true, force: true }); });
 
@@ -126,63 +118,6 @@ for (const effect of ['send', 'spend']) {
     assert.deepEqual(calls(project), [effect, effect, effect]);
   });
 }
-
-test('a sandboxed CLI gets only the active project and cannot access the rest of Studio', async () => {
-  const project = await createProject('Sandbox');
-  const other = await createProject('Another');
-  const key = randomBytes(24).toString('hex');
-  agentSessions.set(key, { folder: project.path, conversation: 'demo' });
-  assert.equal((await direct(project, 'send', key)).status, 200);
-  assert.equal((await direct(other, 'send', key)).status, 403);
-  assert.equal((await post(key, '/api/get/pending', { folder: other.path })).status, 403);
-  assert.equal((await post(key, '/api/get/asks/video', { allow: true })).status, 403);
-  assert.equal((await post(key, '/api/touched', { session: 'other', folder: project.path, paths: [] })).status, 403);
-  assert.equal((await post(key, '/api/projects', { name: 'Out of scope' })).status, 403);
-  for (const path of ['/api/projects', '/api/providers', '/api/kept?folder=' + encodeURIComponent(other.path)]) {
-    assert.equal((await fetch(studio.origin + path, { headers: { 'x-studio-key': key } })).status, 403);
-  }
-  agentSessions.clear();
-  assert.equal((await direct(project, 'send', key)).status, 401);
-  assert.deepEqual(calls(project), ['send']);
-  assert.deepEqual(calls(other), []);
-});
-
-test('scoped host actions check declared paths including file lists and redirected output folders', async () => {
-  const project = await createProject('Path scope');
-  const other = await createProject('Other path');
-  const key = randomBytes(24).toString('hex');
-  agentSessions.set(key, { folder: project.path, conversation: 'demo' });
-  const invoke = args => post(key, '/api/actions/example/output?project=' + encodeURIComponent(project.id), { input: { label: 'output', ...args } });
-  const outside = join(other.path, 'video.mp4');
-  symlinkSync(other.path, join(project.path, 'redirect'), process.platform === 'win32' ? 'junction' : 'dir');
-  for (const args of [{ destination: outside }, { destination: '~/export' }, { destination: '../out' },
-    { destination: 'redirect/out' }, { files: ['clip.mp4', outside] }]) {
-    const response = await invoke(args);
-    assert.ok([400, 403].includes(response.status), await response.text());
-  }
-  assert.deepEqual(calls(project), []);
-  assert.equal((await invoke({ files: ['clip.mp4'], destination: join(project.path, 'exports', 'video.mp4') })).status, 200);
-  assert.deepEqual(calls(project), ['output']);
-  agentSessions.clear();
-});
-
-test('a scoped read action can open a file only in the active project', async (t) => {
-  const project = await createProject('Caption lines');
-  const other = await createProject('Other lines');
-  const key = randomBytes(24).toString('hex');
-  agentSessions.set(key, { folder: project.path, conversation: 'captions' });
-  t.after(() => agentSessions.delete(key));
-  const invoke = lines => post(key, `/api/actions/example/read?project=${encodeURIComponent(project.id)}`, { input: { lines } });
-  for (const folder of [project.path, other.path]) writeFileSync(join(folder, 'lines.txt'), 'A walk');
-  symlinkSync(other.path, join(project.path, 'linked'), process.platform === 'win32' ? 'junction' : 'dir');
-  for (const lines of [join(other.path, 'lines.txt'), 'linked/lines.txt', '../lines.txt']) {
-    const response = await invoke(lines);
-    assert.ok([400, 403].includes(response.status), await response.text());
-  }
-  assert.deepEqual(calls(project), []);
-  assert.equal((await invoke('lines.txt')).status, 200);
-  assert.deepEqual(calls(project), ['lines.txt']);
-});
 
 test('desktop actions keep project, input, activation and terminal scopes, and the agent cannot approve video', async (t) => {
   const { setPluginOn } = await import('../../src/plugins.mjs');

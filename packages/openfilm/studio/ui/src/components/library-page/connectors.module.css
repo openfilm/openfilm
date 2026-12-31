@@ -76,7 +76,7 @@
 
 [data-tools-page=connector] .service { height: var(--tool-row); padding-inline: var(--tool-inset); gap: var(--tool-gap); border-radius: 10px; }
 [data-tools-page=connector] .service:hover { background: var(--tool-over); }
-[data-tools-page=connector] .words b { font-size: var(--tool-type); line-height: 21px; font-weight: 550; }
+[data-tools-page=connector] .words b { font-size: var(--tool-type); line-height: 21px; font-weight: 600; }
 [data-tools-page=connector] .words small { margin-top: 2px; line-height: 19px; font-size: var(--tool-secondary); }
 [data-tools-page=connector] .globe { height: var(--tool-icon); width: var(--tool-icon); }
 [data-tools-page=connector] .act > button { min-width: 58px; height: 30px; border-radius: 8px; padding: 0 13px; font-size: 13px; font-weight: 500; }

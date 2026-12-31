@@ -61,10 +61,9 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
   /** something carried over from the Library can be let go of on the strip: held at that second (null: no longer), and let go of there */
   carry: { over: (t: number | null) => void; put: () => void } | null;
   /**
-   * `lane`: said in the empty marks row (null: nothing); `laneHints`, `barHints`: how each is used, said under the time
-   * while the pointer is on it; `closer`: how it is brought closer, said when the wheel is turned over the whole film
+   * Each row shows its hints under the time on hover. `closer` explains how to zoom when the whole film is in view.
    */
-  words: { go: string; remove: string; lane: string | null; laneHints: readonly string[]; barHints: readonly string[]; viewHints: readonly string[]; closer: string };
+  words: { go: string; remove: string; laneHints: readonly string[]; barHints: readonly string[]; viewHints: readonly string[]; closer: string };
   onSeek: (t: number) => void; onMoment: (t: number) => void; onRange: (a: number, b: number) => void;
   onGo: (mark: Mark) => void; onRemove: (ref: StudioRef) => void;
   /** how each mark is shown (its pill hovered or pressed in the chat); the pointer over a mark here (null: off it) */
@@ -251,9 +250,7 @@ export const Scrubber = React.forwardRef<ScrubberHandle, {
       {/* the marks row */}
       <div data-lane="" className="relative cursor-crosshair touch-none select-none" style={{ height: LANE_H }}
         onPointerDown={laneDown} onPointerMove={laneMove} onPointerUp={laneUp} onPointerLeave={() => setHover(null)}>
-        <div className={`pointer-events-none absolute inset-0 overflow-hidden rounded-full ${fade} ${hover?.row === 'lane' ? 'bg-[color-mix(in_srgb,var(--text)_8%,transparent)]' : 'bg-[color-mix(in_srgb,var(--text)_4%,transparent)]'}`}>
-          {!marks.length && !span && words.lane ? <span className="absolute inset-0 flex items-center pl-3 text-[11px] text-[var(--text-faint)]">{words.lane}</span> : null}
-        </div>
+        <div className={`pointer-events-none absolute inset-0 rounded-full ${fade} ${hover?.row === 'lane' ? 'bg-[color-mix(in_srgb,var(--text)_8%,transparent)]' : 'bg-[color-mix(in_srgb,var(--text)_4%,transparent)]'}`} />
         {/* what is pointed at: always shown, numbered as the chat numbers it. A stretch is a capsule from its start to
             its end, its number at its start; a moment and a box are a pin on their moment */}
         <div className="pointer-events-none absolute inset-0">

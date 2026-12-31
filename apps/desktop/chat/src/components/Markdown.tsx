@@ -10,6 +10,7 @@ import {
 } from '@openfilm/shared/markdown';
 import { app, type Reference } from '../app-bridge';
 import { fileLink, parseLink } from 'openfilm/studio-ui/lib/links.ts';
+import { assistantReference } from '@/lib/assistant-reference';
 import { projectPath } from '@/lib/chat-file';
 import { useT } from '@/i18n';
 import { agentRefPill, refOfLink } from '@/lib/agent-refs';
@@ -211,7 +212,11 @@ function AgentRefPill({ href, label: words }: { href: string; label?: string }) 
   const reveal = ctx?.onReveal;
   const label = ctx?.revealLabel;
   const file = parseLink(href);
-  const open = reveal ? () => reveal(reference) : () => app?.openInStudio?.(href);
+  const open = () => {
+    assistantReference('click', /^\/projects\/([\w-]+)/.exec(location.pathname)?.[1] ?? '', '', [ref]);
+    if (reveal) reveal(reference);
+    else app?.openInStudio?.(href);
+  };
   const menu = conversationMenuTrigger(openMenu, file && !file.fragment
     ? { kind: 'file', path: file.path, label: reference.label, open }
     : { kind: 'reference', reference: ref, open }, !reveal);
@@ -225,7 +230,7 @@ function AgentRefPill({ href, label: words }: { href: string; label?: string }) 
         onClick: (event: React.MouseEvent) => {
           event.preventDefault();
           event.stopPropagation();
-          reveal(reference);
+          open();
         },
       } : {})}
     />
