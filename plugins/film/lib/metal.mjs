@@ -171,6 +171,9 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
   const begun = (layer) => !late || !!layer.look?.still || layer.time >= (late.get(source(layer.src)) ?? 0);
   /** @type {number[]} */
   let previous = [];
+  // Only identical objects shared by one sample qualify. A different crop, mask or frame has its own object.
+  /** @type {WeakMap<import('./metal-layers.mjs').MetalLayer, Drawn>} */
+  const photos = new WeakMap();
   const frames = layers.map(all => {
     const frame = all.filter(begun);
     if (frame.length > (looks ? 16 : 3)) throw new Error('too many layers');
@@ -185,6 +188,8 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
         current.push(...filled(color, layer.look.box, layer.look));
         continue;
       }
+      const photo = photos.get(layer);
+      if (photo) { current.push(photo); continue; }
       const file = source(layer.src);
       const back = layer.behind && looks ? metalBehind(layer.behind, layer.look ?? layer, scale, [looks.size.w, looks.size.h]) : null;
       if (back?.together) {
@@ -200,7 +205,9 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
         if (!PHOTO.test(file)) throw new Error('unsupported photo');
         const shown = looks?.heic?.get(file) ?? file;
         const still = stills.findIndex(s => s.file === shown);
-        current.push({ still: still < 0 ? stills.push({ file: shown, size: layer.look.natural }) - 1 : still, ...shows });
+        const picture = { still: still < 0 ? stills.push({ file: shown, size: layer.look.natural }) - 1 : still, ...shows };
+        photos.set(layer, picture);
+        current.push(picture);
         continue;
       }
       const t = layer.time, colors = looks?.colors?.get(colorKey(file, layer.luts));
@@ -228,7 +235,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
 }
 
 /** @typedef {NonNullable<ReturnType<typeof metalPlan>> & {width:number, height:number,
- * draftLayer?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[],
+ * draftLayer?:boolean, requireHardwareDecoder?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[],
  * live?: import('./metal-live.mjs').Live}} MetalPlan `live`: pages still to be drawn, in place of their pictures. */
 
 /** Both versions take the same uncompressed picture. Only the size of the
@@ -327,7 +334,8 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
     let error = '';
     exits.push(new Promise((resolve, reject) => {
       child.on('error', reject);
-      child.on('close', code => code === 0 ? resolve() : reject(new Error(error.trim() || 'compositor failed')));
+      child.on('close', code => code === 0 ? resolve() : reject(new Error(cmd === 'ffmpeg'
+        ? 'ffmpeg: ' + (error.trim() || 'encoder exited with ' + code) : error.trim() || 'compositor failed')));
     }));
     child.stderr?.setEncoding('utf8');
     let pending = '';
@@ -374,7 +382,7 @@ async function encodePipe(exe, plan, file, options, reported = 0) {
     await encoderWait(Promise.all(exits), { signal, timeoutMs, alive });
     if (written !== plan.frames.length) throw new Error('incomplete picture');
     const counts = await Promise.all((rateFile ? [file, rateFile] : [file]).map(p => framesIn(p, signal)));
-    if (counts.some(n => n !== written)) throw new Error('incomplete encode');
+    if (counts.some(n => n !== written)) throw new Error('ffmpeg: incomplete encode');
     if (plan.draftLayer) return { frames: written, spans, crop: right > left && bottom > top
       ? { x: left, y: top, w: right - left, h: bottom - top } : null };
   } finally {

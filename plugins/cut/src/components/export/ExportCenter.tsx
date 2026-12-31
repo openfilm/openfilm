@@ -26,7 +26,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { announceDeliveryLoudness, CODEC_LABEL, coversApi, coverThumb, DELIVERY_LOUDNESS, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, keptLoudness, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
+import { appleEncoderIssue, type EncoderMode, announceDeliveryLoudness, CODEC_LABEL, coversApi, coverThumb, DELIVERY_LOUDNESS, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, keptLoudness, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
@@ -121,7 +121,7 @@ const WHOLE_FILM = '__film__';
 
 interface Settings {
   dest: Dest;
-  softwareEncoding: boolean;
+  encoderMode: EncoderMode;
   video: VideoExportSettings;
   gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill };
   /** `source`: a block's clip id, or the whole film. */
@@ -150,7 +150,7 @@ interface Settings {
 
 const DEFAULTS: Settings = {
   dest: 'video',
-  softwareEncoding: false,
+  encoderMode: 'auto',
   video: { ...DEFAULT_VIDEO_EXPORT },
   gif: { width: 640, fps: 15, frame: 'current', fill: 'contain' },
   alpha: { codec: 'prores4444', source: WHOLE_FILM, shortEdge: 1080, scale: 1, fps: 'source', audio: true },
@@ -171,6 +171,7 @@ function loadSettings(language: string, projectFps: number, projectId: string): 
   const first = { ...DEFAULTS, ratesOf: projectId };
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as (Omit<Partial<Settings>, 'dest' | 'nle'> & {
+      softwareEncoding?: boolean;
       nle?: Partial<Settings['nle']> & { footage?: unknown; subtitles?: unknown };
       dest?: Dest | 'social' | 'slides';
       presets?: string[]; socialQuality?: ExportQuality; socialSubs?: 'auto' | 'on' | 'off';
@@ -207,7 +208,8 @@ function loadSettings(language: string, projectFps: number, projectId: string): 
       alpha: { ...DEFAULTS.alpha, ...raw.alpha, ...(elsewhere ? { fps: 'source' as const } : {}), audio: true },
       audio: { ...DEFAULTS.audio, ...raw.audio, loudness: keptLoudness(raw.audio ? raw.audio.loudness : DELIVERY_LOUDNESS, raw.audio?.loudnessChosen === true) },
       nle,
-      softwareEncoding: raw.softwareEncoding === true,
+      encoderMode: raw.encoderMode === 'apple-only' || raw.encoderMode === 'software' ? raw.encoderMode
+        : raw.encoderMode == null && raw.softwareEncoding === true ? 'software' : 'auto',
       subtitles: { ...DEFAULTS.subtitles, ...raw.subtitles },
       images,
       /* the parts besides the work start off each time (history, chat and logs are the person's own): only zip or
@@ -598,15 +600,19 @@ export function ExportCenter(props: ExportCenterProps) {
   }, [props.covers, s.video.frame, props.stage]); // eslint-disable-line react-hooks/exhaustive-deps
   const firstCoverInfo = props.covers?.list.find((c) => c.folder === firstCover);
   const firstCoverRatio = firstCoverInfo ? stageRatioName(firstCoverInfo.stage) : '';
-  /* a delivery's bitrate or size, for the codecs held to one on the processor (HEVC's needs libx265) */
-  const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false);
+  const appleOnly = s.encoderMode === 'apple-only';
+  const mp4 = videoCodec === 'h264' || videoCodec === 'hevc';
+  const targetable = TARGET_CODECS.includes(videoCodec) && (videoCodec !== 'hevc' || !can || can.hevcBitrate !== false || appleOnly);
   const videoTarget = targetable ? s.video.target : null;
-  const hlgAvailable = !!can?.hevcHlg && videoCodec === 'hevc' && !videoTarget && s.video.quality !== 'master' && !coverFirst;
+  const withCover = scope !== 'timeline' && coverFirst && !!firstCover && mp4;
+  const appleIssue = appleEncoderIssue(can, videoCodec, videoTarget, withCover);
+  const hlgAvailable = !!can?.hevcHlg && videoCodec === 'hevc' && !videoTarget && s.video.quality !== 'master' && !coverFirst && !appleOnly;
   React.useEffect(() => { if (!hlgAvailable) setHlg(false); }, [hlgAvailable]);
-  const canPickEncoder = !videoTarget && (
-    (videoCodec === 'h264' && can?.h264EncoderChoice) || (videoCodec === 'hevc' && can?.hevcEncoderChoice) ||
-    ((videoCodec === 'prores422hq' || videoCodec === 'prores4444') && can?.proresEncoderChoice)
-  );
+  const softwareChoice = (videoCodec === 'h264' && can?.h264EncoderChoice) || (videoCodec === 'hevc' && can?.hevcEncoderChoice) ||
+    (!videoTarget && (videoCodec === 'prores422hq' || videoCodec === 'prores4444') && can?.proresEncoderChoice);
+  const showApple = appleOnly || (mp4 && !!can?.appleHardwareOnly);
+  const canPickEncoder = appleOnly || (videoTarget !== 'size' && (showApple || softwareChoice));
+  const encoderMode = appleOnly ? 'apple-only' : s.encoderMode === 'software' && !softwareChoice ? 'auto' : s.encoderMode;
   const alphaCodec: ExportVideoCodec = EXPORT_ALPHA_CODECS.includes(s.alpha.codec) && codecAvailable(s.alpha.codec, can) ? s.alpha.codec : 'prores4444';
   const audioFormat = s.audio.format === 'mp3' && can && !can.mp3 ? 'wav' : s.audio.format;
   /* the same draft is 剪映's or CapCut's: the one on this computer, else (both or neither) 剪映 in Chinese and CapCut in
@@ -644,7 +650,8 @@ export function ExportCenter(props: ExportCenterProps) {
         /* and their sound (a muted track's left out, as the render leaves it), never left out here (River,
            2026-12-09: "a video exports as the person set it up, not the export's business") */
         return [{
-          ...(canPickEncoder && s.softwareEncoding ? { hardware: false } : {}),
+          ...(canPickEncoder && encoderMode !== 'auto' ? { encoderMode } : {}),
+          ...(canPickEncoder && encoderMode === 'software' ? { hardware: false } : {}),
           kind: 'video', codec: videoCodec, frame: resolveFrame(v.frame), fill: v.fill, shortEdge: v.shortEdge, fps: videoFps,
           ...(hlgAvailable && hlg ? { hdr: 'hlg' as const } : {}),
           ...(videoTarget === 'bitrate' ? { bitrate: Math.round(v.targetMbps * 1e6) } : videoTarget === 'size' ? {} : { quality: v.quality }),
@@ -652,7 +659,7 @@ export function ExportCenter(props: ExportCenterProps) {
           ...(selectedVideoPreset ? { preset: selectedVideoPreset.name } : {}),
           ...sidecar.request,
           ...(v.loudness != null && videoCodec !== 'png' ? { loudness: v.loudness } : {}),
-          ...(scope !== 'timeline' && coverFirst && firstCover && (videoCodec === 'h264' || videoCodec === 'hevc') ? { cover: firstCover } : {}),
+          ...(withCover && firstCover ? { cover: firstCover } : {}),
         }];
       }
       case 'alpha': {
@@ -829,6 +836,7 @@ export function ExportCenter(props: ExportCenterProps) {
     if (!totalMs && dest !== 'project') return t('plugin.cut.exportCenter.emptyFilm');
     if (scopeUnavailable) return t('plugin.cut.exportCenter.rangeUnavailable');
     if (rangeInvalid) return rangeError;
+    if (dest === 'video' && appleOnly && appleIssue) return t(`plugin.cut.exportCenter.${appleIssue}`);
     if (dest === 'video' && videoTarget) {
       const mbps = videoTarget === 'bitrate' ? s.video.targetMbps : Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity))) / 1e6;
       if (videoTarget === 'bitrate' && !(mbps >= TARGET_MBPS[0] && mbps <= TARGET_MBPS[1])) return t('plugin.cut.exportCenter.targetRange');
@@ -1277,7 +1285,7 @@ export function ExportCenter(props: ExportCenterProps) {
             options={[
               { value: 'quality', label: x('rateByQuality') },
               { value: 'bitrate', label: x('qBitrate') },
-              { value: 'size', label: x('qSize') },
+              ...(!appleOnly && (videoCodec !== 'hevc' || can?.hevcBitrate !== false) ? [{ value: 'size' as const, label: x('qSize') }] : []),
             ]}
             onChange={(q) => patch('video', { target: q === 'quality' ? null : q })}
           />
@@ -1288,7 +1296,7 @@ export function ExportCenter(props: ExportCenterProps) {
           <Field
             key="target"
             label={x(videoTarget === 'bitrate' ? 'qBitrate' : 'qSize')}
-            note={videoTarget === 'bitrate' ? x('targetBitrateHint')
+            note={appleOnly ? undefined : videoTarget === 'bitrate' ? x('targetBitrateHint')
               : x('targetSizeHint').replace('{rate}', formatMbps(Math.min(...requests.map((r) => (r.kind === 'video' ? r.bitrate ?? 0 : Infinity)))))}
           >
             <TargetInput
@@ -1348,12 +1356,17 @@ export function ExportCenter(props: ExportCenterProps) {
     }
     if (canPickEncoder) {
       advanced.push(
-        <Field key="encoder" label={x('encoderMode')}>
-          <Popup label={x('encoderMode')} value={s.softwareEncoding ? 'software' : 'auto'}
-            choices={[{ value: 'auto', label: x('encoderAutomatic') }, { value: 'software', label: x('encoderSoftware') }]}
-            onPick={(mode) => setS((current) => ({ ...current, softwareEncoding: mode === 'software' }))} />
+        <Field key="encoder" label={x('encoderMode')} note={showApple ? x(appleIssue ?? 'appleHint') : undefined}>
+          <Popup label={x('encoderMode')} value={encoderMode}
+            choices={[
+              { value: 'auto', label: x('encoderAutomatic') },
+              ...(showApple ? [{ value: 'apple-only', label: x('encoderApple'), disabled: !!appleIssue }] : []),
+              ...(softwareChoice ? [{ value: 'software', label: x('encoderSoftware') }] : []),
+            ]}
+            onPick={(mode) => setS((current) => ({ ...current, encoderMode: mode as EncoderMode }))} />
         </Field>,
       );
+      if (encoderMode !== 'auto') summary.push(x(appleOnly ? 'encoderApple' : 'encoderSoftware'));
     }
     summary.push(codecName(videoCodec), `${videoFps} fps`);
     if (qualityShown && videoTarget === 'bitrate') summary.push(`${Number(v.targetMbps.toFixed(2))} Mb/s`);

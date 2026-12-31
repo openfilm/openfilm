@@ -21,9 +21,9 @@
  * @typedef {{ color: string, stage: [number, number] }} Ground What the stage is under its clips, where that is not black.
  */
 
-/** @param {{first: number, last: number, fps: number, end: number, scan: boolean, tries?: boolean, flat?: Flat} & MetalHow} how
+/** @param {{first: number, last: number, fps: number, end: number, scan: boolean, tries?: boolean, flat?: Flat, shareStills?: boolean} & MetalHow} how
  * @returns {{ frames: MetalLayer[][], overlay: boolean, ground?: Ground } | MetalWindow[] | null} */
-function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, flat = [] }) {
+function readLayers({ first, last, fps, end, scan, tries, captions, looks, live, shareStills, flat = [] }) {
   const W = /** @type {any} */ (window);
   const stage = W.__filmEditor?.stage;
   if (!stage) return null;
@@ -278,7 +278,11 @@ function readLayers({ first, last, fps, end, scan, tries, captions, looks, live,
       const u = parseFloat(pos[0]) / 100, v = parseFloat(pos[1]) / 100, filled = framed && css.getPropertyValue('--of-fill') !== '';
       /** @type {MetalLayer[]} */
       const layers = [];
+      // Within this synchronous read, a still has no source clock and gainAt is constant without a fade.
+      // Share its object over the wire. A new read samples the DOM again, even for the same clip and file.
+      const fixed = shareStills && c.kind === 'still' && !animations.length && !c.fade && !filled;
       for (const f of frames) {
+        if (fixed && layers.length) { layers.push(layers[0]); continue; }
         const local = Math.max(0, at(f) - c.at);
         for (const animation of animations) animation.currentTime = stage.animationTime(c, animation, local);
         const time = c.kind === 'still' || even ? 0 : Math.floor((stage.source(c, at(f)) + nudge) * 1e6 + 1e-3);
@@ -374,6 +378,7 @@ export async function metalWindows(page, first, last, fps, end, captions = false
 export async function metalLayers(page, frames, fps, end, first = 0, captions = false, looks = false, flat = [], live = false) {
   const last = first + frames;
   if (!valid(first, last, fps, end)) return null;
-  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live }).catch(() => null);
+  const result = await page.evaluate(readLayers, { first, last, fps, end, scan: false, captions, looks, flat, live,
+    shareStills: looks && process.platform === 'darwin' && process.arch === 'arm64' }).catch(() => null);
   return Array.isArray(result) ? null : result;
 }

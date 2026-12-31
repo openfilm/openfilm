@@ -5,9 +5,15 @@
  * has, whether each works here (a moment of video goes through it first, once a launch), and the options each takes.
  * A caller uses the processor's own encoder when the chip has none, and when the chip's fails partway (`broken`).
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { execFile, spawn } from 'node:child_process';
 import { parseFfprobeJson } from './ffprobe-json.mjs';
 import { readdirSync } from 'node:fs';
+
+// Keep export-only restrictions local to this async call graph. Editor
+// compatibility jobs and explicit software exports can run independently.
+/** @type {AsyncLocalStorage<{refused:boolean}>} */
+export const appleCopyPolicy = new AsyncLocalStorage();
 
 /** @typedef {'h264' | 'hevc' | 'av1' | 'prores'} ChipCodec */
 
@@ -228,13 +234,13 @@ function works(encoder, { key, dimensions }) {
 }
 
 /** Try a moment of video. A probe occupies a real session just like a render.
- * @param {string[]} options @param {string} [size] @param {string} [inputFormat] @returns {Promise<Trial>} */
-function encoderTrial(options, size = '640x360', inputFormat = '') {
+ * @param {string[]} options @param {string} [size] @param {string} [inputFormat] @param {number} [rate] @returns {Promise<Trial>} */
+function encoderTrial(options, size = '640x360', inputFormat = '', rate = 30) {
   const encoder = options[options.indexOf('-c:v') + 1];
   return withNvencSlot(encoder, () => new Promise((done) => {
     // Use a single frame for large dimensions. A hung driver needs SIGKILL.
     const frames = size.split('x').some(n => Number(n) > 2160) ? '1' : '10';
-    const source = `testsrc2=size=${size}:rate=30` + (inputFormat ? `,format=${inputFormat}` : '');
+    const source = `testsrc2=size=${size}:rate=${rate}` + (inputFormat ? `,format=${inputFormat}` : '');
     const proc = execFile('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', source, '-frames:v', frames,
       ...options, '-f', 'null', '-'], { timeout: 20_000, killSignal: 'SIGKILL', windowsHide: true }, (error, _stdout, stderr) => {
         if (!error) done('ok');
@@ -243,6 +249,23 @@ function encoderTrial(options, size = '640x360', inputFormat = '') {
       });
     watchProbe(proc);
   }));
+}
+
+/** Probe only the requested VideoToolbox session. Keep this independent of automatic
+ * probes and their failure cache. A transient failure can recover on the next job.
+ * A bitrate is an average target with no peak or file-size guarantee.
+ * @param {'h264' | 'hevc'} codec @param {Set<string>} have
+ * @param {{ w: number, h: number, fps?: number, quality?: ChipQuality, bitrate?: number }} options
+ */
+export async function appleHardwareDelivery(codec, have, { w, h, fps = 30, quality = 'high', bitrate }) {
+  const encoder = codec + '_videotoolbox';
+  if (process.platform !== 'darwin' || process.arch !== 'arm64' || !have.has(encoder)) return null;
+  const ten = codec === 'hevc' && quality === 'master' && bitrate == null;
+  const video = [...hardwareOptions(encoder, bitrate ?? 0, { gop: fps * 2, quality: bitrate == null ? quality : undefined }),
+    '-allow_sw', '0', '-require_sw', '0', ...BT709];
+  const trial = await encoderTrial(video, `${w}x${h}`, ten ? 'p010le' : 'yuv420p', fps);
+  if (trial !== 'ok') return null;
+  return { encoder, format: { video, ...(codec === 'hevc' ? { tag: ['-tag:v', 'hvc1', ...HEVC_709] } : {}) } };
 }
 
 // An eight-bit HEVC session does not establish Main 10 support. Feed the encoder
