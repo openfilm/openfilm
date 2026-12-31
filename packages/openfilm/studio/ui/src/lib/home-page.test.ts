@@ -63,7 +63,7 @@ test('its words are in weights that look as they are named in Chinese too', () =
 test('an empty home stays empty: everything can be taken off it', () => {
   assert.deepEqual(parseHome(JSON.stringify({ things: [] })).things, []);
   const hides = (hides: unknown) => parseHome(JSON.stringify({ as: 4, look: { hides } })).look.hides;
-  assert.deepEqual([parseHome(null).look.hides, hides(['models', 'write', 'models', 3, 'activities']), hides('all'), hides(PARTS)], [[], ['activities', 'models'], [], [...PARTS]]);
+  assert.deepEqual([parseHome(null).look.hides, hides(['models', 'write', 'models', 3, 'wishes', 'activities']), hides('all'), hides(PARTS)], [[], ['activities', 'wishes', 'models'], [], [...PARTS]]);
 });
 
 test('making one like a video is first in every language, and OpenFilm\'s own skills on it are there', () => {

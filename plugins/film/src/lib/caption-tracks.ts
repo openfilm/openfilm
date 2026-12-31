@@ -7,6 +7,7 @@
  * the picture reads it again. A file the agent wrote is read again when the folder says it changed (refreshCaptionTracks).
  */
 import * as React from 'react';
+import { receipt } from './keepsake-live.ts';
 import { readVtt, writeVtt } from '../../lib/captions.mjs';
 import { withIds, type Vtt } from './caption-edits.ts';
 import type { OutsideStep } from './undo.ts';
@@ -131,10 +132,13 @@ export async function writeCaptionTrack(projectId: string, src: string, next: Ca
     return put(projectId, src, text, conditional ? before : undefined);
   };
   if (!editor) return redo();
-  return editor.commit(label, {
+  const record = receipt(projectId);
+  const why = await editor.commit(label, {
     undo: () => put(projectId, src, before ?? 'WEBVTT\n', conditional ? text : undefined),
     redo,
   });
+  if (!why) record?.((session) => session.caption(src, before ? withIds(readVtt(before)) : null, withIds(readVtt(text))));
+  return why;
 }
 
 /**

@@ -647,6 +647,10 @@
     "qBitrate": "Bitrate",
     "qHigh": "High",
     "qMaster": "Master",
+    "encoderApple": "Apple hardware only",
+    "appleUnavailable": "Requires a Mac with Apple silicon and hardware H.264 or HEVC encoding.",
+    "appleLimits": "Apple hardware only requires quality or average bitrate. Turn off the cover frame and remove size and peak limits.",
+    "appleHint": "Apple hardware only stops on encoding failure. Bitrate is an average target. Frame composition is independent.",
     "encoderMode": "Video encoder",
     "encoderAutomatic": "Automatic",
     "encoderSoftware": "Software encoding",
@@ -775,6 +779,22 @@
     "close": "Close"
   },
   "exportTray": {
+    "encoderReasons": {
+      "rateSoftware": "Automatic mode uses software for constrained bitrate on macOS.",
+      "required": "Apple hardware encoding required. Software fallback disabled.",
+      "average": "Apple hardware encoding required. Average bitrate target only.",
+      "browserVT": "Browser reported VideoToolbox for {count} players.",
+      "decodeScope": "Native MovieReader requires hardware decoding. Browser and FFmpeg hardware decoder sessions are unverified.",
+      "software": "Software encoding requested.",
+      "hardware": "Hardware encoder selected automatically.",
+      "format": "Automatic selection for the requested format.",
+      "retry": "Retry after an encoder failure.",
+      "unexpected": "Unexpected encoder change during hardware-only export.",
+      "changed": "The renderer changed the encoder."
+    },
+    "encoderReason": "Encoder choice",
+    "composition": "Composition",
+    "encoder": "Encoder",
     "more": "More",
     "social": "Publish to multiple platforms…",
     "showFailureDetails": "Export failed. Open the error details to read or copy them.",

@@ -4,6 +4,7 @@ import React from 'react';
 import { ContextMenu, Popover } from 'openfilm/studio/ui';
 
 import { usePageInFront, useT } from 'openfilm/studio/react';
+import { finishedJobs } from '@openfilm/film/page';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
@@ -12,6 +13,32 @@ import {
 import { captionSourceMessage } from '../../lib/video-sidecar';
 import { capCutDraftHints } from '../../lib/nle-settings';
 import { destinationAccessKey } from '../../lib/destination-access';
+
+// The server also writes these English reasons to CLI receipts. Preserve unknown ones verbatim.
+const encoderReasons = new Map([
+  ['Apple hardware required. Software fallback disabled.', 'required'],
+  ['Apple hardware required. Average bitrate target only.', 'average'],
+  ['Software encoding requested.', 'software'],
+  ['Hardware encoder selected automatically.', 'hardware'],
+  ['Automatic mode uses software for constrained bitrate on macOS.', 'rateSoftware'],
+  ['Automatic selection for the requested format.', 'format'],
+  ['Retry after an encoder failure.', 'retry'],
+  ['Unexpected encoder change during hardware-only export.', 'unexpected'],
+  ['The renderer changed the encoder.', 'changed'],
+]);
+function reasonText(reason: string, t: (key: string) => string) {
+  const audit = / Browser reported VideoToolbox for (\d+) players\.(?: Browser hardware sessions and FFmpeg decoding unverified\.)?$/.exec(reason);
+  const base = audit ? reason.slice(0, audit.index) : reason;
+  const caveat = ' Native MovieReader requires hardware decoding. Browser and FFmpeg decoding unverified.';
+  const selection = base.endsWith(caveat) ? base.slice(0, -caveat.length) : base;
+  const key = selection === 'Apple hardware encoding required.' ? 'required' : encoderReasons.get(selection);
+  if (key && (audit || selection !== base)) {
+    const prefix = 'plugin.cut.exportTray.encoderReasons.';
+    const observed = audit ? t(prefix + 'browserVT').replace('{count}', audit[1]) : '';
+    return [t(prefix + key), observed, t(prefix + 'decodeScope')].filter(Boolean).join(' ');
+  }
+  return key ? t(`plugin.cut.exportTray.encoderReasons.${key}`) : reason;
+}
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Closed, the tray is gone until the next export, under whose card the earlier ones are listed (kept by the film
@@ -60,6 +87,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     void run.catch((error) => onError?.(t(error?.code === 'export-open-failed' ? 'plugin.cut.exportTray.openFailed' : 'plugin.cut.exportTray.fileGone')));
   };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
+  React.useEffect(() => { finishedJobs(jobs); }, [jobs]);
   const [open, setOpen] = React.useState(false);
   const [more, setMore] = React.useState<{ job: ExportJob; trigger: HTMLButtonElement; x: number; y: number } | null>(null);
   const id = React.useId();
@@ -317,6 +345,13 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                   </span>
                 ) : null}
               </div>
+              {(job.encoder || job.composition || job.encoderReason) && (
+                <div className="mt-1 break-words text-[11.5px] leading-snug text-[var(--text-muted)]">
+                  {[job.encoder && `${t('plugin.cut.exportTray.encoder')} · ${job.encoder}`,
+                    job.composition && `${t('plugin.cut.exportTray.composition')} · ${job.composition}`].filter(Boolean).join('  /  ')}
+                  {job.encoderReason && <p>{t('plugin.cut.exportTray.encoderReason')} · {reasonText(job.encoderReason, t)}</p>}
+                </div>
+              )}
               <JobLine job={job} cancelling={cancelling(job)} t={t} />
             </li>
           ); })}

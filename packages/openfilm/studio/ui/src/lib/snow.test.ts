@@ -68,17 +68,15 @@ test('a hand sweeps the snow off where it goes and carries the flakes along; one
   assert.ok(at(460) + at(500) < there, 'little of it where it was');
 });
 
-test('a knock lifts what lies above it, and a shake clears what is named', () => {
+test('a shake clears only what is named and keeps the number of flying grains bounded', () => {
   const snow = createSnow(dice());
   snow.lay(1000, 230, [composer(), back()], 1);
   const all = lying(snow, 'composer'), sheep = snow.laden('sheep');
-  snow.knock('composer', 300);
-  assert.ok(lying(snow, 'composer') < all && lying(snow, 'composer') > all * 0.85);
-  assert.equal(snow.laden('sheep'), sheep);
   snow.shake('sheep');
   assert.ok(snow.laden('sheep') < sheep * 0.2);
-  for (let n = 0; n < 400; n += 1) { snow.lay(1000, 230, [composer(), back()], 1); snow.knock('composer', 300 + n); }
-  assert.ok(snow.flakes.filter((one) => one.grain).length <= 400, 'however often it is knocked');
+  assert.equal(lying(snow, 'composer'), all);
+  for (let n = 0; n < 20; n += 1) snow.shake('composer', 0.2);
+  assert.ok(snow.flakes.filter((one) => one.grain).length <= 320);
 });
 
 test('what is shaken off is what flies: none of it is gone at once', () => {

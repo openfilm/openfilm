@@ -331,12 +331,13 @@ async function discardImport(/** @type {string} */ path, /** @type {unknown} */ 
  * there, not a copy of it; another file by that name gets the next free one. Returns the path it landed at, and
  * whether that is a file already there (`reused`: nothing was written).
  * @param {string} root @param {string} rel @param {NodeJS.ReadableStream} body
+ * @param {{ local?: boolean }} [options] Keep dependencies of a standalone copy beside the part that names them.
  * @returns {Promise<{ path: string, reused: boolean }>}
  */
-export async function importFile(root, rel, body) {
+export async function importFile(root, rel, body, { local = false } = {}) {
   /* one that fails before anything reads it: the import fails with it then, and not all of Studio */
   body.on('error', () => {});
-  const shared = partMedia(root, rel);
+  const shared = local ? null : partMedia(root, rel);
   if (shared) { const done = await importFile(shared.root, shared.rel, body); return { ...done, path: shared.named(done.path) }; }
   askedInside(root, rel);
   const asked = cleanLast(rel);
@@ -954,8 +955,12 @@ export async function linkAt(root, rel, to, { platform = process.platform, makeL
  * copy, to share or to keep when the NAS is gone. A clone where the disk makes one ({@link cloneTo}). The original
  * stays where it is.
  * @param {string} root @param {string} rel
+ * @returns {Promise<string>}
  */
 export async function collect(root, rel) {
+  /* A part lists its project's links as ../../assets/… . Its own assets/… still belongs to the part. */
+  const shared = partMedia(root, rel);
+  if (shared && rel === shared.named(shared.rel)) return shared.named(await collect(shared.root, shared.rel));
   const alias = referenceEntry(root, rel);
   const abs = alias ? join(root, alias.name) : entryInside(root, rel);
   if (!alias && !lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()) return rel;

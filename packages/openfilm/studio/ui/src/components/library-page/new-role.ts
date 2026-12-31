@@ -1,5 +1,6 @@
 import type { PictureSays, Role, SubjectType } from '@/lib/library-roles';
 import { subjectType } from '@/lib/library-roles';
+import { withAccount } from '@/lib/sign-in-gate';
 import { cell } from './cell';
 import type { ThingOf } from './things';
 
@@ -19,4 +20,4 @@ export type Given = ThingOf<'role'> | ThingOf<'brand'>;
 export const canGiveSubject = (thing: Given): boolean => (thing.kind === 'role' ? !thing.role.ready && !thing.role.of : !thing.brand.ready && !thing.brand.of);
 /** The window one is given to the Community in (SubjectPublish.tsx): this one, or one still to be picked of a kind (`''`: of any). */
 export const subjectPublishCell = cell<{ type: SubjectType | 'brand' | ''; thing?: Given } | null>(null);
-export const publishSubject = (type: SubjectType | 'brand' | '', thing?: Given): void => subjectPublishCell.set({ type, ...(thing ? { thing } : {}) });
+export const publishSubject = (type: SubjectType | 'brand' | '', thing?: Given): void => withAccount('publish', () => subjectPublishCell.set({ type, ...(thing ? { thing } : {}) }));

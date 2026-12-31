@@ -8,7 +8,7 @@ import * as React from 'react';
 import { projectEvents, srcHitsAsset } from 'openfilm/studio';
 import { useFrame } from 'openfilm/studio/react';
 import {
-  audioRepairOf, emptyFilm, exactRate, FILM, filmSrcIsStill, footageFps, isCoverPath, refreshCaptionTracks, useAgentWorking, useFilm, useFilmFiles, useFilmProblem,
+  audioRepairOf, emptyFilm, exactRate, FILM, filmSrcIsStill, footageFps, isCoverPath, refreshCaptionTracks, soundVersions, useAgentWorking, useFilm, useFilmFiles, useFilmProblem,
   type Film, type PreviewHandle, type ProjectFilm,
 } from '@openfilm/film/page';
 
@@ -106,6 +106,7 @@ export function useLiveFilm(projectId: string, preview: React.RefObject<PreviewH
   }, [projectId]);
   const written = React.useMemo(() => new Map([...(rawListing?.files ?? []), ...(rawListing?.pages ?? [])].map((f) => [f.path, f.mtime])), [rawListing]);
   const version = React.useCallback((path: string) => written.get(path) ?? 0, [written]);
+  const soundVersion = React.useMemo(() => soundVersions(frame.folder, written, rawListing?.assets), [frame.folder, written, rawListing?.assets]);
   /* lengths and rates of what plays, and which of its pages cannot be drawn */
   const value = film.film ?? candidate?.value ?? (film.broken ? null : initial?.value ?? null);
   React.useEffect(() => { if (!paused) probeMedia(value?.tracks.flatMap((track) => track.clips.map((clip) => clip.src)) ?? []); }, [value, probeMedia, paused]);
@@ -134,7 +135,7 @@ export function useLiveFilm(projectId: string, preview: React.RefObject<PreviewH
     film: film.film, value, now, edit: film.edit, record: film.record, undo: film.undo, redo: film.redo, last: film.last,
     canUndo: film.canUndo, canRedo: film.canRedo, error: film.error, rev: film.rev, savedRevision: film.savedRevision, refresh: film.refresh,
     missing, problem, problemSaid: said, working, fps: exactRate(fps),
-    folder: frame.folder, title: frame.title, version, pages, pageFailures: frame.pageFailures, srcs, captionsRead,
+    folder: frame.folder, title: frame.title, version, soundVersion, pages, pageFailures: frame.pageFailures, srcs, captionsRead,
     preparing: preparing.length ? preparingOf : null, prioritizePlayback: frame.prioritizePlayback,
     /** what the picture is drawn with (Preview) */
     picture: {

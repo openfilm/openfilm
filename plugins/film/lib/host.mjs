@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
+import { observeDecoders } from './apple-decode.mjs';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, treatAsked } from './film-doc.mjs';
 import { readableFile, readableMedia, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -869,6 +870,10 @@ const HOLDS_LOAD = new Set(['document', 'stylesheet', 'script', 'image', 'font',
 
 /** One web page in one browser tab. */
 export class FilmPage {
+  // A metadata tab is eligible for calibration only until its first draw,
+  // including an unsuccessful seek during an earlier picture check.
+  drawnOnce = false;
+
   static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, loadMs = 60_000, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
     const film = new FilmPage();
     film.problems = [];
@@ -925,6 +930,7 @@ export class FilmPage {
     film.captureCanvas = pageObserver === observeCanvas;
     if (pageObserver) await film.context.addInitScript(pageObserver);
     film.page = await film.context.newPage();
+    await observeDecoders(film.context, film.page);
     if (networkUse?.pages && !networkUse.external && pageFacts?.network === networkUse &&
         pageFacts.entry === entry && pageFacts.scale === scale && !size) {
       await film.page.addInitScript(({ href, clips }) => {
@@ -1139,6 +1145,7 @@ export class FilmPage {
    * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
    */
   async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false, captureNext = false, surface = null } = {}) {
+    this.drawnOnce = true;
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
     const describe = (message, registration = false) => {

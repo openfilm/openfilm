@@ -43,9 +43,9 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
     ? besideChat(freeGeometry.root, customChat)
     : {
       top: workspaceOrigin().top, bottom: 0,
-      left: !freeGeometry && chat?.open && workspacePrefs.chatSide === 'left'
+      left: chat?.open && workspacePrefs.chatSide === 'left'
         ? `calc(${workspaceLeft}px + ${hostPanelWidth()})` : workspaceLeft,
-      right: !freeGeometry && chat?.open && workspacePrefs.chatSide === 'right' ? hostPanelWidth() : 0,
+      right: chat?.open && workspacePrefs.chatSide === 'right' ? hostPanelWidth() : 0,
     };
   const needle = query.trim().toLocaleLowerCase();
   const browser = frame.workModes.includes('browser') ? studioHost?.browser : undefined;

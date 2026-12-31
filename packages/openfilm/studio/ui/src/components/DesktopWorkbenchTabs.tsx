@@ -139,11 +139,15 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     wasNewTabActive.current = newTabActive;
   }, [now, tabs.length, newTabActive]);
   const focus = (name: string) => list.current?.querySelector<HTMLButtonElement>(`[data-workbench-tab="${CSS.escape(name)}"]`)?.focus();
+  const removeTabs = (removed: Set<string>) => {
+    change(before => before.filter(name => !removed.has(name)));
+    for (const name of removed) studioHost?.workbenchClosed?.(name);
+  };
   const close = (index: number) => {
     if (disabled) return;
     const name = tabs[index].name;
     const adjacent = tabs[index + 1] ?? tabs[index - 1];
-    change(before => before.filter(item => item !== name));
+    removeTabs(new Set([name]));
     /* the last one closed: the new tab is all that is left, in front (its search takes the keys) */
     if (!adjacent) { onOpenNewTab(); return; }
     if (now === name) onPick(adjacent.name, { keepNewTab: newTabActive });
@@ -224,7 +228,7 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
   const closeGroup = (targets: typeof tabs, includingNew: boolean) => {
     if (disabled || !menu || menuTab < 0) return;
     const removed = new Set(targets.map((tab) => tab.name));
-    change(before => before.filter(name => !removed.has(name)));
+    removeTabs(removed);
     if ((now && removed.has(now)) || (includingNew && newTabActive)) onPick(menu.name, { keepNewTab: !includingNew && newTabActive });
     if (includingNew && newTab) onCloseNewTab();
     if (!includingNew && newTabActive) newTabButton.current?.focus();

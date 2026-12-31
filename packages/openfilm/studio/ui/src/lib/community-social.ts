@@ -10,6 +10,7 @@ import * as React from 'react';
 import type { Example } from './project-sources';
 import { askedToSignIn, requireAccount } from './sign-in-gate';
 import { communityLive, onCommunityChange, spread } from './community-live';
+import { keepsakeScope, watchKeepsakeScope } from './keepsakes';
 
 export interface CommunityComment {
   id: string;
@@ -78,6 +79,7 @@ const SOCIAL_FRESH_MS = 30_000;
 /** Reads the counts and the person's likes (once; `again` reads them anew). */
 export function loadSocial(again = false): Promise<void> {
   if (loading && !again) return loading;
+  const scope = keepsakeScope();
   const began = Date.now();
   const since = (entry: string) => (touched.get(entry) ?? 0) >= began;
   const read: Promise<void> = Promise.all([
@@ -86,7 +88,8 @@ export function loadSocial(again = false): Promise<void> {
       for (const [entry] of touched) if (since(entry)) { const mine = store.counts[entry]; if (mine) next[entry] = mine; else delete next[entry]; }
       store.counts = next;
     }, () => {}),
-    call<{ signedIn: boolean; liked: string[] }>('social/mine').then((r) => {
+    scope && call<{ signedIn: boolean; liked: string[] }>('social/mine').then((r) => {
+      if (scope !== keepsakeScope()) return;
       const liked = new Set(r.liked.filter((e) => !since(e)));
       for (const e of store.liked) if (since(e)) liked.add(e);
       store.signedIn = r.signedIn; store.liked = liked;
@@ -134,15 +137,13 @@ export function useSocial() {
 }
 
 /* another account in use (signed in, out, switched): its likes, not the last one's */
-let heardAccount: string | null | undefined;
-if (typeof window !== 'undefined') {
-  window.addEventListener('openfilm:account', (event) => {
-    const next = (event as CustomEvent<string | null>).detail ?? null;
-    const first = heardAccount === undefined;
-    heardAccount = next;
-    if (!first) void loadSocial(true);
-  });
-}
+watchKeepsakeScope(() => {
+  store.liked.clear();
+  store.signedIn = false;
+  touched.clear();
+  changed();
+  if (loading) void loadSocial(true);
+});
 
 /**
  * Likes an entry, or not: shown at once, then as the service says. No one signed in (or the service says so): the
@@ -151,9 +152,11 @@ if (typeof window !== 'undefined') {
 export async function setLiked(entry: string, on: boolean): Promise<void> {
   const again = () => { void setLiked(entry, on).catch(() => {}); };
   if (!requireAccount('like', again)) return;
+  const scope = keepsakeScope();
   const before = { liked: store.liked.has(entry), likes: store.counts[entry]?.likes ?? 0 };
   touch(entry);
   const shown = (liked: boolean, likes: number) => {
+    if (scope !== keepsakeScope()) return;
     /* the newest first, as the service lists them (one's profile shows them in this order) */
     store.liked = new Set(liked ? [entry, ...[...store.liked].filter((e) => e !== entry)] : [...store.liked].filter((e) => e !== entry));
     store.counts = { ...store.counts, [entry]: { ...store.counts[entry], likes, comments: store.counts[entry]?.comments ?? 0 } };
@@ -228,7 +231,7 @@ export const commentsApi = {
     return body.picture;
   },
   /** which of an entry's comments the person liked (none when they are not signed in) */
-  liked: (entry: string) => call<{ liked: string[] }>(`comments/liked?id=${encodeURIComponent(entry)}`).then((r) => r.liked, () => [] as string[]),
+  liked: (entry: string) => keepsakeScope() ? call<{ liked: string[] }>(`comments/liked?id=${encodeURIComponent(entry)}`).then((r) => r.liked, () => [] as string[]) : Promise.resolve<string[]>([]),
   /** a comment liked or not: liked or not now, and by how many */
   like: (comment: string, on: boolean) => call<{ liked: boolean; likes: number }>(`comment-likes?comment=${encodeURIComponent(comment)}`, on ? 'PUT' : 'DELETE'),
   remove: async (entry: string, comment: string) => {

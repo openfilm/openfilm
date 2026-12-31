@@ -47,17 +47,32 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, lowMemo
     }).catch(() => {});
     return () => request.abort();
   }, [endpoint, fps]);
+  /* Most films have no detailed preview work. Do not redraw the editor on every gesture just to pause
+     an empty render queue. */
+  const hasWork = late.length > 0;
   useEffect(() => {
-    let timer = 0, on = false;
-    const idle = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { on = false; setEditing(false); }, 1200); };
-    const active = () => { if (!on) { on = true; setEditing(true); } idle(); };
+    if (!on || lowMemory || !hasWork) { setEditing(false); return; }
+    let timer = 0, busy = false;
+    const idle = () => { window.clearTimeout(timer); timer = window.setTimeout(() => { busy = false; setEditing(false); }, 1200); };
+    const active = () => { if (!busy) { busy = true; setEditing(true); } idle(); };
+    /* A drag can last much longer than the idle delay. Ordinary hover must not keep aborting renders. */
+    const drag = (event: PointerEvent) => { if (event.buttons) active(); };
     window.addEventListener('pointerdown', active, true); window.addEventListener('pointerup', idle, true);
+    window.addEventListener('pointermove', drag, true);
     window.addEventListener('keydown', active, true); window.addEventListener('wheel', active, true);
-    return () => { window.clearTimeout(timer); window.removeEventListener('pointerdown', active, true); window.removeEventListener('pointerup', idle, true); window.removeEventListener('keydown', active, true); window.removeEventListener('wheel', active, true); };
-  }, []);
-  useEffect(() => { if (!on || lowMemory || playing || editing) void command('pause').catch(() => setError(true)); }, [on, lowMemory, playing, editing, command]);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('pointerdown', active, true); window.removeEventListener('pointerup', idle, true);
+      window.removeEventListener('pointermove', drag, true);
+      window.removeEventListener('keydown', active, true); window.removeEventListener('wheel', active, true);
+    };
+  }, [on, lowMemory, hasWork]);
+  const paused = !on || lowMemory || (hasWork && (playing || editing));
+  useEffect(() => { if (paused) void command('pause').catch(() => setError(true)); }, [paused, command]);
   useEffect(() => {
-    if (!on || lowMemory || !late.length || !(fps > 0) || stopped.current) return;
+    /* pause already stopped the worker. Sending ranges too would synchronously fingerprint the whole
+       project in Studio, even with scheduling disabled. Revalidate them once editing and playback stop. */
+    if (paused || !late.length || !(fps > 0) || stopped.current) return;
     let timer = 0;
     const request = new AbortController();
     const version = revision.current;
@@ -66,7 +81,7 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, lowMemo
     let pending: string[] | undefined;
     const ask = async () => {
       try {
-        const response = await fetch(endpoint, { method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, playing: playing || editing, pending }) });
+        const response = await fetch(endpoint, { method: 'POST', signal: request.signal, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ ranges: late, fps, pending }) });
         if (!response.ok) throw new Error();
         const answer: { ranges?: MadePreview[]; progress?: Pick<MadePreview, 'key' | 'state' | 'ratio'>[] } = await response.json();
         if (request.signal.aborted || version !== revision.current) return;
@@ -79,13 +94,12 @@ export function usePreviewRenders({ projectId, folder, fps, playing, on, lowMemo
           pending = ranges.filter((r) => r.state === 'waiting' || r.state === 'making').map((r) => r.key);
         }
         setError(false);
-        /* while it plays (or is edited) nothing is rendered, so nothing changes: asked again once it stops */
-        if (!(playing || editing) && pending?.length) timer = window.setTimeout(() => void ask(), 800);
+        if (pending?.length) timer = window.setTimeout(() => void ask(), 800);
       } catch { if (!request.signal.aborted) setError(true); }
     };
-    timer = window.setTimeout(() => void ask(), playing || editing ? 0 : 1200);
+    timer = window.setTimeout(() => void ask(), 1200);
     return () => { request.abort(); window.clearTimeout(timer); };
-  }, [on, lowMemory, late, fps, playing, editing, endpoint, film, files]);
+  }, [paused, late, fps, endpoint, film, files]);
   const request = useCallback((ranges: [number, number][]) => {
     stopped.current = false; void command('retry').catch(() => {}); known.current = joinStretches([...known.current, ...ranges]); setLate(lateNow()); setError(false);
   }, [command]);

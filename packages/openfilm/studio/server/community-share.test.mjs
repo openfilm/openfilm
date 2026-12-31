@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { shareKinds, addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
+import { shareKinds, addComment, countedBody, put, reportEntry, communityProfile, communityService, entryComments, follow, mySubmissions, notifications, readNotifications, unreadNotifications, people, publicProfile, readPublicProfile, readPublicProfiles, removeComment, saveCommunityProfile, sendViews, setLike, shareJob, shareable, slugOf, socialChanged, socialCounts, socialMine, startShare, shareables, keepTutorialPicture, keepTutorialMedia, startTutorialShare, tutorialMediaFile, tutorialPictureFile, pictureOf, startCodeShare, myWorks, setAvatar, removeAvatar } from './community-share.mjs';
 import { personsSay } from './server.mjs';
 
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -259,14 +259,14 @@ test('notifications: read with the person\'s key, how many unread, read one or a
   fixture(t);
   const note = { id: 'n1', kind: 'follow', createdAt: '2026-11-23T12:00:00.000Z', read: false, actor: { name: 'noor', displayName: 'Noor', avatar: null } };
   const cloud = service({
-    'GET /v1/community/notifications?with=award': { notifications: [note], unread: 1 },
-    'GET /v1/community/notifications/unread?with=award': { unread: 1 },
-    'POST /v1/community/notifications/read?with=award': (call) => ({ unread: call.body.ids ? 0 : 0 }),
+    'GET /v1/community/notifications?with=award,contest': { notifications: [note], unread: 1 },
+    'GET /v1/community/notifications/unread?with=award,contest': { unread: 1 },
+    'POST /v1/community/notifications/read?with=award,contest': (call) => ({ unread: call.body.ids ? 0 : 0 }),
   });
   assert.deepEqual(await notifications({ fetch: cloud.get }), { signedIn: true, notifications: [note], unread: 1 });
   assert.deepEqual(await unreadNotifications({ fetch: cloud.get }), { signedIn: true, unread: 1 });
   assert.deepEqual(await readNotifications({ ids: ['n1', 7] }, { fetch: cloud.get }), { unread: 0 });
-  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read?with=award', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
+  assert.deepEqual(cloud.calls.at(-1), { what: 'POST /v1/community/notifications/read?with=award,contest', authorization: 'Bearer ofk_test_key', body: { ids: ['n1'] } });
   /* the service not reached: none unread, not an error (asked every few minutes) */
   assert.deepEqual(await unreadNotifications({ fetch: async () => { throw new Error('offline'); } }), { signedIn: true, unread: 0 });
 });
@@ -400,7 +400,7 @@ test('the Community is open to agents beside the person: an agent shares, posts,
 
 test('a skill shared from its folder: every file but dotfiles listed, those the service lacks uploaded, then in review; from GitHub, named', async (t) => {
   fixture(t);
-  const { codeFiles, startCodeShare } = await import('./community-share.mjs');
+  const { codeFiles } = await import('./community-share.mjs');
   const folder = mkdtempSync(join(tmpdir(), 'of-code-share-'));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const brief = '---\nname: beat\ndescription: Cuts on the beat\n---\n\nFind the beats.\n';
@@ -580,6 +580,57 @@ test('an article from the editor: a clip kept as it came, shared with its blocks
   assert.equal((await done(job)).state, 'done');
   assert.deepEqual([asked.type, asked.doc, asked.pictures], ['making-of', doc, [{ path: `pictures/${clip.id}.mp4`, bytes: mp4.length, sha256: clip.id }]]);
   assert.ok(cloud.puts.get(`https://storage.test/staging/${clip.id}`).bytes.equals(mp4));
+});
+
+test('where a clip or a photo was taken goes with none of what is shared: a clip of the library, one in an article, a skill\'s picture; the person\'s own files keep it', async (t) => {
+  const { lib } = fixture(t);
+  const place = '+12.3456-140.6543+010.000/';
+  const file = join(lib, 'Rain', 'Rain Window.mp4'), plain = join(lib, 'Rain', 'plain.mp4');
+  copyFileSync(file, plain);
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', plain, '-c', 'copy', '-f', 'mov', '-metadata', `location=${place}`, file]);
+  rmSync(plain);
+  const clip = readFileSync(file);
+  assert.ok(clip.includes('12.3456'));
+  const picture = await pictureOf(join(lib, 'Rain', '水洼.png'), 'image', 0);
+  /* a photo as a phone writes it: EXIF of one note, the place, naming a latitude */
+  const exif = Buffer.from(`Exif\0\0MM\0*\0\0\0\x08\0\x01\x88\x25\0\x04\0\0\0\x01\0\0\0\x1a\0\0\0\0\0\x02\0\x01\0\x02\0\0\0\x02N\0\0\0\0\x02\0\x05\0\0\0\x03\0\0\0\x38\0\0\0\0\0\0\0\x0c\0\0\0\x01\0\0\0\x14\0\0\0\x01\0\0\0\x2c\0\0\0\x01`, 'latin1');
+  const photo = Buffer.concat([picture.subarray(0, 2), Buffer.from([0xff, 0xe1, 0, exif.length + 2]), exif, picture.subarray(2)]);
+  const folder = mkdtempSync(join(tmpdir(), 'of-code-place-'));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  writeFileSync(join(folder, 'SKILL.md'), '---\nname: rain\ndescription: Rain\n---\n\nRain.\n');
+  writeFileSync(join(folder, 'example.jpg'), photo);
+  const pictured = await pictureOf(join(folder, 'example.jpg'), 'image', 0);
+  assert.ok(!pictured.includes('Exif'), 'a picture drawn anew says nothing of it');
+
+  const sent = [];
+  const begin = (id, files) => (call) => {
+    const all = files(call.body);
+    sent.push(...all);
+    return { submission: { id, state: 'uploading' }, uploads: all.map((f) => ({ sha256: f.sha256, url: `https://storage.test/staging/${f.sha256}`, headers: { 'content-length': String(f.bytes) } })) };
+  };
+  const cloud = service({
+    'POST /v1/community/submissions': begin('m', (body) => [body.items[0].file, body.items[0].poster]),
+    'POST /v1/community/tutorials': begin('a', (body) => body.pictures),
+    'POST /v1/community/code': begin('c', (body) => body.from.files),
+    ...Object.fromEntries(['m', 'a', 'c'].map((id) => [`POST /v1/community/submissions/${id}/commit`, { submission: { id, state: 'reviewing' } }])),
+  });
+  const kept = await keepTutorialMedia([clip], { name: 'Rain Window.mp4', type: 'video/mp4' });
+  const jobs = [
+    await startShare(lib, { language: 'en', agreed: true, items: [{ path: 'saved/Rain/Rain Window.mp4', name: 'rain-window', title: 'Rain', about: 'Rain on a window at night.', source: { kind: 'own' } }] }, { fetch: cloud.get }),
+    await startTutorialShare({ language: 'en', agreed: true, name: 'rain', title: 'Rain', body: 'Rain.', pictures: [{ id: kept.id, as: `pictures/${kept.id}.mp4` }] }, { fetch: cloud.get }),
+    await startCodeShare({ language: 'en', agreed: true, kind: 'skill', name: 'rain', title: 'Rain', about: 'Rain on a window at night.', from: { kind: 'folder', folder } }, { fetch: cloud.get }),
+  ];
+  for (const { job } of jobs) { const ended = await done(job); assert.deepEqual([ended.state, ended.error], ['done', undefined]); }
+  assert.deepEqual(sent.map((f) => f.path ?? '').sort(), ['', '', 'SKILL.md', 'example.jpg', `pictures/${kept.id}.mp4`]);
+  for (const { sha256, bytes } of sent) {
+    const went = cloud.puts.get(`https://storage.test/staging/${sha256}`).bytes;
+    assert.deepEqual([went.length, sha(went)], [bytes, sha256]);
+    assert.ok(!went.includes('12.3456') && !went.includes('\x88\x25', 0, 'latin1'));
+  }
+  const inArticle = sent.find((f) => f.path?.startsWith('pictures/'));
+  assert.ok(sent.some((f) => !f.path && f.bytes === clip.length && f.sha256 === inArticle.sha256), 'the same clip comes out the same');
+  assert.ok(readFileSync(file).equals(clip) && readFileSync(join(folder, 'example.jpg')).equals(photo));
+  assert.ok(readFileSync(tutorialMediaFile(`${kept.id}.mp4`)).equals(clip));
 });
 
 test('my works: submissions grouped by what they share; listed with a newer one in review, one to change with its reason, one taken back', async (t) => {

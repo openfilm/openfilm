@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 /* the workbenches of OpenFilm's own plugins, built with the editor as Studio's own page builds them */
 import { workbenchImportMap, workbenchInputs } from '../../../packages/openfilm/studio/ui/workbenches.ts';
+import { festivalAssets } from '../../../packages/openfilm/studio/ui/festival-assets.ts';
 
 /*
  * The app's window: one page, Studio's editor and the chat beside it, built into shell/dist and served by the app's
@@ -60,7 +61,7 @@ const scopeChat: PostcssPlugin = {
 
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
-  plugins: [twoTrees(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(fileURLToPath(new URL('.', import.meta.url)), join(STUDIO, '../../..'), 'shell')],
+  plugins: [twoTrees(), festivalAssets(), react(), tailwind(), workbenchImportMap(), thirdPartyNotices(fileURLToPath(new URL('.', import.meta.url)), join(STUDIO, '../../..'), 'shell')],
   css: { postcss: { plugins: [scopeChat] } },
   /* one React for both trees (each would find its own package's otherwise) */
   resolve: { dedupe: ['react', 'react-dom', 'lucide-react'] },

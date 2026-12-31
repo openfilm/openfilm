@@ -165,3 +165,29 @@ test('Metal windows ignore other cuts, keep stacked page overlays and distinguis
     } finally { await session.close(); }
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('Metal shares a fixed photo only within one sample and keeps fades and masked motion frame-specific',
+  { skip: process.platform !== 'darwin' || process.arch !== 'arm64' }, async t => {
+    const dir = mkdtempSync(join(tmpdir(), 'of-metal-photo-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, 'photo.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64'));
+    const timeline = filmHtml({ stage: { w: 160, h: 90 }, keyframes: { push: 'from { scale: 1 } to { scale: 1.2 }' },
+      tracks: [
+        { id: 'moving', style: 'mask-image:linear-gradient(black,transparent);animation:push 1s linear both' },
+        { id: 'fading', overrides: [{ fade: [0.5, 0] }] },
+        { id: 'badge' },
+      ].map(clip => ({ clips: [{ ...clip, src: 'photo.png', time: [0, 1] }] })) });
+    const session = await open(dir, { timeline });
+    t.after(() => session.close());
+    const page = session.film.page;
+    const read = () => metalLayers(page, 8, 8, 1, 0, false, true);
+    const { frames } = await read();
+    const [badge, fade, motion] = frames[0];
+    assert.equal(badge, frames[7][0]);
+    assert.notEqual(fade.look.opacity, frames[7][1].look.opacity);
+    assert.notDeepEqual(motion.look.matrix, frames[7][2].look.matrix);
+    assert.match(motion.look.mask, /linear-gradient/);
+    await page.addStyleTag({ content: '#badge { opacity: .25 !important }' });
+    assert.equal((await read()).frames[0][0].look.opacity, 0.25);
+    assert.equal(badge.look.opacity, 1);
+  });

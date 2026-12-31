@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,45 @@ async function scene(t, clips = [{ id: 'mark', src: 'mark.html', time: [0, 1] }]
 /** The app's own browser, as far as its size and its being watched: what it draws is not asked for here. @param {any} browser @returns {any} */
 const unseen = browser => Object.assign(Object.create(browser), { unseen: true,
   async newContext({ transparent: _, ...options }) { return Object.assign(await browser.newContext(options), { unseen: { size: () => ({ width: 160, height: 90 }) } }); } });
+
+// Run the same serialized checker used by the PNG worker. Change one property at a time on the
+// same frame and URL, including changes that leave the document markup untouched.
+test('headless overlay reuse follows caption events, CSSOM and scrolling and refuses cross-layer scripts', () => {
+  const location = { origin: 'https://film.invalid', href: 'https://film.invalid/title.html' };
+  const fonts = { status: 'loaded' }, getAnimations = () => [];
+  const style = { visibility: 'visible', mixBlendMode: 'normal', backdropFilter: 'none' };
+  const el = { style, parentElement: {}, getAnimations, getBoundingClientRect: () => ({ toJSON: () => ({ x: 0 }) }) };
+  const rule = { cssText: 'div { color: red }' }, node = { scrollTop: 0, getAttributeNames: () => [] };
+  const script = { text: 'window.film={frame(){}}' };
+  const doc = { readyState: 'complete', fonts, scripts: [{ text: 'host' }, script], getAnimations,
+    querySelector: () => null, querySelectorAll: () => [node], adoptedStyleSheets: [],
+    styleSheets: [{ cssRules: [rule] }], documentElement: { outerHTML: '<div>Title</div>' } };
+  const win = { location, document: doc, __filmMetalEdited: false, getComputedStyle: () => style };
+  const clip = { kind: 'page', id: 'title', drawn: true, el, win };
+  const stage = { clips: () => [clip], captions: () => [] };
+  const check = runInNewContext('(' + inspect + ')', { location, getComputedStyle: () => style,
+    window: { __filmEditor: { stage } }, document: { fonts, querySelectorAll: () => [{ getAnimations }] } });
+  const read = caption => check({ host: 'host', empty: EMPTY_PAGE_FRAME.source, ids: ['title'], caption });
+  const key = read(0).key;
+  assert.ok(key);
+  assert.equal(read(0).key, key);
+  assert.notEqual(read(1).key, key);
+  rule.cssText = 'div { color: blue }';
+  assert.notEqual(read(0).key, key);
+  node.scrollTop = 1;
+  assert.equal(read(0).key, null);
+  node.scrollTop = 0;
+  script.text = 'window.film={frame(t){document.title=String(t)}}';
+  assert.equal(read().key, null, 'an independent script still needs each picture');
+  assert.equal(read(0), null, 'an unwatched script cannot share a tab with captions');
+  for (const access of ['parent.document', 'window.top.document', 'frameElement.ownerDocument', 'opener.document']) {
+    script.text = 'window.film={frame(){' + access + '.title="changed"}}';
+    assert.equal(read(), null, access);
+  }
+  script.text = 'window.film={frame(){}}';
+  win.__filmMetalEdited = true;
+  assert.equal(read(0), null, 'restoring the script text does not undo an observed edit');
+});
 
 test('static pages share a full-resolution PNG until the active set changes and keep transparent gaps', async t => {
   assert.ok(EMPTY_PAGE_FRAME.test(' window.film = { width: 160, height: 90, frame(t){} }; '));
@@ -240,4 +280,15 @@ test('cancellation closes only the dedicated page while an authored frame is pen
   await tab.close();
   assert.deepEqual(browser.contexts(), [other]);
   await other.close();
+});
+
+test('live inspection sees a new backdrop filter after an earlier safe window', async t => {
+  const { open, browser } = await scene(t);
+  const tab = await open(page('if (t >= .5) document.body.style.backdropFilter = "blur(2px)"'), { browser: unseen(browser) });
+  let pictures = 0;
+  const sink = { async warm() {}, none() {}, same() {}, async picture() { pictures++; } };
+  await tab.live(0, 4).draw(sink);
+  assert.equal(pictures, 4);
+  await assert.rejects(tab.live(4, 8).draw(sink), /apart from the footage/);
+  assert.equal(pictures, 4);
 });

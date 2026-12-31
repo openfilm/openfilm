@@ -290,7 +290,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
   /* the film it is: the one edited, else the one the project was shared as (its next version), else one of its own */
   /* A playback-only submission is a new listing. Never replace or rebind a shared project. */
   const playbackOnly = Boolean(projectId && !editing && d.videoOnly === true);
-  const repairable = film?.problem === 'remix-outside' || film?.problem === 'remix-missing';
+  /* a clip's own file can be picked again here; a colour file is one its style names, set again in the inspector */
+  const repairable = (film?.problem === 'remix-outside' || film?.problem === 'remix-missing') && !/\.(?:ctf|clf|cube)$/i.test(film.file ?? '');
   const of = playbackOnly ? null : editing ?? (film?.shared ? { owner: film.shared.owner ?? me ?? '', name: film.shared.name } : null);
   const ofKey = of ? `${of.owner}/${of.name}` : '';
   /* a film edited, as the Community lists it: its video, poster and chapters while no project replaces them (null: not

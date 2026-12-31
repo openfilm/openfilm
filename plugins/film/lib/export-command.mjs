@@ -54,6 +54,10 @@ const SAID = { true: true, false: false };
 export async function exportFilm({ folder, ...ask_ }, { project, say, signal }) {
   if (!project) return { ok: false, usage: true, lines: ['film export: not in a project; `openfilm open` makes one'] };
   const job = { ...ask_ };
+  if (job.encoderMode !== undefined && job.kind !== 'video') return { ok: false, usage: true, lines: ['--encoder-mode applies to video exports only.'] };
+  if (job.encoderMode === 'apple-only' && (!['h264', 'hevc'].includes(job.codec ?? 'h264') || job.hdr || job.maxrate != null || job.cover)) {
+    return { ok: false, usage: true, lines: ['apple-only requires SDR H.264 or HEVC on Apple silicon. Use quality or average --bitrate without --maxrate, a file size limit or a cover frame.'] };
+  }
   if (job.kind === 'video' && typeof job.audio === 'string') job.audio = SAID[/** @type {'true'} */ (job.audio)] ?? job.audio;
   if (job.kind === 'poster' && Array.isArray(job.at)) [job.at] = job.at;
   /** @type {(() => void) | undefined} */
@@ -68,13 +72,16 @@ export async function exportFilm({ folder, ...ask_ }, { project, say, signal }) 
     process.once('SIGINT', stop);
     process.once('SIGTERM', stop);
     let said = -1;
+    let encoding = '';
     for (;;) {
       if (signal?.aborted) { await drop(); return { ok: false, lines: ['film export: stopped'] }; }
       const now = (await ask(run, `${at}?view=queue`)).exports.find((/** @type {any} */ e) => e.id === asked.id);
       if (!now) return { ok: false, lines: ['film export: Studio stopped before it was done; ask for it again'] };
       if (now.status === 'done') return finished(now);
-      if (now.status === 'failed') return { ok: false, lines: [`film export: ${now.error ?? 'it failed'}`] };
+      if (now.status === 'failed') return { ok: false, lines: [`film export: ${now.error ?? 'it failed'}`, ...encodingLines(now)] };
       if (now.status === 'cancelled') return { ok: false, lines: ['film export: the person stopped it in Studio'] };
+      const report = encodingLines(now).join('\n');
+      if (report && report !== encoding) { say(report); encoding = report; }
       const tenth = Math.floor((now.progress ?? 0) * 10);
       if (now.status === 'running' && tenth > said) {
         said = tenth;
@@ -97,6 +104,16 @@ function draftSaid(job) {
   return [job.inDrafts ? `  among ${app}'s own drafts: it opens from the app's home screen` : `! ${app} was not found on this computer: where it is, put the draft's folder in the app's own drafts folder to open it.`];
 }
 
+// Show only values reported by the job, including any change after a retry.
+/** @param {any} job */
+function encodingLines(job) {
+  return [
+    ...(job.encoder ? [`  Encoder: ${job.encoder}`] : []),
+    ...(job.composition ? [`  Composition: ${job.composition}`] : []),
+    ...(job.encoderReason ? [`  Encoder reason: ${job.encoderReason}`] : []),
+  ];
+}
+
 /** @param {any} job @returns {Answer} */
 export function finished(job) {
   const pictures = job.kind === 'poster' || job.kind === 'stills' ? job.outputs.filter((/** @type {string} */ f) => /\.(png|jpe?g)$/i.test(f)).slice(0, 8) : [];
@@ -107,8 +124,9 @@ export function finished(job) {
     ...(job.outputs.some(isMedia) ? [`  its media: ${media}${sep}`] : [])];
   return {
     ok: true,
-    lines: [...files.slice(0, SAID_FILES), ...(files.length > SAID_FILES ? [`  and ${files.length - SAID_FILES} more beside it`] : []), ...draftSaid(job)],
-    data: { files: job.outputs },
+    lines: [...files.slice(0, SAID_FILES), ...(files.length > SAID_FILES ? [`  and ${files.length - SAID_FILES} more beside it`] : []), ...draftSaid(job), ...encodingLines(job)],
+    data: { files: job.outputs, ...(job.encoder && { encoder: job.encoder }),
+      ...(job.composition && { composition: job.composition }), ...(job.encoderReason && { encoderReason: job.encoderReason }) },
     ...(pictures.length ? { pictures } : {}),
   };
 }

@@ -1,6 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editionOf, letteredOf } from './activity-words.ts';
+import { activityDeadline, editionOf, letteredOf } from './activity-words.ts';
+
+test('a New Year deadline shows Beijing time in Chinese and the local zone in English', () => {
+  const original = process.env.TZ;
+  try {
+    process.env.TZ = 'America/New_York';
+    const closes = '2027-01-01T00:00:00.000Z';
+    assert.equal(activityDeadline(closes, 'zh-CN'), '1月1日 08:00 截止 · 北京时间');
+    assert.match(activityDeadline(closes, 'en'), /^Closes Dec 31, 7:00\sPM EST$/);
+    assert.equal(activityDeadline('2026-12-31T16:00:00Z', 'zh-CN'), '1月1日 00:00 截止 · 北京时间');
+  } finally {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  }
+});
 
 test("an activity's edition is told from its name by the number its id ends with", () => {
   const of = (id: string, title: string) => { const { name, edition } = editionOf(id, title); return [name, edition]; };

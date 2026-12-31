@@ -14,6 +14,7 @@
  * (`pending`); a conversation is opened, in its project's tab, which puts away the page it had over it as it arrives.
  */
 import * as React from 'react';
+import { buildTold } from './fresh-page.ts';
 
 /** Carry a home search into just the matching community collection. */
 export interface HomeSelection { query: string; category: string | null }
@@ -76,6 +77,7 @@ let mine: SideSpot | null = null;
 let pendingSpot: SideSpot | null = null;
 let host: HistoryHost | null = null;
 const appliers = new Map<Page, (spot: SideSpot) => void>();
+buildTold({ place: () => pendingSpot ?? mine });
 
 /* a new step where the history is, unless it is where one is, or Back or Forward is getting there */
 function step(spot: SideSpot): void {

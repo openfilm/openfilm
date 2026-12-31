@@ -343,7 +343,7 @@ function AppAboutGroup() {
     if (!state || looked.current) return;
     looked.current = true;
     const stale = state.checkedAt == null || Date.now() - state.checkedAt > CHECKED_FRESH_MS;
-    if (stale && ['idle', 'current', 'error'].includes(state.status)) void update?.check?.();
+    if (stale && ['idle', 'current', 'error', 'ready'].includes(state.status)) void update?.check?.();
   }, [state, update]);
   const check = () => { setRefused(null); void update?.check?.(); };
   const restart = () => {
@@ -383,7 +383,7 @@ function AppAboutGroup() {
       <SettingsItem
         mark={<ProviderMark id="openfilm" size={20} />}
         title={`OpenFilm ${s?.version ?? ''}`.trim()}
-        badge={s?.channel === 'beta' ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11px] font-medium text-[var(--text-muted)]">beta</span> : null}
+        badge={s?.isBetaBuild ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11px] font-medium text-[var(--text-muted)]">beta</span> : null}
         description={description}
         control={<>{hasNotes(s?.version) ? <WhatsNewLink /> : null}{control}</>}
       >

@@ -443,6 +443,22 @@ export async function filmCaptions(root, options = {}) {
   };
 }
 
+/** Consecutive words can share a timestamp. The earlier ones then have no duration of their own.
+ * Give them the same audible span before trimming, without changing the recording's alignment.
+ * @param {readonly SpokenLine[]} lines */
+function timelineWords(lines) {
+  return lines.flatMap((line) => {
+    const words = heardWords([line]);
+    for (let i = words.length - 1; i >= 0; i--) {
+      const w = words[i], next = words[i + 1];
+      if (w.startMs !== w.endMs) continue;
+      // Punctuation can also share the mark. It lives in the word's tail, so there is no next word to borrow from.
+      w.endMs = next?.startMs === w.startMs ? next.endMs : Math.min(line.endMs, w.startMs + 1);
+    }
+    return words;
+  });
+}
+
 /**
  * The words heard in the film as it is cut now, each at its time on the film (ms), in order: of every clip that can be
  * heard, those its trim leaves. Every word that is said, an "um" too (the subtitles, filmCaptions, leave those out):
@@ -459,7 +475,7 @@ export async function filmWords(root, doc) {
   for (const clip of heardClips(root, doc)) {
     if (!said.has(clip.src)) {
       const read = await readTranscript(root, clip.src);
-      said.set(clip.src, read && heardWords(read.lines));
+      said.set(clip.src, read && timelineWords(read.lines));
       /* a short sound with no transcript is an effect more often than speech, whatever its folder is called */
       if (!read && await wantsTranscript(root, clip.src) && ((await probe(root, clip.src).catch(() => null))?.duration ?? 0) >= SPEECH_SECONDS) untranscribed.add(clip.src);
     }
@@ -470,11 +486,15 @@ export async function filmWords(root, doc) {
     try { span = clipSpan(clip, native ?? NaN); } catch { continue; }
     const { from, to } = span;
     const film = (/** @type {number} */ ms) => Math.round(((clip.at ?? 0) + filmSecondOf(span, Math.min(to, Math.max(from, ms / 1000)))) * 1000);
+    const fromMs = from * 1000, toMs = to * 1000, limit = film(toMs);
+    if (limit <= film(fromMs)) continue;
     /* a word is a clip's when it starts inside the trim, as a subtitle's is (clipCues) */
     for (const w of heard) {
-      if (w.startMs < from * 1000 - SLACK_MS || w.startMs >= to * 1000 - SLACK_MS) continue;
-      const startMs = film(w.startMs), endMs = film(w.endMs);
-      if (endMs > startMs) words.push({ ...w, startMs, endMs, src: clip.src, clip: clip.id });
+      if (w.startMs < fromMs - SLACK_MS || w.startMs >= toMs - SLACK_MS || w.endMs <= Math.max(fromMs, w.startMs)) continue;
+      // Speed changes can round a real interval to zero. Keep one millisecond inside the clip.
+      const startMs = Math.min(film(w.startMs), limit - 1);
+      const endMs = Math.max(film(w.endMs), startMs + 1);
+      words.push({ ...w, startMs, endMs, src: clip.src, clip: clip.id });
     }
   }
   return { words: words.sort((a, b) => a.startMs - b.startMs), untranscribed: [...untranscribed] };

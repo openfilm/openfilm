@@ -7,7 +7,8 @@ import { spawnSync } from 'node:child_process';
 import { COMMAND_ROOM, UsageError, audioChannels, audioClips, checkSound, fadeFilter, ffmpeg, fileOf, filmSound, mix, mixGraph, parseTarget, rangeArgument } from './shared.mjs';
 import { addLinkedPlaces } from 'openfilm/kernel/media-links';
 import { defineProcessor } from 'openfilm/kernel/sound-engine';
-import { levelOf } from 'openfilm/kernel/media-tools';
+import { levelOf, levelsExpression } from 'openfilm/kernel/media-tools';
+import { duckedLevels } from './ducking.mjs';
 import { levelAt as filmLevelAt } from './film-doc.mjs';
 import { selectionClips } from './render-ranges.mjs';
 
@@ -156,6 +157,45 @@ test('a volume over time\'s curves as the mixer says them: straight steps on the
   assert.equal(checkSound({ ...sound, levels: [[1, 1, 'ease-in'], [2, 0.5]] }).levels.length, 2);
   assert.throws(() => checkSound({ ...sound, levels: [[1, 1, 'hold'], [2, 0.5]] }), /levels must be/);
   assert.throws(() => checkSound({ ...sound, levels: [[1, 1, "ease-in'),amovie=x"], [2, 0.5]] }), /levels must be/);
+});
+
+test('music that gives way to many stretches of speech is mixed along its whole line, however many points that has', { timeout: 60_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-long-line-'));
+  try {
+    const tone = join(dir, 'tone.wav'), out = join(dir, 'mix.wav');
+    spawnSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=1000:duration=60:sample_rate=48000', tone]);
+    /* 3 stretches of speech were 96 ramps in one sum, one more than ffmpeg takes; 24 are 768 */
+    for (const stretches of [3, 24]) {
+      const words = Array.from({ length: stretches }, (_, i) => /** @type {[number, number]} */ ([1 + i * 2.4, 2 + i * 2.4]));
+      const levels = duckedLevels({ src: 'tone.wav', at: 0, from: 0, to: 60, speed: 1 }, words, 10);
+      assert.equal(levels.length, 4 * stretches);
+      await mix([{ file: tone, at: 0, from: 0, to: 60, volume: 1, speed: 1, fade: { in: 0, out: 0, length: 60, skip: 0, levels } }], 60, out, ['-c:a', 'pcm_s16le']);
+      const full = levelAt(tone, 30);
+      for (const t of [0.5, 0.91, 1.5, 2.3, 3.0, 3.31, 3.9, 6.3, 7.1, 7.45, 30.3, 56.7, 59]) {
+        const got = levelAt(out, t, 10) / full, want = filmLevelAt(levels, t);
+        assert.ok(Math.abs(got - want) < 0.03, `${stretches} stretches at ${t} s: ${got}, not ${want}`);
+      }
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('a long volume line is no deeper for ffmpeg to read than a short one, and the same line', () => {
+  const levels = Array.from({ length: 3000 }, (_, i) => /** @type {[number, number]} */ ([i * 0.2, i % 2 ? 0.1 : 0.9]));
+  const said = levelsExpression(levels, 't');
+  /* each sum of its own: between two commas or brackets no more ramps are added than one curve has */
+  for (const sum of said.replaceAll(/clip\([^,]*,0,1\)/g, 'R').split(/[(),]/)) assert.ok((sum.match(/R/g) ?? []).length <= 16, sum);
+  let depth = 0, deepest = 0;
+  for (const c of said) { if (c === '(') deepest = Math.max(deepest, ++depth); else if (c === ')') depth--; }
+  assert.ok(depth === 0 && deepest < 24, `${deepest} deep`);
+  /* read as JavaScript, it says what levelOf does */
+  const clip = (/** @type {number} */ v, /** @type {number} */ a, /** @type {number} */ b) => Math.min(b, Math.max(a, v));
+  const heard = new Function('t', 'clip', 'pow', 'lt', 'iff', `return ${said.replaceAll('if(', 'iff(')}`);
+  for (let t = -1; t < 602; t += 0.37) {
+    const got = heard(t, clip, Math.pow, (/** @type {number} */ a, /** @type {number} */ b) => a < b, (/** @type {boolean} */ c, /** @type {number} */ a, /** @type {number} */ b) => (c ? a : b));
+    assert.ok(Math.abs(got - levelOf(levels, t)) < 1e-3, `at ${t}: ${got}, not ${levelOf(levels, t)}`);
+  }
 });
 
 test('a mono sound is mixed on both sides at its own level, as a browser plays it; a stereo one as it is', { timeout: 30_000 }, async () => {

@@ -213,6 +213,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   platform: process.platform,
   /* the app: its flavour and version, the layout it kept and ffmpeg */
   hello: () => ipcRenderer.invoke('desktop:hello'),
+  festivalStatus: () => ipcRenderer.invoke('desktop:festival-status'),
   onPausePreview: on('desktop:pause-preview'),
   previewResumed: () => ipcRenderer.send('desktop:preview-resumed'),
   pathForFile: (file) => { try { return webUtils.getPathForFile(file); } catch { return ''; } },
@@ -368,7 +369,6 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     adopt: (key, turnId, meta) => invoke('desktop:local-agents:adopt')({ key, turnId, meta }),
     cancel: (key, turnId) => invoke('desktop:local-agents:cancel')({ key, turnId }),
     setOption: (key, configId, value) => invoke('desktop:local-agents:set-option')({ key, configId, value }),
-    answerAccess: (key, requestId, choice) => invoke('desktop:local-agents:access')({ key, requestId, choice }),
     targets: () => ipcRenderer.invoke('desktop:local-agents:targets'),
     controlTarget: (handle, action) => invoke('desktop:local-agents:control')({ handle, action }),
     onTargetsChanged: on('desktop:local-agents:targets-changed'),
@@ -431,6 +431,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     go: (id, text) => ipcRenderer.invoke('desktop:browser:go', { id, text: String(text) }),
     openWith: (id, destination) => ipcRenderer.invoke('desktop:browser:open-with', { id, destination }),
     close: (id) => ipcRenderer.invoke('desktop:browser:close', { id }),
+    closeTabs: () => ipcRenderer.invoke('desktop:browser:close-tabs'),
     select: (id) => ipcRenderer.invoke('desktop:browser:select', { id }),
     back: (id) => ipcRenderer.invoke('desktop:browser:back', { id }),
     forward: (id) => ipcRenderer.invoke('desktop:browser:forward', { id }),
@@ -489,6 +490,10 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   /* the page's language, for what the app shows before a page is up */
   setLanguage: (language) => ipcRenderer.send('desktop:language', String(language)),
   onFullScreen: on('desktop:full-screen'),
+  /* someone new is being shown round: the window is as small as that */
+  firstWindow: (small, animate) => ipcRenderer.invoke('desktop:first-window', small === true, animate === true),
+  /* the version of the welcome that was gone through, for the app to keep */
+  guideSeen: (version) => ipcRenderer.send('desktop:guide', Number(version)),
   /* the page's zoom (View → Zoom In / Out); told to the window when it changes, whose buttons follow the top bar */
   zoomFactor: () => webFrame.getZoomFactor(),
   zoomed: () => ipcRenderer.send('desktop:zoom'),

@@ -250,7 +250,8 @@
           "link": "Blackmagic Design/DaVinci Resolve/DaVinci Resolve.lnk",
           "app": "Resolve.exe",
           "program": "ResolveMCP.exe",
-          "publisher": "Blackmagic Design Pty Ltd"
+          "publisher": "Blackmagic Design Pty Ltd",
+          "publisherAliases": ["Blackmagic Design Pty Ltd."]
         },
         "bundle": {
           "id": "com.blackmagic-design.DaVinciResolve",

@@ -146,6 +146,7 @@ test('no balance, as each service says it, is one error for all; a plain rate li
   assert.ok(outOfBalance(402, ''));
   /* Tavily's plan and pay-as-you-go limits */
   assert.ok(outOfBalance(432, '') && outOfBalance(433, ''));
+  assert.ok(!outOfBalance(429, JSON.stringify({ event: 'error', error: { type: 'rate_limit_error', code: 'quota_exceeded', message: 'quota exceeded for types: concurrency', param: '' } })), 'Doubao: as many at once as it takes');
   assert.ok(!outOfBalance(429, JSON.stringify({ error: { message: 'Rate limit reached for requests', type: 'requests', code: 'rate_limit_exceeded' } })));
   assert.ok(!outOfBalance(429, JSON.stringify({ error: { code: 429, message: 'Resource has been exhausted (e.g. check quota).', status: 'RESOURCE_EXHAUSTED' } })));
   assert.ok(!outOfBalance(401, JSON.stringify({ error: { message: 'Incorrect API key provided' } })));

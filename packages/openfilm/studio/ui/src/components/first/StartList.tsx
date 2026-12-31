@@ -7,19 +7,18 @@ import { ChevronDown, Circle, CircleCheck, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { DEEDS, firstTime, useFirstTime, type Deed } from '@/lib/first-time';
 import { api } from '@/api';
-import { libraryWall } from '@/lib/library-wall';
+import { pickedNow } from '@/lib/library-picked';
 import { openProject } from '@/lib/navigate';
 import { sideHistory } from '@/lib/side-history';
 import { Unfold } from '../Unfold';
 import { held } from '../library-page/begin';
 import { tellAgent } from '../library-page/tell-agent';
-import { fileThing } from '../library-page/things';
+import type { Thing, ThingOf } from '../library-page/things';
 import { clipsOf, useHasFiles } from './deeds';
-import { toLibrary } from './Media';
+import { showLibrarySpot } from '@/lib/library-kinds';
 import css from './first.module.css';
 
-/** So many pictures and videos go along with the first sentence, the newest; so many films are looked into for one to go on with. */
-const HELD = 8;
+/** How many films to look through for one to continue. */
 const FILMS = 6;
 
 /** A film with something in it: this window's, else the one opened last. */
@@ -32,10 +31,18 @@ async function aFilm(project: string | null): Promise<string | null> {
 }
 
 async function goTo(deed: Deed, project: string | null, words: string): Promise<void> {
-  if (deed === 'put') { toLibrary({ kind: 'files', at: '' }); firstTime.point('put'); return; }
+  if (deed === 'put') {
+    showLibrarySpot({ kind: 'files', at: '' }, 'page');
+    sideHistory.open({ page: 'library', place: 'files', at: '' });
+    firstTime.point('put');
+    return;
+  }
   if (deed === 'make') {
-    const seen = libraryWall().files.filter((file) => file.kind === 'image' || file.kind === 'video').sort((a, b) => b.mtimeMs - a.mtimeMs).slice(0, HELD);
-    tellAgent({ projectId: null }, words, true, await held(seen.map(fileThing)));
+    /* Keep any existing draft intact. */
+    if (document.querySelector('[data-chat-home-composer][data-composing]')) { firstTime.point('send'); return; }
+    const visible = document.querySelector('[data-side-page-host="library"]');
+    const selected = visible ? pickedNow<Thing>('page').list.filter((one): one is ThingOf<'file'> => one.kind === 'file') : [];
+    tellAgent({ projectId: null }, words, true, await held(selected));
     firstTime.point('send');
     return;
   }

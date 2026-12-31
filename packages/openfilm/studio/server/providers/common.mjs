@@ -178,11 +178,12 @@ const PAID_PLAN = /paid_plan_required|subscription_required|feature_not_availabl
  * (but a plan that does not include it); Tavily's 432 and 433; OpenAI's `insufficient_quota` (a 429) and
  * `credit_balance_exhausted`; ElevenLabs'
  * `quota_exceeded` (a 401); fal's "Exhausted balance" (a 403, the account locked until it is topped up); Gemini's
- * depleted prepayment credits (a 429). A plain rate limit is not one.
+ * depleted prepayment credits (a 429). A plain rate limit is not one, nor Doubao's `quota_exceeded` for as many runs at
+ * once as the account takes (a 429, "quota exceeded for types: concurrency").
  * @param {number} status @param {string} text the error's body
  */
 export function outOfBalance(status, text) {
-  if (PAID_PLAN.test(text)) return false;
+  if (PAID_PLAN.test(text) || (status === 429 && /quota exceeded for types: *concurrency/i.test(text))) return false;
   if (status === 402) return true;
   /* Tavily's plan and pay-as-you-go limits */
   if (status === 432 || status === 433) return true;

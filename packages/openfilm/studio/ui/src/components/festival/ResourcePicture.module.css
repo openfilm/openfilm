@@ -1,0 +1,43 @@
+.picture {
+  display:block; position:relative; isolation:isolate; overflow:hidden; container-type:inline-size;
+  width:100%; aspect-ratio:1.47; border-radius:10px; color:white; background:#222327;
+}
+.picture::after { content:""; position:absolute; inset:0; border-radius:inherit; box-shadow:inset 0 0 0 1px #ffffff14; }
+.still,.before,.backdrop { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+.scrub { position:absolute; display:flex; align-items:center; gap:6%; inset:auto 8% 11%; }
+.scrub::before { content:""; border:3cqw solid transparent; border-right:0; border-left:4.8cqw solid white; }
+.scrub i { flex:1; height:max(1.5px,1.05cqw); background:linear-gradient(90deg,white 39%,#ffffff60 39%); border-radius:10px; position:relative; }
+.scrub i::after { content:""; position:absolute; left:39%; top:50%; transform:translate(-50%,-50%); width:3cqw; aspect-ratio:1; background:white; border-radius:100%; }
+.focus { position:absolute; inset:4% 19% 3% 43%; filter:drop-shadow(0 1px 2px #13141260); }
+.focus i { position:absolute; width:23%; aspect-ratio:1; border:solid white; border-width:max(1px,.85cqw) 0 0 max(1px,.85cqw); border-top-left-radius:2.1cqw; }
+.focus i:first-child { left:0; top:0; }
+.focus i:nth-child(2) { right:0; top:0; transform:rotate(90deg); }
+.focus i:nth-child(3) { right:0; bottom:0; transform:rotate(180deg); }
+.focus i:last-child { left:0; bottom:0; transform:rotate(-90deg); }
+.before { clip-path:inset(0 55% 0 0); filter:saturate(.18) contrast(.77) brightness(1.08); }
+.divide { position:absolute; left:45%; width:1px; background:white; height:100%; display:grid; place-content:center; }
+.divide svg { width:12cqw; height:12cqw; border-radius:50%; background:white; padding:2cqw; color:#252525; stroke-width:2.5; box-shadow:0 1px 5px #0003; }
+.timeline { position:absolute; inset:10% -4% 9%; display:grid; grid-template-rows:13fr 14fr 43fr 24fr; gap:4%; background:linear-gradient(90deg,#ffffff05 1px,transparent 1px) 50% 0 / 18cqw; }
+.ruler { background:repeating-linear-gradient(90deg,#ffffff47 0 1px,transparent 1px 3cqw) bottom / 100% 39% no-repeat, repeating-linear-gradient(90deg,#ffffff52 0 1px,transparent 1px 18cqw) bottom / 100% 84% no-repeat; border-bottom:1px solid #ffffff16; }
+.captions,.clips { display:grid; grid-template-columns:28fr 38fr 34fr; gap:1cqw; }
+.captions { grid-template-columns:21fr 33fr 26fr; gap:5%; padding-right:9%; }
+.captions i { background:#d1975d; border-radius:1.1cqw; }
+.clips span { background-position:center; background-size:cover; border-radius:1.5cqw; }
+.clips span:nth-child(2) { box-shadow:inset 0 0 0 max(1px,.68cqw) #ffda99; }
+.wave { width:100%; height:100%; background:#2c5166; color:#8ac7e0; padding-block:1cqw; }
+.head { position:absolute; inset:0 auto -6% 57%; width:max(1px,.67cqw); background:white; box-shadow:0 2px 4px #0006; }
+.head::before { content:""; position:absolute; top:-1cqw; left:50%; transform:translateX(-50%); width:6cqw; height:6.6cqw; border-radius:1cqw; clip-path:polygon(0 0,100% 0,100% 63%,50% 100%,0 63%); background:inherit; }
+.backdrop { opacity:.73; }
+.connection { position:absolute; inset:0; padding:0 14%; display:flex; align-items:center; }
+.connection img,.app { display:grid; place-items:center; width:22cqw; height:22cqw; border-radius:5cqw; box-shadow:0 1cqw 5cqw #0003; }
+.app { background:#151517; border:1px solid #ffffff36; }
+.app svg { width:12cqw; height:12cqw; }
+.path { flex:1; margin-inline:3.5cqw; height:1.5cqw; background:radial-gradient(circle,#fffd .7cqw,transparent .8cqw) center / 4cqw 100%; position:relative; }
+.path::after { position:absolute; content:""; left:50%; top:50%; transform:translate(-50%,-50%); width:3cqw; aspect-ratio:1; border-radius:100%; background:#fff; box-shadow:0 0 3cqw #fff; }
+@media (prefers-reduced-motion:no-preference) and (hover:hover) {
+  .before,.divide,.head,.path::after { transition:clip-path .46s ease,left .46s ease; }
+  button:hover .before { clip-path:inset(0 73% 0 0); }
+  button:hover .divide { left:27%; }
+  button:hover .head { left:73%; }
+  button:hover .path::after { left:92%; }
+}

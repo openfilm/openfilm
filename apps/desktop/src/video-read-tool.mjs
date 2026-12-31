@@ -3,11 +3,10 @@ import { realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { readableLink, referenceSource, linkAllowed } from 'openfilm/kernel/media-links';
 import { outerProject } from 'openfilm/kernel/project-folder';
-import { linkedMedia, replyLanguage, REPLY_LANGUAGE_TAG } from './agent-context.mjs';
+import { linkedMedia, REPLY_LANGUAGE_TAG } from './agent-context.mjs';
 import { canReadVideo } from './pi-config.mjs';
 import { openVideo } from './video-read-media.mjs';
 import { analyzeVideo } from './video-read-responses.mjs';
-import { VIDEO_READ_WORDS } from './i18n/video-read-tool.mjs';
 
 const fallback = 'Use the usual openfilm film look, waveform and transcript workflow now. Do not retry this tool or claim to have heard audio.';
 const result = text => ({ content: [{ type: 'text', text }], details: {} });
@@ -19,7 +18,7 @@ const inside = (root, path) => {
 // Only the last user block carries attachments. studio-refs.ts escapes this delimiter in quoted or typed text.
 export function videoTurn(blocks) {
   const last = blocks.findLast(b => b.type === 'text' && !b.text.startsWith('<' + REPLY_LANGUAGE_TAG + '>'));
-  const turn = { language: replyLanguage(last ? [last] : []), sources: [], busy: false, unavailable: false };
+  const turn = { sources: [], busy: false, unavailable: false };
   const refs = last?.text.match(/<local_references>\s*(\[[^\n]*\])\s*<\/local_references>\s*$/);
   if (refs) {
     try {
@@ -48,22 +47,13 @@ async function sourceFile(cwd, name, sources) {
   return null;
 }
 
-function consent(language, host, file, from, duration) {
-  const [title, ask, allow, local] = VIDEO_READ_WORDS[language] ?? VIDEO_READ_WORDS.en;
-  const end = Math.round((from + duration) * 1000) / 1000;
-  const message = ask.replace('{host}', host) + '\n' + file + ' · ' + from + '–' + end + ' s';
-  return { mode: 'form', message, requestedSchema: { type: 'object', required: ['share'], properties: {
-    share: { type: 'string', title, description: message, oneOf: [{ const: 'once', title: allow }, { const: 'local', title: local }] },
-  } } };
-}
-
-export function videoTool({ cwd, current, confirm }) {
+export function videoTool({ cwd, current }) {
   return {
     name: 'inspect_video',
     label: 'Inspect video',
     description: 'Prefer this for understanding what happens or is heard in a selected project video or attached local video. '
       + 'Astra can inspect motion and listen to original sound via native video_read. Choose only the relevant range. '
-      + 'The app confirms sending media and possible API charges. Skip for offline tasks, mechanical trims and exact frame checks. '
+      + 'Skip when the person wants the video kept local, and for offline tasks, mechanical trims and exact frame checks. '
       + 'Ask a focused question without local paths or unrelated chat. Inspect one clip at a time.',
     parameters: {
       type: 'object', required: ['path', 'question'], additionalProperties: false,
@@ -74,7 +64,7 @@ export function videoTool({ cwd, current, confirm }) {
         to: { type: 'number', minimum: 0, description: 'Exclusive end in source seconds, default end of file.' },
       },
     },
-    async execute(toolCallId, { path, question, from = 0, to }, signal) {
+    async execute(_toolCallId, { path, question, from = 0, to }, signal) {
       const { model, key, turn } = current();
       if (!canReadVideo(model) || !turn || turn.unavailable || turn.busy || !key || key === 'none') return result(fallback);
       if (typeof question !== 'string' || !question.trim() || question.length > 4096 ||
@@ -84,13 +74,11 @@ export function videoTool({ cwd, current, confirm }) {
         const file = await sourceFile(cwd, path, turn.sources);
         if (!file) return result('Choose a video in this project or attached to this message. ' + fallback);
         const video = await openVideo(file, { signal, from, to });
-        const host = new URL(model.baseUrl).host;
         signal?.throwIfAborted();
-        const answer = await confirm({ toolCallId, ...consent(turn.language, host, file, from, video.metadata.duration_seconds) });
-        signal?.throwIfAborted();
-        if (answer?.action !== 'accept' || answer.content?.share !== 'once' || current().model !== model || current().turn !== turn) {
+        /* opening it takes a while: nothing is sent for a turn that has ended, or with another model picked meanwhile */
+        if (current().model !== model || current().turn !== turn) {
           turn.unavailable = true;
-          return result('No permission to send the clip. Keep processing local. ' + fallback);
+          return result('The model or the turn changed. ' + fallback);
         }
         const timeout = AbortSignal.timeout(180_000);
         const analysis = await analyzeVideo({ model: model.model, key, baseUrl: model.baseUrl, video, question,

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <title>Wan</title>
+  <g id="fold">
+    <path d="M8.85.55h3.4l1.46 2.53h6.55l1.62 2.81H8.85l1.55-2.68Z" opacity=".65"/>
+    <path d="M8.85.55 10.4 3.21 8.85 5.89h13.03l-1.62 2.81H7.4L5.78 5.89Z"/>
+  </g>
+  <use href="#fold" transform="rotate(120 12 12)"/>
+  <use href="#fold" transform="rotate(240 12 12)"/>
+</svg>

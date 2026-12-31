@@ -1,6 +1,8 @@
 import * as React from 'react';
 
+import { keepsakeScope, watchKeepsakeScope } from './keepsakes.ts';
 import { studioHost } from './host';
+import { requireAccount } from './sign-in-gate.ts';
 import { COMMUNITY, communityPlace, packPlace, spotNamed } from './library-kinds';
 import { sideHistory, type HomeSelection } from './side-history';
 
@@ -28,7 +30,19 @@ const OLD: Record<string, PluginsLine> = {
 };
 let state: PluginsWindowState = { open: false, line: FIRST_LINE, page: null };
 const listeners = new Set<() => void>();
-const set = (next: PluginsWindowState) => { state = next; for (const l of listeners) l(); };
+// Public Home links can open lists and details. Account pages stay closed, including on history navigation.
+export function publicPage({ line, page }: { line: string; page: string | null }): boolean {
+  if (page && !page.startsWith(EXAMPLE_PAGE) && !page.startsWith(COLLECTION_PAGE)) return false;
+  return line === 'examples' || line === 'tutorials' || line === 'creators' || line === 'benchmark'
+    || line === 'activities' || line.startsWith('activity:') || line.startsWith('author:');
+}
+const set = (next: PluginsWindowState) => {
+  if (next.open && !keepsakeScope() && !publicPage(next)) return;
+  state = next;
+  for (const l of listeners) l();
+};
+// Invalidate any open page on account switch as well as sign-out, including deep links restored from history.
+watchKeepsakeScope(() => { if (state.open) set({ open: false, line: FIRST_LINE, page: null }); });
 
 /**
  * Studio in a browser has no Community (it is the edit and the canvas alone): every way into it says what the desktop
@@ -37,19 +51,23 @@ const set = (next: PluginsWindowState) => { state = next; for (const l of listen
 let desktopOffer: (() => void) | null = null;
 export function setDesktopOffer(fn: (() => void) | null): void { desktopOffer = fn; }
 
-/** External links to tools open the same community section as the library column. */
+/** External links to tools open the same community section as the library column. Without an account, each of these ways
+ * into the Community asks for a sign-in first, and carries on once it is done. */
 export function browseTools(page: CommunityToolKind, item?: string): void {
   if (!studioHost) { desktopOffer?.(); return; }
+  if (!requireAccount('community', () => browseTools(page, item))) return;
   closePlugins();
   sideHistory.open({ page: 'library', place: page === 'skills' ? 'skill' : 'connector', at: communityPlace(item ?? '') });
 }
 
 export function browsePlugins(query = ''): void {
+  if (!requireAccount('community', () => browsePlugins(query))) return;
   closePlugins();
   sideHistory.open({ page: 'library', place: 'plugin', at: COMMUNITY, ...(query ? { item: query } : {}) });
 }
 
 export function browseMaterials(category = 'media', item?: string | null): void {
+  if (!requireAccount('community', () => browseMaterials(category, item))) return;
   const { kind } = spotNamed(`cat:${category}`);
   closePlugins();
   const at = kind === 'files' ? packPlace(item?.startsWith('pack:') ? item.slice(5) : '') : COMMUNITY;
@@ -79,7 +97,9 @@ export function openPlugins({ line, sub, page, query, fromHome }: {
     line = FIRST_LINE;
   }
   const target = line ? OLD[line] ?? line as PluginsLine : page ? state.line : FIRST_LINE;
-  set({ open: true, fromHome, line: target, page: page ?? null, ...(query ? { query } : {}), sub: sub ?? null });
+  const next: PluginsWindowState = { open: true, fromHome, line: target, page: page ?? null, ...(query ? { query } : {}), sub: sub ?? null };
+  if (!publicPage(next) && !requireAccount('community', () => set(next))) return;
+  set(next);
 }
 export function closePlugins(): void { set({ open: false, line: FIRST_LINE, page: null }); }
 /**

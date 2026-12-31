@@ -582,7 +582,13 @@
             "link": { "type": "string", "maxLength": 240, "pattern": "\\.[lL][nN][kK]$" },
             "app": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}$" },
             "program": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,59}$" },
-            "publisher": { "type": "string", "maxLength": 160 }
+            "publisher": { "$ref": "#/$defs/windowsPublisher" },
+            "publisherAliases": {
+              "description": "Additional exact names for the same publisher. Each valid signature must match the publisher or one of these names independently.",
+              "type": "array",
+              "items": { "$ref": "#/$defs/windowsPublisher" },
+              "maxItems": 8
+            }
           },
           "additionalProperties": false
         },
@@ -1244,6 +1250,11 @@
     }
   },
   "$defs": {
+    "windowsPublisher": {
+      "type": "string",
+      "maxLength": 160,
+      "pattern": "^(?=\\s*\\S)[^\\u0000\\r\\n]+$"
+    },
     "localStep": {
       "description": "A command and its words, run on this computer.",
       "type": "array",

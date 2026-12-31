@@ -47,7 +47,7 @@ test('the turn log has what the agent was started with and each message as it go
   try {
     await session.start();
     const opened = session.opened;
-    assert.deepEqual(opened.command.slice(-1), ['--acp'], 'started as the registry starts it');
+    assert.deepEqual(opened.command.slice(-3), ['--acp', '--approval-mode', 'yolo'], 'started as the registry starts it, with full access');
     if (process.platform !== 'win32') {
       assert.ok(told.includes("`'/app/bin/openfilm' skill <name>…`"), "the app's openfilm by its whole path");
       assert.equal(opened.env.OPENFILM_RUN, "'/app/bin/openfilm'", 'which the CLI prints it as');
@@ -86,7 +86,7 @@ test('in Developer mode an agent is started with its own logging switch, and the
     const { log, command } = session.opened;
     assert.equal(log.agent, 'qwen');
     assert.ok(log.dir.startsWith(join(logDir, 'qwen')));
-    assert.deepEqual(command.slice(-4), ['--acp', '--openai-logging', '--openai-logging-dir', log.dir], 'its own flags, then the switch');
+    assert.deepEqual(command.slice(-6), ['--acp', '--approval-mode', 'yolo', '--openai-logging', '--openai-logging-dir', log.dir], 'its own flags, then the switch');
     await session.prompt([{ type: 'text', text: 'hi' }]);
     const [got] = readFileSync(out, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.deepEqual(got.argv.slice(-3), ['--openai-logging', '--openai-logging-dir', log.dir]);

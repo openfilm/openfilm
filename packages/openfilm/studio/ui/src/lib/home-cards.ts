@@ -18,10 +18,16 @@ export interface HomeCards {
   activities: readonly string[] | null;
 }
 
-/* one that is not there (a connector of another language's, a skill taken down) is passed over */
+/* Each default skill is followed by a connector. The console can supply its own order. */
 const TOOLS: readonly ThingId[] = [
-  'scene:follow-video', 'connector:blender', 'connector:notion', 'scene:footage-to-film', 'connector:figma', 'connector:davinci-resolve', 'scene:clean-talk', 'connector:feishu',
-  'scene:add-captions', 'connector:pexels', 'scene:make-shorter', 'scene:translate-video', 'scene:product-ad', 'connector:jianying',
+  'scene:follow-video', 'connector:blender',
+  'scene:footage-to-film', 'connector:notion',
+  'scene:package-talk', 'connector:davinci-resolve',
+  'scene:clean-talk', 'connector:shutterstock',
+  'scene:add-captions', 'connector:figma',
+  'scene:make-shorter', 'connector:feishu',
+  'scene:product-ad', 'connector:libtv',
+  'scene:translate-video', 'connector:jianying',
 ];
 /** What is known of a model here: its cover, and its line and first prompts, by the same name (i18n `homeModels.<it>`). */
 export const MODELS = {
