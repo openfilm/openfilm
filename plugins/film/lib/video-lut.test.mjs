@@ -98,3 +98,37 @@ test('graded layers reuse decoded frames and refresh on seek, split, reload or m
   if (counts == null) { t.skip('no WebGL2 in this browser'); return; }
   assert.deepEqual(counts, { layers: [2, 2], slider: [2, 5], reload: [4, 7], fallback: [6, 9] });
 });
+
+test('a reloaded still replaces both the graded canvas and the source texture for a moving grade', { timeout: 60_000 }, async (t) => {
+  const page = await gradePage(t);
+  let loads = 0;
+  await page.route('**/still.svg', (route) => route.fulfill({
+    contentType: 'image/svg+xml', headers: { 'cache-control': 'no-store' },
+    body: `<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="${loads++ ? 'blue' : 'red'}"/></svg>`,
+  }));
+  const result = await page.evaluate(async () => {
+    const { drawPictureLut, lutPicture, lutDrawn, gradeForEffects } = await import('/__film/video-lut.mjs');
+    const { drawVideoEffects, effectsPicture, videoEffectsState } = await import('/__film/video-effects.mjs');
+    const img = document.body.appendChild(new Image()), clip = { el: img, id: 'still', src: 'still.svg', shown: true };
+    img.style.cssText = 'visibility:visible;--of-body-slim:0.05';
+    const data = new Float32Array(Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, i >> 2]).flat());
+    const lut = { key: 'identity', size: 2, data, over: { key: 'next', data }, k: .5 };
+    const capture = gradeForEffects(clip, lut);
+    const pixel = (canvas) => [...canvas.getContext('2d').getImageData(4, 4, 1, 1).data.slice(0, 3)];
+    const draw = async () => {
+      img.removeAttribute('src');
+      await new Promise((r) => requestAnimationFrame(r));
+      const loaded = new Promise((ok, fail) => { img.onload = ok; img.onerror = fail; img.src = '/still.svg'; });
+      await img.decode(); // The load event can still be pending when the first exact draw begins.
+      drawPictureLut(clip, lut, 8);
+      const first = lutDrawn(clip);
+      await drawVideoEffects(clip, 0, true, { lut: capture });
+      await loaded;
+      drawPictureLut(clip, lut, 8);
+      await drawVideoEffects(clip, 0, true, { lut: capture });
+      return [pixel(lutPicture(clip)), pixel(effectsPicture(clip)), first === lutDrawn(clip), videoEffectsState(clip).frames];
+    };
+    return [await draw(), await draw()];
+  });
+  assert.deepEqual(result, [[[255, 0, 0], [255, 0, 0], true, 1], [[0, 0, 255], [0, 0, 255], true, 2]]);
+});
