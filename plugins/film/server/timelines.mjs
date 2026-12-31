@@ -23,19 +23,20 @@
  * changes there. Each timeline says which it holds (`nests`), so none is put in one it holds, at any depth.
  */
 import { existsSync } from 'node:fs';
-import { access, mkdir, open, readFile, readdir, rename as move, rmdir, stat } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { access, mkdir, open, readFile, readdir, realpath, rename as move, rmdir, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
-import { readStore, removeFile, replaceFile, tempPath, whenFree, writeAtomic } from 'openfilm/kernel/server/atomic';
+import { holding, readStore, removeFile, replaceFile, tempPath, whenFree, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { FILM_FILE, readFilmFile, readFilmUtf8, rewriteFilmResources } from '../lib/film-doc.mjs';
 import { TIMELINES, srcInto, srcOutOf } from './compound.mjs';
+import { PROJECT_SETTINGS_FILE } from './project-settings.mjs';
 import { forgetFilm, forgetWithin as forgetPersonEdits } from './person-edits.mjs';
 
 export { TIMELINES };
 /** What each is called and their order, in the main project's own folder. */
 const INDEX = '.openfilm/timelines.json';
 /** Studio's own state of a film that goes with it: its editor's settings, its markers, its subtitles' look. */
-const OWN_STATE = ['.openfilm/settings.json', '.openfilm/markers.json', '.openfilm/subtitles.json'];
+const OWN_STATE = [PROJECT_SETTINGS_FILE, '.openfilm/markers.json', '.openfilm/subtitles.json'];
 /** How many a project may have, the main one too. */
 export const TIMELINES_MAX = 20;
 
@@ -434,6 +435,30 @@ async function swapFiles(root, index, changes) {
  */
 async function makeMain(root, folder, mainName = '') {
   const f = await knownFolder(root, folder);
+  // Take the same locks as settings PATCH before reading either snapshot. Keep both through commit or recovery.
+  const made = [];
+  try {
+    const files = [];
+    for (const dir of [root, join(root, f)]) {
+      const file = join(dir, PROJECT_SETTINGS_FILE);
+      const parent = dirname(file);
+      // A blank timeline need not have a .openfilm directory yet. Never recreate a missing timeline.
+      try { await mkdir(parent); made.push(parent); }
+      catch (error) { if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error; }
+      files.push(join(await realpath(parent), basename(file)));
+    }
+    // Lock in physical path order, including when two callers reach the same project through different links.
+    const [first, second] = files.sort();
+    if (first === second) throw new TimelineError('The two timelines share a settings folder.', 409);
+    await holding(first, () => holding(second, () => swapMain(root, f, mainName)));
+  } catch (error) {
+    for (const dir of made) await rmdir(dir).catch(cleanupFailed);
+    throw error;
+  }
+}
+
+/** @param {string} root @param {string} f @param {string} mainName */
+async function swapMain(root, f, mainName) {
   /* where each tab is now: each film keeps its place (and its name) as it moves to the other's folder */
   const index = await readIndex(root);
   const places = (await entriesOf(root, index)).map((t) => t.folder);

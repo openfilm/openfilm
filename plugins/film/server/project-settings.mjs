@@ -15,9 +15,8 @@
  *
  * The film library's routes read and change them (plugins/film/server.mjs: `projects/<p>/settings`, GET and PATCH).
  */
-import { mkdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
+import { folderIn, holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { TOOL_DIR } from 'openfilm/kernel/server/projects';
 
@@ -107,8 +106,7 @@ async function keptSettings(root) {
  */
 export async function patchProjectSettings(root, patch) {
   const at = join(root, PROJECT_SETTINGS_FILE);
-  await mkdir(dirname(at), { recursive: true });
-  return holding(at, async () => {
+  const apply = async () => {
     const now = await keptSettings(root);
     /** @type {Record<string, unknown>} */
     const next = { ...now };
@@ -138,5 +136,16 @@ export async function patchProjectSettings(root, patch) {
     const kept = parseProjectSettings(next);
     await writeAtomic(at, `${JSON.stringify(kept, null, 2)}\n`);
     return kept;
-  });
+  };
+  for (let attempt = 0; ; attempt++) {
+    await folderIn(root, dirname(at));
+    let acquired = false;
+    try {
+      return await holding(at, () => { acquired = true; return apply(); });
+    } catch (error) {
+      // A failed timeline swap can remove a newly created, empty .openfilm while we wait.
+      // Retry only lock acquisition, never a PATCH that has started, or a deleted timeline.
+      if (acquired || attempt || /** @type {NodeJS.ErrnoException} */ (error).code !== 'ENOENT') throw error;
+    }
+  }
 }

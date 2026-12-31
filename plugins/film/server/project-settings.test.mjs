@@ -99,6 +99,8 @@ test('two settings changed at once both stay', async (t) => {
   try {
     const at = join(root, PROJECT_SETTINGS_FILE);
     const { readFile: read } = fs;
+    // A missing file would throw before the read barrier.
+    await patchProjectSettings(root, { fps: 30 });
     /* Both reads finish before either writer returns, so without serialization they hand back the same old text.
        A read that is serialized by the lock does not find a second reader and continues after the bounded wait. */
     let reads = 0, timer;
@@ -122,6 +124,7 @@ test('two settings changed at once both stay', async (t) => {
       patchProjectSettings(root, { fps: 25 }),
       patchProjectSettings(root, { trackNames: [{ name: 'Music', index: 3, clips: [] }] }),
     ]);
+    assert.equal(reads, 2);
     assert.deepEqual(await readProjectSettings(root), { fps: 25, trackNames: [{ name: 'Music', index: 3, clips: [] }] });
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
