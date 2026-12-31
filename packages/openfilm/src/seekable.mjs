@@ -797,11 +797,12 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* treated at its own size, then graded or made smaller */
     const filter = [download, carry, conversion?.filter, need.treated, pictureFilter].filter(Boolean).join(',');
+    const bits = copyBitrate(need, encoder);
     const coding = [
       ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
         '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, copyBitrate(need, encoder), { gop }), ...h264ColorTags(outputTags)]
+        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(outputTags)]
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded || conversion ? h264ColorTags(outputTags) : [])]),
     ];
