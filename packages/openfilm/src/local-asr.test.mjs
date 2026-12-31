@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spokenLines } from '../studio/server/transcripts.mjs';
 import { oneScript, piecesOf, timedWords, withLanguage } from './local-asr.mjs';
 
 test('Chinese is timed character by character, the piece\'s time shared; marks go with the word before them, full-width', () => {
@@ -75,6 +76,44 @@ test('Chinese and Japanese pieces keep the time the model gave them; Latin words
     { token: 'ChatGPT', start: 1.05, end: 1.25 },
     { token: 'です。', start: 1.3, end: 1.5 },
   ]);
+});
+
+test('a sentence boundary in Chinese or Japanese keeps the next word and its subtitle on their own clock', () => {
+  /* Whisper-small's actual pieces for 好，OpenAI。ChatGPT。 with 200 ms per underlying token. */
+  const { text, words } = timedWords([
+    { text: '好，', timestamp: [0, 0.8] },
+    { text: 'Open', timestamp: [0.8, 1] },
+    { text: 'AI。', timestamp: [1, 1.4] },
+    { text: 'Chat', timestamp: [1.4, 1.6] },
+    { text: 'G', timestamp: [1.6, 1.8] },
+    { text: 'P', timestamp: [1.8, 2] },
+    { text: 'T。', timestamp: [2, 2.4] },
+  ], 2.4, 'zh');
+  assert.deepEqual(words.map((w) => w.token), ['好，', 'OpenAI。', 'ChatGPT。']);
+  const lines = spokenLines(text, words.map(({ token, start, end }) => ({ token, startSec: start, endSec: end })), 2400);
+  assert.deepEqual(lines.map((l) => [l.text, l.startMs, l.endMs]), [['好，OpenAI。', 0, 1400], ['ChatGPT。', 1400, 2400]]);
+
+  const ja = timedWords(['はい。', 'OK', '。', 'NG！', '20', '26。', '20', '27。'].map((text, i) =>
+    ({ text, timestamp: [i, i + 1] })), 8, 'ja');
+  assert.deepEqual(ja.words.map((w) => [w.token, w.start]), [
+    ['はい。', 0], ['OK。', 1], ['NG！', 3], ['2026。', 4], ['2027。', 6],
+  ]);
+});
+
+test('Latin and numeric pieces join across internal punctuation, never across a list separator or a space', () => {
+  const parts = ['我', '用', 'Open', 'AI、', 'G', 'P', 'T', '-', '4', 'o', '，', 'v', '1.', '2', ' 12:', '30', ' ', '20', '26'];
+  const { words } = timedWords(parts.map((text, i) => ({ text, timestamp: [i, i + 1] })), parts.length, 'zh');
+  assert.deepEqual(words.map((w) => [w.token, w.start, w.end]), [
+    ['我', 0, 1], ['用', 1, 2], ['OpenAI、', 2, 4], ['GPT-4o，', 4, 10], ['v1.2', 11, 14], ['12:30', 14, 16], ['2026', 17, 19],
+  ]);
+});
+
+test('languages split at spaces keep the first word’s leading punctuation', () => {
+  for (const token of ['-5', '$100', '.NET', '#AI', '“Hello”']) {
+    const { text, words } = timedWords([{ text: ' ' + token, timestamp: [0.2, 1] }], 1, 'en');
+    assert.equal(text, token);
+    assert.deepEqual(words, [{ token, start: 0.2, end: 1 }]);
+  }
 });
 
 test('the tokenizer is told Chinese or Japanese while words are timed, keeps a language it was given, and is restored after', async () => {

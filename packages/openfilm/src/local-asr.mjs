@@ -169,14 +169,17 @@ export function timedWords(chunks, seconds, language = '') {
     const [from, to] = chunk.timestamp;
     const start = Number.isFinite(from) ? from : (words.at(-1)?.end ?? 0);
     const end = Number.isFinite(to) && /** @type {number} */ (to) >= start ? /** @type {number} */ (to) : Math.max(start, seconds);
-    /* marks a piece starts with end the word before it */
-    const lead = /^\s*([^\p{L}\p{N}\s]+)/u.exec(said);
+    /* A mark with no preceding word can be a prefix, as in "$100" or ".NET". */
     const last = words.at(-1);
+    const spaced = gap || /^\s/.test(said);
+    const lead = last && !(keepPieces && spaced) ? /^\s*([^\p{L}\p{N}\s]+)/u.exec(said) : null;
     const rest = lead ? said.slice(lead[0].length) : said;
     if (lead && last) last.token += lead[1];
     if (keepPieces) {
-      keepPiece(words, rest, start, end, gap || /^\s/.test(said) || /^\s/.test(rest));
-      gap = /\s$/.test(said);
+      /* A standalone mark has no time of its own. Keep a space across it too. */
+      const spoken = /[\p{L}\p{N}]/u.test(rest);
+      if (spoken) keepPiece(words, rest, start, end, spaced || /^\s/.test(rest));
+      gap = /\s$/.test(said) || (!spoken && spaced);
       continue;
     }
     const pieces = piecesOf(rest);
@@ -197,16 +200,24 @@ export function timedWords(chunks, seconds, language = '') {
 }
 
 /**
- * One piece of Chinese or Japanese text as a word: it keeps the time the model gave it; a Latin word or number the
- * tokenizer split into several tokens ("Chat", "G", "P", "T") is joined to the word before it unless a space comes
- * between them, from its first token's start to its last one's end.
+ * Only join within a Latin word or number. A mark may come attached to the previous piece or by itself.
+ * Keep internal connectors (GPT-4o, don't, v1.2, 12:30), but a sentence or list mark ends the word.
+ * @param {string} left @param {string} right
+ */
+function continuesWord(left, right) {
+  if (CHARACTER.test(left) || CHARACTER.test(right)) return false;
+  return (/[\p{Script=Latin}\p{Nd}]['’\u2010\u2011-]?$/u.test(left) && /^[\p{Script=Latin}\p{Nd}]/u.test(right))
+    || (/\p{Nd}[.,:]$/u.test(left) && /^\p{Nd}/u.test(right));
+}
+
+/**
+ * A Chinese or Japanese piece keeps its time. A word in several pieces spans the first through the last.
  * @param {Word[]} words @param {string} said @param {number} start @param {number} end @param {boolean} spaced
  */
 function keepPiece(words, said, start, end, spaced) {
   const token = said.trim();
-  if (!token) return;
   const last = words.at(-1);
-  if (!spaced && !CHARACTER.test(token) && last && !CHARACTER.test(last.token)) {
+  if (!spaced && last && continuesWord(last.token, token)) {
     last.token += token;
     last.end = round(Math.max(last.end, end));
     return;
