@@ -218,6 +218,16 @@ export async function planMetal(context, whole = false, cuda = false) {
     list.push(c);
     sources.set(file, list);
   }
+  // A headless overlay cannot isolate a scripted page from its sibling
+  // captions. If it covers every frame, avoid compiling the native reader
+  // and calibrating footage for a plan that has no eligible interval.
+  if (looks && !context.live && windows.some(c => c.kind === 'captions')) {
+    for (const [file, list] of sources) {
+      if (!list.some(c => c.kind === 'page' && c.a <= first && c.b >= last)) continue;
+      const behavior = await pageBehavior(file, signal, true);
+      if (behavior === 'moving' || behavior === 'browser') return null;
+    }
+  }
   /** @type {Set<string> | null} */
   let opens = null;
   if (looks) {
