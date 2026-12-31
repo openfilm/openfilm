@@ -2,6 +2,34 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cueLayout, cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
 
+test('caption diagnostics locate merged cues without changing playback or mistaking words for timings', () => {
+  const text = [
+    '\uFEFFWEBVTT', '', 'NOTE example --> text', '', 'REGION', 'id:main', '', 'STYLE', '::cue { color: yellow; }', '',
+    'c1', '00:00.920 --> 00:02.060 region:main align:center', 'First <00:01.300>word', 'left --> right',
+    'c2', '00:02.060 --> 00:05.440 region:main', 'Second', '00:05.440 --> 00:06.000', 'Third',
+  ].join('\r\n');
+  const issues = [];
+  const read = readVtt(text, (...args) => issues.push(args));
+  assert.deepEqual(read, readVtt(text));
+  assert.equal(read.cues.length, 1);
+  assert.deepEqual(issues, [[16, 'separator'], [18, 'separator']]);
+});
+
+test('caption diagnostics include skipped and empty time ranges with source lines', () => {
+  const issues = [];
+  readVtt('WEBVTT\n\nSTYLE\n::cue { color: yellow; }\n00:00.0 --> 00:01.0\nOne\n\n' +
+    'id\n00:01.0 --> bad\nTwo\n\n00:04.0 --> 00:03.0\nThree', (...args) => issues.push(args));
+  assert.deepEqual(issues, [[5, 'separator'], [9, 'timing'], [12, 'duration']]);
+});
+
+test('a missing blank line can hide an entire style block or a caption after a note', () => {
+  const issues = [];
+  const { cues } = readVtt('WEBVTT\n\nREGION\nid:main\nSTYLE\n::cue { color: yellow; }\n\n' +
+    'NOTE generated\nc1\n00:00.0 --> 00:01.0\nOne\n\n00:01.0 --> 00:02.0\nTwo', (...args) => issues.push(args));
+  assert.deepEqual(issues, [[5, 'metadata'], [10, 'separator']]);
+  assert.deepEqual(cues.map(c => c.text), ['Two']);
+});
+
 test('decimal cue boundaries align with the frame at that time', () => {
   const { cues } = readVtt('WEBVTT\n\n00:00:03.280 --> 00:00:04.560\nOne cue.\n');
   const active = frame => cues.filter(cue => cue.start <= frame / 25 && frame / 25 < cue.end);

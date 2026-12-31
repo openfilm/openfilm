@@ -35,8 +35,8 @@ export const PAGES_IN_FLIGHT = 1;
 export const PAGE_PICTURES_IN_FLIGHT = 2;
 export const LIBRARY_PICTURES_IN_FLIGHT = 24;
 
-/** A thumbnail's index goes with visible pictures, including when those pictures wait for playback to stop. */
-type Priority = 'visible' | 'thumbnail' | 'normal' | 'background';
+/** An entire timeline's probes are not individual requests for a clip the person needs right now. */
+type Priority = 'visible' | 'thumbnail' | 'normal' | 'timeline' | 'background';
 type Job = {
   start: () => Promise<unknown>; defer: boolean;
   /** A picture: its address, whether it is still wanted, and the hold Studio was last asked in whether it has it. */
@@ -44,9 +44,9 @@ type Job = {
 };
 type Line = {
   running: number; most: number;
-  visible: Job[]; facts: Job[]; pictures: Job[]; background: Job[];
+  visible: Job[]; facts: Job[]; timeline: Job[]; pictures: Job[]; background: Job[];
 };
-const makeLine = (most: number): Line => ({ running: 0, most, visible: [], facts: [], pictures: [], background: [] });
+const makeLine = (most: number): Line => ({ running: 0, most, visible: [], facts: [], timeline: [], pictures: [], background: [] });
 const files = makeLine(MEDIA_IN_FLIGHT);
 const pages = makeLine(PAGES_IN_FLIGHT);
 const pagePictures = makeLine(PAGE_PICTURES_IN_FLIGHT);
@@ -64,25 +64,29 @@ function lineOf(url: string, picture = false): Line {
 }
 
 let holds = 0;
+let seeks = 0;
 /** Which hold it is: a picture not made in one is asked about again in the next. */
 let held = 0;
 
-/** During playback, finish work in flight and leave pictures still to be made and background scans queued. Only the last release resumes them. */
-export function holdMediaQueue(): () => void {
+/** Let requests in flight finish. A short seek also skips looking up every waiting thumbnail in the cache. */
+export function holdMediaQueue(reason: 'playback' | 'seek' = 'playback'): () => void {
   holds += 1;
+  if (reason === 'seek') seeks += 1;
   if (holds === 1) held += 1;
-  void showKept();
+  if (!seeks) void showKept();
   let released = false;
   return () => {
     if (released) return;
     released = true;
     holds -= 1;
+    if (reason === 'seek') seeks -= 1;
     if (!holds) for (const line of [files, pages, pagePictures, libraryPictures]) drain(line);
+    else if (!seeks) void showKept();
   };
 }
 
 function nextJob(line: Line) {
-  if (!holds) return line.visible.shift() ?? line.facts.shift() ?? line.pictures.shift() ?? line.background.shift();
+  if (!holds) return line.visible.shift() ?? line.facts.shift() ?? line.timeline.shift() ?? line.pictures.shift() ?? line.background.shift();
   /* A visible probe can still pass pictures waiting in the same line. */
   const at = line.visible.findIndex((job) => !job.defer);
   return at < 0 ? line.facts.shift() : line.visible.splice(at, 1)[0];
@@ -112,9 +116,8 @@ async function showKept(): Promise<void> {
   if (showing) return;
   showing = true;
   try {
-    while (holds) {
-      const waiting = [pagePictures, files, libraryPictures, pages].flatMap((line) => [line.visible, line.pictures].map((jobs) => ({ line, jobs })));
-      const found = waiting.flatMap(({ line, jobs }) => jobs.filter((job) => job.picture && job.picture.asked !== held).slice(0, 1).map((job) => ({ line, jobs, job })))[0];
+    while (holds && !seeks) {
+      const found = nextPicture();
       if (!found) return;
       const { line, jobs, job } = found;
       job.picture!.asked = held;
@@ -129,11 +132,20 @@ async function showKept(): Promise<void> {
   } finally { showing = false; }
 }
 
+function nextPicture() {
+  for (const line of [pagePictures, files, libraryPictures, pages]) {
+    for (const jobs of [line.visible, line.pictures]) {
+      const job = jobs.find((j) => j.picture && j.picture.asked !== held);
+      if (job) return { line, jobs, job };
+    }
+  }
+}
+
 /** Wait for a turn, run, give the turn on. `still`: asked when the turn comes; false skips it (not wanted any more). */
 function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, priority: Priority, still?: () => boolean, signal?: AbortSignal | null): Promise<T | undefined> {
   const waiting = priority === 'visible' || priority === 'thumbnail' ? line.visible : priority === 'background' ? line.background
-    : picture ? line.pictures : line.facts;
-  const defer = picture !== null || priority === 'background' || priority === 'thumbnail';
+    : picture ? line.pictures : priority === 'timeline' ? line.timeline : line.facts;
+  const defer = picture !== null || priority === 'background' || priority === 'thumbnail' || priority === 'timeline';
   const execute = async () => (still && !still() ? undefined : run());
   let started = false;
   return new Promise<T | undefined>((resolve, reject) => {
@@ -153,7 +165,8 @@ function inTurn<T>(run: () => Promise<T>, line: Line, picture: string | null, pr
     };
     signal?.addEventListener('abort', cancel, { once: true });
     waiting.push(job);
-    if (!holds || !defer) drain(line); else void showKept();
+    if (!holds || !defer) drain(line);
+    else if (!seeks && picture) void showKept();
   }).finally(() => {
     if (!started) return;
     line.running -= 1;

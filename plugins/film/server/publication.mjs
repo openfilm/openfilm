@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { outerProject } from 'openfilm/kernel/project-folder';
 import { mediaReferences, readableLink, referenceSource } from 'openfilm/kernel/media-links';
 import { cloneFile, eachLimited } from 'openfilm/kernel/server/clone';
+import { inProject } from 'openfilm/kernel/server/files';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { filmClosure } from './closure.mjs';
 import { projectFiles } from './exports.mjs';
@@ -89,14 +90,23 @@ export async function publicationPlan(root, loaded = []) {
     }
   };
   for (const path of loaded) if (!all.has(path)) await linked(path);
+  // A shared timeline packages ../../assets/… as linked/assets/… . Keep the original project
+  // path to resolve dependencies and recheck the actual link when copying, including metadata links.
+  /** @type {Map<string, string>} */ const outerFiles = new Map();
   // Only a timeline's own enclosing project and media linked by the user are in scope.
   const source = async (/** @type {Source} */ item) => {
     const path = await realpath(item.file);
     const target = relative(boundary, path).split(sep);
     if (!item.name.startsWith('.openfilm/') && within(boundary, path) && target.some((p) => p.startsWith('.') || p === 'node_modules'))
       throw new HttpError(422, 'Private files do not belong in a published film.', { code: 'remix-outside', item: item.name });
-    if (!within(boundary, path) && !readableLink(root, join(root, item.name)) && referenceSource(root, join(root, item.name)) !== path)
-      throw new HttpError(422, 'Link this media in the project before sharing.', { code: 'remix-outside', item: item.name });
+    if (!within(boundary, path)) {
+      const original = outerFiles.get(item.name);
+      const owner = original ? outer : root;
+      const local = original ?? join(root, item.name);
+      const linkedFile = resolve(item.file) === resolve(local) && readableLink(owner, local);
+      if (!linkedFile && referenceSource(owner, local) !== path)
+        throw new HttpError(422, 'Link this media in the project before sharing.', { code: 'remix-outside', item: item.name });
+    }
     const info = await stat(path);
     const before = stamps.get(item.name);
     if (!info.isFile() || info.size !== item.size || (before && stamp(info) !== before)) throw changed(item.name);
@@ -110,7 +120,7 @@ export async function publicationPlan(root, loaded = []) {
     let decoded;
     try { decoded = /^file:/i.test(path) ? fileAddress(path) : decodeURIComponent(path.replaceAll('&amp;', '&')); } catch { return null; }
     decoded = decoded.replace(/\\+/g, '/');
-    const base = dirname(all.get(from)?.file ?? join(root, from));
+    const base = dirname(outerFiles.get(from) ?? all.get(from)?.file ?? join(root, from));
     const absolute = resolve(base, decoded);
     let local = relative(root, absolute).split(sep).join('/');
     if (decoded.startsWith('/') && !within(outer, absolute)) local = decoded.slice(1);
@@ -126,9 +136,11 @@ export async function publicationPlan(root, loaded = []) {
       const rel = relative(outer, absolute).split(sep).join('/');
       const target = 'linked/' + rel;
       if (visible(rel) && !all.has(target) && !aliases.has(key(target))) {
-        const info = await stat(absolute).catch(() => null);
-        if (info?.isFile() && within(boundary, await realpath(absolute))) {
-          all.set(target, { name: target, file: absolute, size: info.size });
+        const file = inProject(outer, rel);
+        const info = file ? await stat(file).catch(() => null) : null;
+        if (file && info?.isFile()) {
+          all.set(target, { name: target, file, size: info.size });
+          outerFiles.set(target, absolute);
           originals.set(absolute, target);
           match = target;
         }

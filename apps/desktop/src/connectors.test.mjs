@@ -536,7 +536,7 @@ test('a persistent reset stops before registration, and cancellation interrupts 
 });
 
 test('an unavailable MCP endpoint does not lead to a spurious registration attempt', async (t) => {
-  for (const status of [404, 429, 503]) {
+  for (const status of [404, 429, 500, 503, 504]) {
     const posted = [];
     const app = doorFor(t, [{ id: 'files', url: 'https://files.example/mcp' }], () => assert.fail('no login'), {
       request: async (url, init) => {
@@ -548,8 +548,29 @@ test('an unavailable MCP endpoint does not lead to a spurious registration attem
     assert.equal(result.ok, false);
     assert.match(result.error, new RegExp(`HTTP ${status}`));
     assert.deepEqual(posted, ['/mcp']);
-    assert.equal((await app.states())[0].turnedAway, undefined);
+    const [state] = await app.states();
+    assert.equal(state.turnedAway, undefined);
+    assert.equal(result.unavailableStatus, status >= 500 ? status : undefined);
+    assert.equal(state.unavailableStatus, result.unavailableStatus);
+    assert.equal(state.error, result.error);
+    if (status >= 500) assert.doesNotMatch(result.error, /check the address/i);
   }
+});
+
+test('reconnecting after a 503 clears the MCP outage', async t => {
+  const svc = await service();
+  t.after(svc.close);
+  let unavailable = true;
+  const app = doorFor(t, [{ id: 'files', url: svc.url }], url => { void browser(url); }, {
+    request: async (input, init) => unavailable ? new Response('', { status: 503 }) : fetch(input, init),
+  });
+  assert.equal((await app.connect('files')).unavailableStatus, 503);
+  unavailable = false;
+  assert.deepEqual(await app.connect('files'), { ok: true });
+  const [state] = await app.states();
+  assert.equal(state.connected, true);
+  assert.equal(state.error, undefined);
+  assert.equal(state.unavailableStatus, undefined);
 });
 
 test('a grant is only published after reading the tools, and a failed replacement keeps the previous one', async (t) => {
@@ -557,7 +578,9 @@ test('a grant is only published after reading the tools, and a failed replacemen
   t.after(svc.close);
   const app = doorFor(t, [{ id: 'files', url: svc.url }], (url) => { void browser(url); });
   svc.state.listError = true;
-  assert.equal((await app.connect('files')).ok, false);
+  const failed = await app.connect('files');
+  assert.equal(failed.ok, false);
+  assert.equal(failed.unavailableStatus, undefined, 'a 503 listing tools is not an initialization failure');
   assert.equal((await app.states())[0].connected, false);
   assert.deepEqual(await app.forSession(files), []);
   svc.state.listError = false;

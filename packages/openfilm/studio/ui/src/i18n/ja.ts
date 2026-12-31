@@ -1191,6 +1191,8 @@ export const ja: Words = {
     connectorReconnect: "再接続",
     connectorExpired: "{name} へのサインインの期限が切れました。「再接続」でもう一度サインインしてください。",
     connectorFailed: "接続できませんでした：{why}",
+    connectorUnavailable: "{name} の接続サービスは一時的に利用できません（HTTP {status}）。しばらくしてからもう一度お試しください。",
+    connectorUnsplashWeb: "Unsplash のサイトで写真を探す",
     connectorTurnedAway: "{name} は今のところ OpenFilm からのサインインを受け付けていません。お使いの環境の問題ではなく、必要な操作もありません。",
     connectorAway: "このコンピュータの {name} が応答しません。{name} を開いて MCP サーバーをオンにし、もう一度「接続」を押してください。",
     connectorDesktopOnly: "コネクタは OpenFilm デスクトップ版で接続します。",

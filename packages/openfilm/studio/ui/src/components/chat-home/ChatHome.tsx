@@ -30,6 +30,7 @@ import { useScriptsConsent } from '../scripts-consent';
 import { SidePageFrame } from '../SidePage';
 import { Toast, useToast } from '../Toast';
 import { ConnectorKeyDialog, connectConnector, useConnectorStates } from '../library/ConnectorPanel';
+import { connectorFailure, ConnectorWebsite } from '../library/ConnectorFailure';
 import { CanvasStart } from './CanvasStart';
 import { Composer } from './Composer';
 import { useFileDialog, useFilesSaid } from './HeldFiles';
@@ -164,7 +165,7 @@ export function ChatHome({ onOpenProject }: {
   const used = using.flatMap((id) => things.of(id) ?? []);
   /* asked for what is missing: it shakes, again each time; and what is, in words */
   const [asked, setAsked] = React.useState(0);
-  const [wrong, setWrong] = React.useState<string | null>(null);
+  const [wrong, setWrong] = React.useState<React.ReactNode>(null);
   /* a film like a video is of that video's shape, unless another was picked for it */
   const known = React.useSyncExternalStore(watching.subscribe, () => watching.get()?.watched);
   React.useEffect(() => {
@@ -267,7 +268,9 @@ export function ChatHome({ onOpenProject }: {
     if (!id) return true;
     const result = await connectConnector(id);
     /* one that asks for a key has it asked for on a card of its own */
-    if (result && !result.ok && !result.needsKey && !result.cancelled) setWrong(result.error);
+    if (result && !result.ok && !result.needsKey && !result.cancelled) {
+      setWrong(result.unavailableStatus ? <>{connectorFailure(t, thing.name, result)}<ConnectorWebsite id={id} failure={result} /></> : result.error);
+    }
     return Boolean(result?.ok);
   };
   /** What takes a moment before it can begin (a skill got, a connector signed in to), then `next`. */

@@ -68,7 +68,8 @@ async function withLibrary({ mode = 'studio', signedIn = false, chosen = false, 
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     /* as many connections as the app has (apps/desktop/src/main.mjs): what waits for the service holds nothing back */
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-connections-limit=127.0.0.1'] });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+    /* the look follows the system's: said here, for the colours read below */
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce', colorScheme: 'dark' });
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 15_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
@@ -1945,6 +1946,40 @@ const APP_SITES = () => {
 };
 /** What the app was asked of its websites, but for what goes by itself. */
 const askedOf = (page) => page.evaluate(() => window.asked.splice(0).filter((one) => one !== 'away'));
+
+test('Unsplash HTTP 503 offers its website in the Library without connecting', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page }) => {
+    await page.evaluate(APP_SITES);
+    await page.evaluate(() => {
+      window.openfilmHost.connectors = {
+        list: async () => ['dropbox', 'unsplash'].map((id) => ({
+          id, connected: false, signingIn: false, expired: false, tools: [],
+          error: 'Raw server error', unavailableStatus: 503,
+        })),
+        onChange: () => () => {},
+      };
+    });
+    await backToTool(page, 'connector');
+    for (const id of ['dropbox', 'unsplash']) {
+      await page.locator(`[data-library-service="${id}"]`).click({ position: { x: 40, y: 16 } });
+      const detail = page.locator(`[data-library-service-page="${id}"]`);
+      const message = await detail.getByRole('alert').innerText();
+      assert.match(message, /HTTP 503/);
+      assert.doesNotMatch(message, /Raw server error/);
+      const website = detail.locator('[data-connector-website]');
+      if (id === 'dropbox') {
+        assert.equal(await website.count(), 0);
+        await page.locator('[data-library-back]').click();
+      } else {
+        assert.ok(await detail.locator('[data-service-connect]').isEnabled());
+        await website.click();
+      }
+    }
+    await page.locator('[data-site-tab][aria-selected="true"]').getByText('At unsplash.com').waitFor();
+    await page.locator('[data-site-act="keep"]').waitFor();
+    assert.deepEqual(await askedOf(page), ['open https://unsplash.com/']);
+  });
+});
 
 test('websites open in compact tabs across the full workspace: one\'s own first, added by its address, taken away and brought back', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, thing, said }) => {

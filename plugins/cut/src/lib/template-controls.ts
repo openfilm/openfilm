@@ -104,6 +104,23 @@ export function relativeTo(page: string, path: string): string {
   return [...from.slice(same).map(() => '..'), ...to.slice(same)].join('/');
 }
 
+/** The picture the stage actually draws, named as the project lists it. A part can use its outer project's files. */
+export function pictureProjectPath(src: string, folder: string, assets = 'assets'): string | null {
+  if (!folder || !/^https?:\/\//i.test(src)) return null;
+  try {
+    const url = new URL(src);
+    const own = new URL(folder);
+    if (url.origin !== own.origin) return null;
+    const up = url.pathname.startsWith(own.pathname) ? '' : assets.match(/^((?:\.\.\/)+)assets$/)?.[1];
+    if (up == null) return null;
+    const base = up ? new URL(up, own).pathname : own.pathname;
+    if (!url.pathname.startsWith(base)) return null;
+    const parts = url.pathname.slice(base.length).split('/').map(decodeURIComponent);
+    if (parts.some((part) => !part || part === '.' || part === '..' || /[\/\\\0]/.test(part))) return null;
+    return up + parts.join('/');
+  } catch { return null; }
+}
+
 /** A file's place as CSS writes it. */
 export const cssUrl = (path: string) => `url("${path.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}")`;
 

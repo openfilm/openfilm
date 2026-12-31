@@ -66,7 +66,8 @@ export function FilmSourceRepair({ project, from, page, onRead, onVideo }: {
       for (const [path, file] of selection.files) {
         const at = direct ? base + path : from;
         if (!safe(at)) throw new Error('Invalid collection');
-        const res = await fetch('/api/projects/' + encodeURIComponent(project) + '/files?path=' + encodeURIComponent(at), { method: 'PUT', body: file });
+        /* Publish needs a self-contained timeline. Ordinary imports go to its enclosing project's assets/. */
+        const res = await fetch('/api/projects/' + encodeURIComponent(project) + '/files?local=1&path=' + encodeURIComponent(at), { method: 'PUT', body: file });
         if (!res.ok) throw new Error('Import failed');
         const saved = await res.json() as { path: string; unreadable?: string };
         if (saved.unreadable || (saved.path !== at && (!direct || selection.files.size > 1))) throw new Error('File not restored');

@@ -1224,6 +1224,8 @@ export const es: Words = {
     connectorReconnect: "Volver a conectar",
     connectorExpired: "Tu sesión en {name} ha caducado: vuelve a conectar para iniciar sesión.",
     connectorFailed: "No se conectó: {why}",
+    connectorUnavailable: "El conector de {name} no está disponible temporalmente (HTTP {status}). Vuelve a intentarlo más tarde.",
+    connectorUnsplashWeb: "Buscar fotos en la web de Unsplash",
     connectorTurnedAway: "Por ahora {name} no deja que OpenFilm inicie sesión. No tienes que arreglar nada por tu parte.",
     connectorAway: "{name} no responde en este ordenador. Abre {name}, activa su servidor MCP y vuelve a conectar.",
     connectorDesktopOnly: "Los conectores se conectan en la app de escritorio de OpenFilm.",

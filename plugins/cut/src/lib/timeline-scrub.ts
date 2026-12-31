@@ -1,5 +1,47 @@
 import type { Film } from '@openfilm/film/page';
 
+/** A page reports a complete, cumulative span list. During a ruler drag the picture can change
+ * dozens of times before the editor needs a new layout or a fresh Layers tree. */
+export function scrubReports<T>(publish: (spans: T | undefined, shown: boolean) => void) {
+  let dragging = false, shown = false;
+  let latest: T | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+  };
+  const flush = () => {
+    cancel();
+    const spans = latest, appeared = shown;
+    latest = undefined;
+    shown = false;
+    if (spans !== undefined || appeared) publish(spans, appeared);
+  };
+  return {
+    get dragging() { return dragging; },
+    moving(active: boolean) {
+      dragging = active;
+      if (active) cancel();
+      else flush();
+    },
+    learned(spans: T) {
+      latest = spans;
+      // At rest, gather pages opened together without delaying updates indefinitely.
+      if (!dragging) timer ??= setTimeout(flush, 120);
+    },
+    appeared() {
+      if (dragging) shown = true;
+      else publish(undefined, true);
+    },
+    /** A new full report replaces the old film's pending metadata, even mid-gesture. */
+    clear() {
+      cancel();
+      latest = undefined;
+      shown = false;
+    },
+  };
+}
+
 export function rulerTimeMs(ms: number, totalMs: number, magnet: boolean): number {
   // Only the target outside the film needs the clipboard's whole-millisecond precision.
   if (!magnet && ms > totalMs) return Math.round(ms);

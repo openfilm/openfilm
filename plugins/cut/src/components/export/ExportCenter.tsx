@@ -404,10 +404,8 @@ export function ExportCenter(props: ExportCenterProps) {
   const [nleSourceFps, setNleSourceFps] = React.useState<number | null>(null);
   /** The folder being typed after "Change…" (null when not editing). */
   const [folderDraft, setFolderDraft] = React.useState<string | null>(null);
-  /** What the files are called, as typed here: the project's name to begin with, and when left empty. */
-  const [exportName, setExportName] = React.useState<string>('');
-  /** Whether that name was typed over: only then is it sent, so a dialog left alone exports as it always did. */
-  const [nameTyped, setNameTyped] = React.useState(false);
+  /** Until edited, the name follows the timeline selection, even if the tabs load after the dialog opens. */
+  const [exportName, setExportName] = React.useState<string | null>(null);
   // A completed delivery from this dialog is relevant only to the same project, revision and settings.
   const previousVideo = React.useRef<{ id: string; key: string } | null>(null);
   const [previousJob, setPreviousJob] = React.useState<ExportJob | null>(null);
@@ -446,9 +444,7 @@ export function ExportCenter(props: ExportCenterProps) {
     setResult(null);
     setWorking(null);
     setFolderDraft(null);
-    /* a name is this export's, not a setting: each visit starts from the project's own */
-    setExportName(props.title);
-    setNameTyped(false);
+    setExportName(null);
     setScope(timelineDraft ? 'timeline' : 'all');
     /* a range of one's own starts as the one marked on the timeline, else is made when asked for (pickCustom) */
     setRangeParts(timelineDraft ? [timelineDraft] : []);
@@ -783,13 +779,19 @@ export function ExportCenter(props: ExportCenterProps) {
   /* which timelines go out: with two or more and a whole film of a kind each can be, those ticked; a stretch is the
      one shown's only */
   const timelineChoice = (props.timelines?.length ?? 0) > 1 && EACH_TIMELINE.has(dest);
-  const otherTimelines = timelineChoice && !range ? (props.timelines ?? []).filter((x) => x.id !== props.projectId && picked.has(x.id)) : [];
+  const selectedTimelines = timelineChoice ? props.timelines!.filter((x) => range ? x.id === props.projectId : picked.has(x.id)) : [];
+  const otherTimelines = selectedTimelines.filter((x) => x.id !== props.projectId);
   const thisTimeline = !timelineChoice || range || picked.has(props.projectId);
   /* an editing program's: one project holding every timeline chosen (each a sequence of it), in the tabs' order */
   const nleTimelines = (props.timelines?.length ?? 0) > 1 && dest === 'nle' && nleApp !== 'otio';
   const nleChosen = nleTimelines ? (props.timelines ?? []).filter((x) => nleAll || nlePicked.has(x.id)).map((x) => x.id) : [];
   const timelineCount = nleTimelines ? Math.min(1, nleChosen.length) : (thisTimeline ? 1 : 0) + otherTimelines.length;
-  const timelineLabel = (id: string) => props.timelines?.find((x) => x.id === id)?.label ?? '';
+  const timelineLabel = (id: string) => selectedTimelines.find((x) => x.id === id)?.label ?? '';
+  const timelineName = selectedTimelines.length === 1 ? selectedTimelines[0].label : '';
+  const defaultName = timelineName || props.title;
+  const typedName = !toDrafts && dest !== 'media' ? exportName?.trim() : undefined;
+  // Leave an ordinary project's name unset so the server can add its size and range.
+  const fileName = typedName || timelineName;
   // The current timeline supplies the duration and content used by estimates; other selections have their own.
   const estimatesShownTimeline = thisTimeline && otherTimelines.length === 0
     && (!nleTimelines || (nleChosen.length === 1 && nleChosen[0] === props.projectId));
@@ -850,12 +852,11 @@ export function ExportCenter(props: ExportCenterProps) {
     setResult(null);
     setWorking(t('plugin.cut.exportCenter.queueing'));
     try {
-      /* the name typed here, unless there is none or its field is hidden (a draft is named by its app): every way out
-         of this screen comes through here */
-      const typed = nameTyped && !toDrafts && dest !== 'media' ? exportName.trim() : '';
-      const named = typed ? jobs.map((job, index) => ({ ...job, name: typed + (canRange && range && rangeDelivery === 'separate' && (parsedRanges?.length ?? 0) > 1 ? ` - ${String(index + 1).padStart(2, '0')}` : '') })) : jobs;
-      /* several timelines: each file named for its timeline (after the name typed, if one was) */
-      const forTimeline = (label: string) => jobs.map((job) => ({ ...job, name: typed ? `${typed} - ${label}` : label }));
+      const numberParts = canRange && range && rangeDelivery === 'separate' && (parsedRanges?.length ?? 0) > 1;
+      const named = fileName ? jobs.map((job, index) => ({ ...job, name: numberParts ? `${fileName} - ${String(index + 1).padStart(2, '0')}` : fileName })) : jobs;
+      /* For a batch, only a name entered by the user is a prefix. */
+      const batchName = (label: string) => typedName ? `${typedName} - ${label}` : label;
+      const forTimeline = (label: string) => selectedTimelines.length > 1 ? jobs.map((job) => ({ ...job, name: batchName(label) })) : named;
       /* an editing program's project of several timelines: one export of them all; of one, that one's own */
       if (nleTimelines && nleChosen.length) {
         const [only] = nleChosen;
@@ -866,7 +867,7 @@ export function ExportCenter(props: ExportCenterProps) {
         onClose();
         return;
       }
-      const own = !thisTimeline ? [] : otherTimelines.length ? forTimeline(timelineLabel(props.projectId)) : named;
+      const own = thisTimeline ? forTimeline(timelineLabel(props.projectId)) : [];
       const revision = own.some((job) => job.kind !== 'project') ? await props.savedRevision?.() : undefined;
       const queued = own.length ? await startExports(props.projectId, own, s.folder || undefined, revision) : [];
       if (videoKey && revision === props.displayedRevision && queued.length === 1) {
@@ -889,6 +890,8 @@ export function ExportCenter(props: ExportCenterProps) {
         void coversApi.draw(props.covers.projectId, [...coversTicked], 'jpg', { folder: folder || undefined, reveal: false }).catch(() => {});
       }
       if (refused.length) {
+        // A single retry keeps the full name it had in the batch.
+        if (refused.length === 1 && selectedTimelines.length > 1 && typedName) setExportName(batchName(timelineLabel(refused[0].id)));
         setPicked(new Set(refused.map((r) => r.id)));
         setResult({ ok: false, text: refused.map((r) => r.text).join('\n') });
         return;
@@ -1617,8 +1620,7 @@ export function ExportCenter(props: ExportCenterProps) {
     );
   }
 
-  /** the name the files take (the field's, else the project's) */
-  const baseName = (nameTyped ? exportName.trim() : '') || props.title;
+  const baseName = fileName || props.title;
 
   if (dest === 'audio') {
     const mixed = s.audio.mix || !s.audio.stems;
@@ -1774,7 +1776,7 @@ export function ExportCenter(props: ExportCenterProps) {
   }
 
   /* which of the project's timelines, while it has two or more: the one shown ticked to begin with */
-  const pickedLabels = timelineChoice ? props.timelines!.filter((tl) => (tl.id === props.projectId ? thisTimeline : !range && picked.has(tl.id))).map((tl) => tl.label) : [];
+  const pickedLabels = selectedTimelines.map((tl) => tl.label);
   const timelinePicker = timelineChoice ? (
     <TimelinesButton
       label={x('timelines')}
@@ -2057,16 +2059,16 @@ export function ExportCenter(props: ExportCenterProps) {
                 <ChevronsUpDown size={12} aria-hidden className="shrink-0 text-[var(--text-faint)]" />
               </button>
             )}
-            {/* what the files are called: the project's own name unless typed over (a draft is named by its app) */}
+            {/* A draft is named by its app. */}
             {!toDrafts && dest !== 'media' && folderDraft == null && (
               <label className={`flex h-7 w-[196px] min-w-[120px] shrink cursor-text items-center gap-0.5 rounded-[7px] px-2.5 text-[13px] ${FIELD_LOOK}`}>
                 <input
-                  value={exportName}
+                  value={exportName ?? defaultName}
                   spellCheck={false}
-                  placeholder={props.title}
+                  placeholder={defaultName}
                   aria-label={x('fileName')}
                   title={x('fileName')}
-                  onChange={(e) => { setExportName(e.target.value); setNameTyped(true); }}
+                  onChange={(e) => setExportName(e.target.value)}
                   onFocus={(e) => e.currentTarget.select()}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' && !e.nativeEvent.isComposing && !disabled) { e.preventDefault(); void queue(requests); }

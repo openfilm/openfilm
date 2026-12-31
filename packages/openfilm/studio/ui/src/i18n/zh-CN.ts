@@ -1188,6 +1188,8 @@ export const zhCN: Words = {
     connectorReconnect: "重新连接",
     connectorExpired: "{name} 的登录已经过期，点「重新连接」再登录一次。",
     connectorFailed: "没连上：{why}",
+    connectorUnavailable: "{name} 连接服务暂时不可用（HTTP {status}），请稍后重试。",
+    connectorUnsplashWeb: "去 Unsplash 网页找图",
     connectorTurnedAway: "{name} 目前不让 OpenFilm 登录，暂时连不上。不是你的问题，你这边不用做什么。",
     connectorAway: "这台电脑上的 {name} 没有回应。打开 {name}，开启它的 MCP 服务，再点「连接」。",
     connectorDesktopOnly: "连接器要在 OpenFilm 桌面版里连接。",

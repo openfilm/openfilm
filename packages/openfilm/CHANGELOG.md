@@ -1,5 +1,25 @@
 # openfilm
 
+## 0.6.4
+
+### Patch Changes
+
+- Browser now shows its tabs, address bar, and web pages beside the chat when Cut uses a vertical or custom layout. Switching back to Cut preserves the layout.
+
+- Timeline text keeps words that start at the same instant, including numbers at the start of a sentence. `openfilm film look --check` flags missing caption separators and unreadable tracks, reports cue counts and suggests frames to inspect. The film guide now explains how to apply saved workflows and verify the captions on screen.
+
+- OpenFilm can connect to DaVinci Resolve Studio 21.2.2 installed outside Program Files on Windows when the publisher name on ResolveMCP ends with a period. Both files still need valid Blackmagic Design signatures for Start Menu discovery.
+
+- In Cut, right-click a photo on the canvas or in Layers to find it in Media or show its file on your computer. The folder button in the Picture inspector also opens the file's location. After a replacement, both point to the picture currently on screen.
+
+- Sharing a timeline now includes the sounds it uses from a linked project folder. If a file is missing, Collect into project saves the chosen replacement inside the timeline and updates its clips so the next check finds it.
+
+- Dragging the playhead in Cut stays responsive on busy timelines. When you skim past an animation that hasn't opened yet, its existing thumbnail can show the scene while captions follow the playhead. Pausing or releasing the pointer draws the requested frame. Reverse scrubbing across keyframes also works more reliably on Windows with 4K H.264 footage.
+
+- When a project has multiple timelines, exporting one now uses its tab name as the default file name. You can still enter a different name for that export.
+
+- If the Unsplash connector is temporarily unavailable, open its website from the connection message to find photos in the Library browser. You can retry the connection later. Home now recommends Shutterstock for stock previews by default.
+
 ## 0.6.3
 
 ### Patch Changes

@@ -8,7 +8,7 @@
 import { withAccount } from '@/lib/sign-in-gate';
 import * as React from 'react';
 import { Copy, FileText, Flag, FolderInput, FolderOpen, History, ImagePlus, MessagesSquare, Pencil, Plug, RefreshCw, SquarePen, Trash2, Upload, AudioLines, WandSparkles } from 'lucide-react';
-import { useT } from '@/i18n';
+import { useLanguage, useT } from '@/i18n';
 import type { ThingId } from '@/lib/home-page';
 import { standAs, starOf, usedTool, type ToolKind } from '@/lib/home-tools';
 import { studioHost } from '@/lib/host';
@@ -23,6 +23,7 @@ import { workUrl } from '@/lib/work-links';
 import { ConfirmDialog } from '../../ConfirmDialog';
 import type { ContextMenuEntry } from '../../ContextMenu';
 import { connectConnector } from '../../library/ConnectorPanel';
+import { connectorFailure, connectorWebsite } from '../../library/ConnectorFailure';
 import { PairPicker } from '../../library/PairPicker';
 import { ReportDialog } from '../../library/ReportDialog';
 import { fillIn } from '../../library-page/words';
@@ -87,6 +88,7 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   toast: { show: (words: string, action?: ToastAction) => void; showError: (words: string) => void };
 }): Doing {
   const t = useT();
+  const language = useLanguage();
   const consent = useScriptsConsent();
   const [going, setGoing] = React.useState<ReadonlyMap<ThingId, Going>>(new Map());
   const [asking, setAsking] = React.useState<Asking | null>(null);
@@ -102,7 +104,13 @@ export function useDoing({ tools, hearing, onUse, onWrite, onSee, onPublish, onM
   const signIn = async (thing: Thing, id: string | null): Promise<boolean> => {
     if (!id || !connects(thing)) return true;
     const result = await connectConnector(id);
-    if (result && !result.ok && !result.needsKey && !result.cancelled) throw new Error(result.error);
+    if (result && !result.ok && !result.needsKey && !result.cancelled) {
+      if (!result.unavailableStatus) throw new Error(result.error);
+      const message = connectorFailure(t, thing.name, result);
+      const website = connectorWebsite(id, result, t, language);
+      if (website) toast.show(message, website);
+      else toast.showError(message);
+    }
     return Boolean(result?.ok);
   };
   /* on, off: a skill's by its own record, a connector's by its plugin, one of OpenFilm's own here */

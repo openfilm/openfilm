@@ -2720,7 +2720,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       /* the body is the file itself, streamed to disk: an import of any size */
       if (req.method === 'PUT') {
-        const { path: landed } = await importFile(project.path, at, req);
+        const { path: landed } = await importFile(project.path, at, req, { local: url.searchParams.get('local') === '1' });
         /* a picture, video or sound that cannot be read (a broken or mislabelled file) is kept, and said: it would
            only fail later, as a blank tile or a clip that never plays. Read as the kind its ending says: a picture
            or a video with no picture in it (a size of 0), a sound with no sound. A video file with a sound and no
