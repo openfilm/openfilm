@@ -523,6 +523,20 @@ node scripts/fixtures/check-premiere-xml.mjs Sync.mp4 .dev/Premiere-XML
 | Notion、GitHub、Shutterstock | 分别用测试账号、最小权限密钥和无账号入口做只读搜索。核对 CLI 返回的记录数量和内容 |
 | Blender、剪映、DaVinci Resolve Studio、Figma | 核对软件版本、启动、工具发现、真实读取、软件退出、重启和重连 |
 
+## 新增连接器 · LibTV
+
+LibTV 在上面的 Windows 验收批次之后加入。桌面端首页的「推荐工具」中选择 **LibTV → 安装**，在浏览器里登录 LibTV 并允许 OpenFilm 访问。连接器使用 [LibTV 官方插件的远程 MCP 服务](https://github.com/liblib-ai/marketplace/blob/main/plugins/libtv/.mcp.json)，无需填写 API 密钥。
+
+回到 OpenFilm 点「使用」，选择第一条示例「列出我在 LibTV 的项目，先别做任何修改。」核对项目列表即可。生成可能消耗 LibTV 积分，验收连接时不上传素材或发起生成。
+
+以下命令依次检查公开授权信息、模拟注册后的浏览器跳转参数和本地模拟服务的完整授权流程。真实账号授权和项目读取需另验。
+
+```sh
+node scripts/check-connectors.mjs --live libtv
+node scripts/fixtures/check-connector-signin.mjs --live libtv
+node scripts/fixtures/check-connector-contracts.mjs libtv
+```
+
 ## 可重复执行的检查
 
 在仓库根目录使用项目要求的 Node 和 pnpm。离线检查读取仓库内的连接器，忽略个人安装和登录凭据。加 `--live` 只对所选远程服务做无凭据初始化、公开授权信息发现或公开工具列表读取，同时检查相关的本机回调端口。此命令不会注册客户端、运行本地应用或调用业务工具。

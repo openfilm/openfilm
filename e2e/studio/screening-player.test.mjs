@@ -56,6 +56,8 @@ test('Screening stays through a new conversation, its strip fills its place, and
     const controls = page.locator('[data-screening-controls]');
     await page.waitForFunction(() => /\/ 1:00/.test(document.querySelector('[data-screening-controls]')?.innerText ?? ''));
     await page.locator('[data-strip-picture=""]').first().waitFor();
+    /* the picture is loaded once more when the size it is shown at is known: only after that is it the one that has to stay */
+    await page.waitForFunction(() => { const all = document.querySelectorAll('[data-screening] iframe'); return all.length === 1 && all[0].src.includes('film-dpr='); });
     /* what is on the page now is told apart from anything put there later; how often it was not all there, looked at each frame */
     await page.evaluate(() => {
       const room = document.querySelector('[data-screening]'), frame = room.querySelector('iframe');

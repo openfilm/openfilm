@@ -8,6 +8,7 @@ import { useT, useVideoPlayback } from 'openfilm/studio/react';
 import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { tenthsClock } from '../lib/clock';
 import { CanvasModal } from './libraries';
+import { useBoard } from './board';
 
 const MIN_PART = 0.2;
 /** frames shown along a clip's track */
@@ -35,6 +36,7 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
 }) {
   const t = useT();
   const playback = useVideoPlayback(file, sources);
+  const shown = useBoard().shown !== false;
   const status = playback.message(t);
   const video = React.useRef<HTMLVideoElement>(null);
   const track = React.useRef<HTMLDivElement>(null);
@@ -49,6 +51,7 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
 
   /* playing keeps to the part: from its start, round again at its end */
   React.useEffect(() => {
+    if (!shown) return;
     let frame = 0;
     const tick = () => {
       const v = video.current;
@@ -60,7 +63,7 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
     };
     frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [shown]);
   const seek = (s: number) => { const v = video.current; if (v) v.currentTime = s; setAt(s); };
   const play = () => {
     const v = video.current;
@@ -86,6 +89,7 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
     else if (which === 'head') seek(s);
   };
   React.useEffect(() => {
+    if (!shown) return;
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || (event.target as HTMLElement).closest('input, textarea')) return;
       const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };

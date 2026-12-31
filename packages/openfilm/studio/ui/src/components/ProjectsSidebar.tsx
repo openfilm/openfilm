@@ -4,8 +4,9 @@
  * app, the Community's news and this version, with what is new in it and an update when there is one. (The desktop app
  * has its own sidebar, components/DesktopNavigation.)
  */
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import React from 'react';
-import { House, MonitorDown, Shapes, User, X } from 'lucide-react';
+import { House, LogIn, MonitorDown, Shapes, User, X } from 'lucide-react';
 import { api, type StudioVersion } from '@/api';
 import { useLanguage, useT } from '@/i18n';
 import { accountState } from '@/lib/account';
@@ -66,11 +67,12 @@ export function ProjectsSidebar({ onPlace, onStart, starting, showAccount = true
   );
 }
 
-/** The OpenFilm account: signed in, its picture and name; else the local account and the way to sign in. */
+/** Guests can sign in without first opening an account page. */
 function AccountCard() {
   const t = useT();
   const hook = useOpenFilmAccount();
   const { own, signingIn } = hook;
+  const scope = useKeepsakeScope();
   if (!own) return (
     <div className={styles.account} data-projects-account={hook.accountLoadFailed ? 'error' : 'loading'}>
       <span className={styles.accountMark}><User size={18} strokeWidth={1.7} aria-hidden /></span>
@@ -81,7 +83,7 @@ function AccountCard() {
     </div>
   );
   const state = accountState(own, signingIn);
-  const signedIn = state === 'signed-in' || state === 'env';
+  const signedIn = !!scope && state === 'signed-in';
   const name = own.profile?.name || own.account || 'OpenFilm';
   if (signedIn) {
     return (
@@ -92,15 +94,9 @@ function AccountCard() {
     );
   }
   return (
-    <div className={styles.account} data-projects-account="local">
-      <span className={styles.accountMark}><User size={18} strokeWidth={1.7} aria-hidden /></span>
-      <span className={styles.accountText}>
-        <strong>{t('projects.accountLocal')}</strong>
-        {state === 'signing-in'
-          ? <small>{t('projects.accountSigningIn')}</small>
-          : <button type="button" className={styles.signIn} disabled={hook.busy === 'openfilm'} onClick={() => void hook.signIn('openfilm')}>{t('projects.accountSignIn')}</button>}
-      </span>
-    </div>
+    <button type="button" className={styles.row} disabled={state === 'signing-in' || hook.busy === 'openfilm' || !!hook.leaving} onClick={() => void hook.signIn('openfilm')}>
+      <LogIn {...ICON} /><span>{t(state === 'signing-in' ? 'projects.accountSigningIn' : 'appMenu.signIn')}</span>
+    </button>
   );
 }
 

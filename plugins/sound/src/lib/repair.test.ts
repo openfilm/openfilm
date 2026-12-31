@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { gains, sourceWindow, unpack, type Channel } from './repair.ts';
+import { gains, RepairComparison, sourceWindow, unpack, type Channel } from './repair.ts';
 
 test('a bounded preview stays on the original clock across trims, speed, the end and reverse', () => {
   const clip = { id: 'a', src: 'a.mp4', kind: 'video' as const, stream: 1, startMs: 5000, endMs: 25000,
@@ -30,4 +30,27 @@ test('a passage as it is sent is read as three recordings of one length', () => 
   assert.equal(sample.wet.length, sample.raw.length);
   assert.equal(sample.duration, 0.01);
   assert.notEqual(unpack({ raw: encode(.12), base: encode(.1), wet: encode(.04), revision: '1', duration: 1, channels: 2 }).base[0], sample.raw[0]);
+});
+
+test('a real comparison precedes applying a repair on the same account, recording and settings', () => {
+  const a = new RepairComparison();
+  const sample = unpack({ raw: '', wet: '', revision: '1', duration: 1, channels: 2 });
+  const match = () => a.matched(sample, 'owner', 'a');
+  a.heard('originalSound', sample, 'owner', 'a', .5);
+  a.heard('cleanedSound', sample, 'owner', 'a', .5);
+  assert.equal(match(), null);
+  a.heard('residual', sample, 'owner', 'a', .5);
+  a.heard('cleanedSound', sample, 'owner', 'a', 0);
+  a.heard('cleanedSound', sample, 'owner', 'b', .5);
+  a.heard('cleanedSound', sample, 'other', 'a', .5);
+  a.heard('cleanedSound', { ...sample }, 'owner', 'a', .5);
+  assert.equal(match(), null);
+  a.heard('cleanedSound', sample, 'owner', 'a', .075);
+  assert.deepEqual(match(), { removedMs: 500, cleanedMs: 75 });
+  a.heard('cleanedSound', sample, 'owner', 'a', .5);
+  assert.deepEqual(match(), { removedMs: 500, cleanedMs: 500 });
+  assert.equal(a.matched(sample, null, 'a'), null);
+  assert.equal(a.matched(sample, 'other', 'a'), null);
+  assert.equal(a.matched(sample, 'owner', 'b'), null);
+  assert.equal(a.matched({ ...sample }, 'owner', 'a'), null);
 });

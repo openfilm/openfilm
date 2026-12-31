@@ -16,6 +16,44 @@ body {
   height: 100%;
 }
 
+/* What the model costs now, beside its name: a small capsule in the gold of the festival's band at the home's top
+   (Studio's FestivalPerks.module.css). */
+.of-chat-offer {
+  flex: none;
+  padding: 0 7px;
+  border-radius: 9px;
+  color: light-dark(#8c501d, #ffdfac);
+  background: linear-gradient(100deg, light-dark(#dea45166, #fabc6752), light-dark(#dea4512e, #fabc671f));
+  box-shadow: inset 0 0 0 .5px light-dark(#b9782c80, #ffdfac6b);
+  font-size: 11px;
+  line-height: 18px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+@container composer (min-width: 551px) {
+  [data-home-agent]:has(.of-chat-offer) { max-width: 275px; }
+}
+@container composer (max-width: 550px) {
+  /* Preserve the model name and chevron. The full label stays in the menu and tooltip. */
+  [data-home-agent] .of-chat-offer {
+    width: 6px;
+    height: 6px;
+    padding: 0;
+    border-radius: 50%;
+    background: light-dark(#cf8f33, #ffdfac);
+    box-shadow: none;
+    font-size: 0;
+  }
+}
+@container composer (max-width: 510px) {
+  [data-home-agent] > .of-chat-offer-model { font-size: 0; }
+  [data-home-agent] > .of-chat-offer-model::before { content: 'DeepSeek'; font-size: 13px; }
+}
+@container composer (max-width: 390px) {
+  [data-home-agent]:has(.of-chat-offer) { gap: 4px; }
+  [data-home-agent]:has(.of-chat-offer) > :first-child { display: none; }
+}
+
 /* the project's assets open over the chat's column (Studio draws them): above its composer the page is see-through */
 html[data-assets-open],
 html[data-assets-open] body {

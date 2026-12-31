@@ -3,8 +3,8 @@
  * then, the wake of a hand going by; a larger one falls faster, and each sways as it does. Where a ledge (the upper edge
  * of something on the page) is in their way they come to rest on it. A flake takes up its own size there and no more;
  * where it is steep it rolls to where it is lower, or off the end and falls on. What lies thick gives way where it is too
- * steep, in small slides, and slowly grows smooth; it thaws, and slips off a small thing that is full. What is swept,
- * shaken or knocked off flies: lumps that drop, powder the air carries, and a little dust.
+ * steep, in small slides, and slowly grows smooth; it thaws, and slips off a small thing that is full. Sweeping or
+ * shaking sends lumps, powder and a little dust into the air.
  * It is made to cost next to nothing: a ledge where nothing happens is not looked at, and `version` says when what lies
  * has changed. Nothing of the page is known here (components/chat-home/HomeSnow measures and draws it); snow.test.ts runs it.
  */
@@ -13,6 +13,8 @@ export type Point = readonly [x: number, y: number];
 export type Drift = readonly [x: number, high: number, wide: number];
 export interface Ledge {
   name: string;
+  /** A slice of a curved surface, from the back (0) to the front (1). Flat ledges span all depths. */
+  depth?: readonly [from: number, to: number];
   /** its left end; it is told of at every pixel from there */
   x: number;
   /** at each: how high the ledge is (down the page), and how high snow lies on it */
@@ -29,6 +31,8 @@ export interface Ledge {
 }
 export interface Flake {
   x: number; y: number; r: number; vx: number; vy: number;
+  /** Stays in the same depth plane while falling and rolling. */
+  depth: number;
   /** how fast it falls in still air, and how soon it goes as the air does */
   fall: number; drag: number;
   /** how it sways */
@@ -147,8 +151,6 @@ export interface Snow {
   step: (seconds: number) => void;
   /** a hand that has gone from one place to another in so many seconds */
   hand: (from: Point, to: Point, seconds: number) => void;
-  /** a knock from under a ledge at `x` */
-  knock: (name: string, x: number) => void;
   /** throws `share` of what lies on the ledges whose name begins so */
   shake: (name: string, share?: number) => void;
   /** a breath of wind, to the right */
@@ -161,10 +163,16 @@ export function createSnow(random: () => number = Math.random): Snow {
   let width = 0, height = 0, time = 0, looked = 0, version = 0, floor: Ledge | null = null;
   let flakes: Flake[] = [], ledges: Ledge[] = [], dust: Dust[] = [], puffs: Puff[] = [], gusts: Gust[] = [];
   const between = (from: number, to: number) => mix(from, to, random());
+  // Keep the existing foreground share. The rest of that same random
+  // interval locates a flake from back to front over the small objects.
+  const plane = (foreground: number) => {
+    const p = random();
+    return { near: p < foreground, depth: Math.max(0, (p - foreground) / (1 - foreground)) };
+  };
   let calm = between(5, 12);
   const born = (y: number): Flake => {
     const large = random() ** 1.4;
-    return { x: between(0, width), y, r: 0.7 + large, vx: 0, vy: 15 + large * 20, fall: 15 + large * 20, drag: 3.6, sway: between(4, 13), pace: between(1.1, 2.3), phase: between(0, 6.3), near: random() < 0.35, grain: false, front: false, on: null, rolls: 0 };
+    return { x: between(0, width), y, r: 0.7 + large, vx: 0, vy: 15 + large * 20, fall: 15 + large * 20, drag: 3.6, sway: between(4, 13), pace: between(1.1, 2.3), phase: between(0, 6.3), ...plane(0.35), grain: false, front: false, on: null, rolls: 0 };
   };
   let much = 1;
   const fill = () => {
@@ -176,7 +184,9 @@ export function createSnow(random: () => number = Math.random): Snow {
   const flies = (ledge: Ledge, x: number, y: number, r: number, vx: number, vy: number, front: boolean) => {
     /* a lump drops, powder goes with the air */
     const heavy = r > 1;
-    flakes.push({ x: ledge.x + x, y, r, vx, vy, fall: heavy ? 150 + r * 34 : 24, drag: heavy ? 2.4 : 5.5, sway: heavy ? 0 : 5, pace: 2, phase: between(0, 6.3), near: random() < 0.5, grain: true, front, on: null, rolls: 0 });
+    const phase = between(0, 6.3);
+    const layer = ledge.depth ? { near: false, depth: between(...ledge.depth) } : plane(0.5);
+    flakes.push({ x: ledge.x + x, y, r, vx, vy, fall: heavy ? 150 + r * 34 : 24, drag: heavy ? 2.4 : 5.5, sway: heavy ? 0 : 5, pace: 2, phase, ...layer, grain: true, front, on: null, rolls: 0 });
   };
   const smokes = (x: number, y: number, vx: number, vy: number, r = between(2, 4)) => { if (dust.length < DUST) dust.push({ x, y, r, vx, vy, age: 0, lasts: between(0.9, 1.8) }); };
   /* as if it had snowed all night: deep where it is level, thin to the ends and where it is steep, in long soft waves,
@@ -204,7 +214,12 @@ export function createSnow(random: () => number = Math.random): Snow {
     const r = Math.sqrt(Math.max(0, off - powder * 1.5) / Math.max(1, lumps) / Math.PI);
     const goes = (size: number, light: number) => {
       const n = from[Math.floor(between(0, from.length))]!;
-      flies(ledge, n, ledge.top[n]! - ledge.snow[n]! * between(0.2, 1) - size, size, vx * between(0.4, 1.1) + between(-14, 14), vy * between(0.35, 1.1) * light, random() < 0.7);
+      const y = ledge.top[n]! - ledge.snow[n]! * between(0.2, 1) - size;
+      // Some powder lifts out of the shelter of a curved surface with
+      // little sideways speed. It can settle back in the same depth plane.
+      const lifted = ledge.depth && random() < (light > 1 ? 0.75 : 0.25);
+      const across = vx * (lifted ? 0.1 : between(0.4, 1.1)) + between(-14, 14);
+      flies(ledge, n, y, size, across, vy * between(0.35, 1.1) * light, !lifted && random() < 0.7);
     };
     for (let k = 0; k < lumps; k += 1) goes(r * between(0.5, 1.42), 1);
     for (let k = 0; k < powder; k += 1) goes(between(0.5, 0.85), 1.5);
@@ -288,6 +303,7 @@ export function createSnow(random: () => number = Math.random): Snow {
           if (one.vy > 0 && !one.front) for (const ledge of ledges) {
             const n = placeOf(ledge, one.x);
             if (n < 0 || n >= ledge.top.length || (one.near && ledge.top.length < BROAD)) continue;
+            if (ledge.depth && (one.depth < ledge.depth[0] || one.depth >= ledge.depth[1])) continue;
             const surface = surfaceOf(ledge, n);
             if (from > surface + 1 || one.y + one.r < surface) continue;
             if (one.r > 1.8) { rest(ledge, one.x, one.r, 1, 1.5); version += 1; lies = true; if (one.vy > 90) smokes(one.x, surface, one.vx * 0.2, -8, 2.5); }
@@ -347,16 +363,6 @@ export function createSnow(random: () => number = Math.random): Snow {
           while (n < to && meets(n + 1)) n += 1;
           throwOff(ledge, first, n, 0.96, vx * 0.6, Math.min(0, vy * 0.3) - 52);
         }
-      }
-    },
-    knock(name, x) {
-      for (const ledge of named(name)) for (let k = 0, room = GRAINS - grains(); k < Math.min(3, room); k += 1) {
-        const n = placeOf(ledge, x) + Math.round(between(-16, 16)), r = between(0.7, 1.4);
-        if (n < 0 || n >= ledge.snow.length || ledge.snow[n]! < r) continue;
-        const y = surfaceOf(ledge, n) - r;
-        rest(ledge, ledge.x + n, r, -1); version += 1;
-        flies(ledge, n, y, r, between(-12, 12), -between(38, 70), false);
-        if (!k) smokes(ledge.x + n, y, 0, -14, 2.5);
       }
     },
     shake(name, share = 0.9) {

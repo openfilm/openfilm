@@ -12,6 +12,9 @@
  *
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
+import { keepsakeScope, offerKeepsakes, watchKeepsakeScope } from 'openfilm/studio';
+import { listenForKeepsakes } from './lib/keepsake-live.ts';
+export { filmProgress, receipt as filmReceipt, finishedJobs } from './lib/keepsake-live.ts';
 import React from 'react';
 import { pluginApi, projectCalls } from 'openfilm/studio/base';
 import { addPluginWords, lookup, projectEvents, provideParts, type Parts, type ProjectRecord as FilmProject } from 'openfilm/studio';
@@ -28,6 +31,7 @@ import { readLastSubtitleStyle } from './lib/subtitles.ts';
 import { filmThumb } from './lib/covers.ts';
 
 /* the film library's own words (i18n/), said as `plugin.film.…` */
+listenForKeepsakes({ scope: keepsakeScope, offer: offerKeepsakes, watch: watchKeepsakeScope });
 addPluginWords('film', import.meta.glob('../i18n/*.json', { eager: true, import: 'default' }));
 export * from './model';
 
@@ -42,6 +46,8 @@ export { useAgentWorking } from './lib/agent-working';
 export { emptyFilm, PRESENT_WITHIN_MS, useFilm, type FilmState, type Step } from './lib/use-film';
 /* the project's timelines, as every editor of its page has them */
 export { numberedTimeline, timelineLabel, useFilmTimelines, type FilmTimelines } from './lib/film-timelines';
+/* its sound heard at the loudness it is exported at */
+export { useDeliveryLoudness } from './lib/use-delivery-loudness';
 /* its picture drawn again as the folder changes, and when the shell asks */
 export { useFilmFiles, useReloadPicture } from './lib/use-film-picture';
 /* the pictures of its clips along a strip, as they load */

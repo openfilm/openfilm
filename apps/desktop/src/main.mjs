@@ -25,6 +25,7 @@ import { startWindowStudio } from './studio.mjs';
 import { registerHevcBridge, studioFilmFolder } from './hevc-bridge.mjs';
 import { createNativePreview } from './hevc-native.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
+import { createFirstWindow } from './first-window.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
 import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
@@ -33,6 +34,7 @@ import { PAGE_FAILURE_WORDS, RECOVERY_WORDS } from './i18n/page-failure.mjs';
 import { watchRenderer } from './renderer-recovery.mjs';
 import { QUIT_BUSY_WORDS } from './i18n/quit-busy.mjs';
 import { applicationMenuTemplate } from './menu.mjs';
+import { desktopFestival } from './festival-status.mjs';
 import { registerLocalAgentIpc } from './local-agents-ipc.mjs';
 import { deleteConversation, loadChat, readSessions, saveSessions, saveTurn } from './chat-store.mjs';
 import { logFile } from './log-file.mjs';
@@ -82,6 +84,7 @@ import { EXTENSION_IDS, EXTENSION_PORTS } from './extension-known.mjs';
 import { EXTENSION_WORDS } from './i18n/extension.mjs';
 import { LOCATE_BLENDER } from './i18n/locate-blender.mjs';
 import { MIN_ZOOM_LEVEL, macButtonsAt, windowsButtonsHeight } from './titlebar.mjs';
+import { keepSoundUp } from './windows-sound.mjs';
 import { windowRect } from './page-zoom.mjs';
 
 const here = (path) => fileURLToPath(new URL(path, import.meta.url));
@@ -115,6 +118,8 @@ app.setName(PRODUCT_NAME);
 if (windows) app.setAppUserModelId(IDENTITY.bundleId);
 app.setPath('userData', IDENTITY.userData ?? join(app.getPath('appData'), PRODUCT_NAME));
 const DATA = app.getPath('userData');
+const festivalStatus = desktopFestival(join(DATA, 'ny27-free-until'), () =>
+  studioApi('/api/festival/status', 'GET', undefined, AbortSignal.timeout(6000)));
 const LOGS = join(DATA, 'logs');
 const STUDIO_HOME = IDENTITY.studioHome ?? process.env.OPENFILM_HOME ?? join(app.getPath('home'), '.openfilm');
 const STUDIO_PROBLEMS = problemsFile(STUDIO_HOME);
@@ -181,6 +186,19 @@ if (!app.requestSingleInstanceLock()) {
     appLog.flush();
     app.exit(1);
   });
+}
+
+/* Windows: another program may have left this app turned down where no slider shows it (windows-sound.mjs). Looked at
+   while a page of the app is heard */
+const ownSound = windows ? keepSoundUp({
+  processes: () => app.getAppMetrics().map((p) => p.pid), log: (line) => timedLog(`${line}\n`),
+}) : null;
+if (ownSound) {
+  app.on('web-contents-created', (_event, contents) => {
+    contents.on('audio-state-changed', (event) => ownSound.heard(contents, event.audible));
+    contents.once('destroyed', () => ownSound.heard(contents, false));
+  });
+  app.on('will-quit', () => ownSound.stop());
 }
 
 /** @type {BaseWindow | null} */
@@ -287,6 +305,8 @@ function warmAccount() {
   if (studio && !quitting && !screenLocked && !suspended) void accountPages?.warm();
 }
 let state = readWindowState(DATA);
+/** Studio's port while its own is in use, until another was needed: this far from it. */
+const SPARE_PORT_STEP = 40;
 /**
  * The editors in windows of their own (workbench-windows.mjs): a project's workbench shown alone in a window beside the
  * main one, the chat staying in the main window. Each one's window and page while it is open, by benchKey.
@@ -313,7 +333,8 @@ const pageOf = (contents) => {
 /** the pages a project is open in: its tab's in the main window, and its editors' own windows' */
 const pagesOfProject = (projectId) => [views.get(tabs?.byProject(projectId)?.id ?? ''), ...[...benchPages.values()].filter((b) => b.projectId === projectId).map((b) => b.view)]
   .flatMap((v) => (v && !v.webContents.isDestroyed() ? [v.webContents] : []));
-let theme = 'dark';
+/** @type {'light' | 'dark'} */
+let theme;
 /** whether Studio has ffmpeg: true, false (the computer has none), { state: 'downloading', progress }, { state: 'failed', message }
     or { state: 'blocked' } (the app's own is there and does not run); null: not known yet */
 let ffmpegFound = null;
@@ -338,6 +359,8 @@ let agentUpdates = null;
 /** the web, in tabs of its own beside a project's chat (browser.mjs) */
 /** @type {ReturnType<typeof createBrowser> | null} */
 let browser = null;
+/* A still-mounted workbench can send a final layout after the plugin is turned off. */
+let browserDisabled = false;
 /** the Library's websites, each a tab of that browser with no project (library-sites.mjs) */
 /** @type {ReturnType<typeof registerLibrarySites> | null} */
 let librarySites = null;
@@ -364,6 +387,15 @@ function placeBrowser(raise = false) {
 function placeBenchBrowser(bench) {
   if (bench.window.isDestroyed() || bench.view.webContents.isDestroyed()) return;
   browser?.place(bench.projectId, bench.browserAt && windowRect(bench.browserAt, bench.view.webContents.getZoomFactor()), { window: bench.window });
+}
+
+/** Forget the last placement too, so resizing the window cannot reopen a closed browser. */
+function closeBrowserTabs(/** @type {string} */ projectId) {
+  const tab = tabs?.byProject(projectId);
+  if (tab) browserBounds.delete(tab.id);
+  const bench = benchPages.get(benchKey(projectId, 'browser'));
+  if (bench) bench.browserAt = null;
+  browser?.closeTabs(projectId);
 }
 
 /** the board Studio's panes sit on (its --bg-app), so the window never flashes another color */
@@ -435,14 +467,25 @@ function contentDimensions(target = win) {
 /** Each page fills the window (only the one in front shows). */
 function layout() {
   if (!win || win.isDestroyed()) return;
-  const { width, height } = contentDimensions();
-  for (const v of views.values()) v.setBounds({ x: 0, y: 0, width, height });
+  const bounds = firstWindow.pageBounds() ?? { x: 0, y: 0, ...contentDimensions() };
+  for (const v of views.values()) v.setBounds(bounds);
+}
+
+/* small while someone new is shown round; what is kept is how it was before */
+const firstWindow = createFirstWindow({ win: () => win, areaOf: (bounds) => screen.getDisplayMatching(bounds).workArea, least: WINDOW_MIN, mac });
+/* A tab can finish loading while hidden. Only the one on display may change the window. */
+const showingFirst = new WeakMap();
+function fitFirstWindow(page, animate = false) {
+  if (!page || page.isDestroyed() || !showingFirst.has(page)) return;
+  firstWindow.set(showingFirst.get(page), page.getZoomFactor(), animate);
+  if (mac && animate) layout(); // Use the actual final bounds if macOS adjusted them.
 }
 
 function saveState() {
   if (!win) return;
-  const maximized = win.isMaximized() || win.isFullScreen();
-  state = { ...state, maximized, bounds: maximized ? state.bounds : win.getNormalBounds(), ...(tabs ? { tabs: tabs.saved() } : {}), windows: benches.saved() };
+  const before = firstWindow.before();
+  const maximized = before ? before.maximized : win.isMaximized() || win.isFullScreen();
+  state = { ...state, maximized, bounds: before?.bounds ?? (maximized ? state.bounds : win.getNormalBounds()), ...(tabs ? { tabs: tabs.saved() } : {}), windows: benches.saved() };
   try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
 }
 
@@ -619,6 +662,7 @@ function presentation() {
     canKeep: v => !unresponsivePages.has(v) && !v.webContents.isDestroyed() && !v.webContents.isCrashed(),
     present(id, v) {
       if (!win) return;
+      fitFirstWindow(v.webContents);
       revealPage(win.contentView, v, views.values());
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
       void checkMainPage(v, id, (line) => timedLog(`raised: ${line}`));
@@ -1077,9 +1121,15 @@ const unseal = (data) => {
 /** The page's theme (Studio's), for the window behind it and the system's menus and dialogs. */
 function setTheme(next) {
   /* Forcing the resolved colour here would freeze prefers-color-scheme in every page. */
-  const source = next === 'system' || next === 'dark' ? next : 'light';
+  const source = next === 'light' || next === 'dark' ? next : 'system';
   if (nativeTheme.themeSource !== source) nativeTheme.themeSource = source;
-  theme = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  syncWindowTheme();
+}
+
+function syncWindowTheme() {
+  const next = nativeTheme.shouldUseDarkColors ? 'dark' : 'light';
+  if (theme === next) return;
+  theme = next;
   win?.setBackgroundColor(BACKGROUND[theme]);
   for (const v of views.values()) v.setBackgroundColor(BACKGROUND[theme]);
   if (windows) win?.setTitleBarOverlay?.(overlayColours(theme));
@@ -1214,7 +1264,7 @@ const awake = keepAwake(powerSaveBlocker, (on) => log(`${new Date().toISOString(
 /** Tell Studio which folders the chat's agents are working in now. */
 function tellWorking(/** @type {string[]} */ folders) {
   awake.set(folders.length > 0);
-  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders, sessions: localAgents?.studioSessions() ?? [] });
+  if (studio?.child.pid != null) studio.child.postMessage({ type: 'working', folders });
   void tellTabsWorking({ working: folders });
 }
 
@@ -1223,16 +1273,16 @@ const asked = new Map();
 
 /**
  * Studio asks an agent a question of its own. Canvas writing names its model; other requests use the chat's last
- * agent or the first one ready in Settings → Agents. `light`: quick work (translating), at the lightest thinking unless
+ * agent or the first ready local agent before OpenFilm. `light`: quick work (translating), at the lightest thinking unless
  * an effort was chosen. None ready:
  * `code: 'no-agent'`, so Studio says to connect one.
  * @type {import('./studio.mjs').AskHandler}
  */
 function answerStudio(message, reply) {
   if (message.type === 'ask-cancel') { asked.get(message.id)?.abort(); return; }
-  const ready = (roster?.list() ?? []).filter((a) => a.status === 'ready').map((a) => a.id);
+  const ready = (roster?.list() ?? []).filter((a) => a.shown && a.status === 'ready' && !a.problem).map((a) => a.id);
   const last = localAgents?.lastAgent();
-  const agent = message.model?.agent ?? (last && ready.includes(last) ? last : ready[0]);
+  const agent = message.model?.agent ?? (last && ready.includes(last) ? last : ready.find(id => id !== 'openfilm') ?? ready[0]);
   if (!agent || !ready.includes(agent) || !localAgents) { reply({ type: 'answer', id: message.id, error: 'No agent is connected.', code: 'no-agent' }); return; }
   const stop = new AbortController();
   asked.set(message.id, stop);
@@ -1254,7 +1304,13 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   const next = await startWindowStudio({
     secrets, ffmpegSetup,
     onAsk: answerStudio,
-    onConnectorDisabled: id => disableConnector?.(id),
+    onConnectorDisabled: id => {
+      disableConnector?.(id);
+      if (id === 'browser') {
+        browserDisabled = true;
+        for (const tab of tabs?.list() ?? []) closeBrowserTabs(tab.projectId);
+      }
+    },
     onAccountRemoved: id => openfilmAgent?.dropCredential(id),
     onAccountChanged: () => {
       accountPages?.reset();
@@ -1265,6 +1321,7 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
     onRelease: (folder) => localAgents?.release(folder),
     home: env.OPENFILM_HOME,
     port: IDENTITY.studioPort,
+    sparePort: state.sparePort ?? IDENTITY.studioPort + SPARE_PORT_STEP,
     /* Studio serves the window's page as its editor (shell/: its editor with the chat beside it) */
     /* its diagnostic file takes the app's own logs too (Studio's diagnostics.mjs) */
     env: { ...env, OPENFILM_EDITOR_DIR: here('../shell/dist/'), OPENFILM_APP_LOGS: LOGS,
@@ -1302,6 +1359,11 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
   if (quitting) { await next.quit(); return; }
   startedAt = Date.now();
   studio = next;
+  const port = Number(new URL(studio.origin).port);
+  if (port !== IDENTITY.studioPort && port !== state.sparePort) {
+    state = { ...state, sparePort: port };
+    try { writeWindowState(DATA, state); } catch { /* looked for again next time */ }
+  }
   warmAccount();
   launched('Studio started');
   /* a Studio started again hears where the agents are working */
@@ -1450,6 +1512,9 @@ async function start() {
   const fallback = { x: display.x + Math.round((display.width - width) / 2), y: display.y + Math.round((display.height - height) / 2), width, height };
   const bounds = placeOnDisplays(state.bounds, screen.getAllDisplays(), fallback);
 
+  /* Match the system even before the first page reports its saved choice. */
+  syncWindowTheme();
+  nativeTheme.on('updated', syncWindowTheme);
   win = new BaseWindow({
     ...bounds,
     minWidth: WINDOW_MIN.width,
@@ -1494,7 +1559,7 @@ async function start() {
   /* the main window's pages only: an editor's own window says its own (openBench) */
   const tellFullScreen = (full) => { for (const v of views.values()) if (!v.webContents.isDestroyed()) v.webContents.send('desktop:full-screen', full); };
   win.on('enter-full-screen', () => { syncLayout(); tellFullScreen(true); });
-  win.on('leave-full-screen', () => { syncLayout(); tellFullScreen(false); });
+  win.on('leave-full-screen', () => { fitFirstWindow(activeView()?.webContents); syncLayout(); tellFullScreen(false); });
   cancelWindowClose = keepWindowOnClose(win, {
     mac, isQuitting: () => quitting, save: saveState,
     /* Windows: × puts it in the notification area once its mark is there (tray.mjs), else minimizes it while at work */
@@ -1567,6 +1632,14 @@ async function start() {
     warmAccount();
   });
   ipcMain.on('desktop:theme', (event, next) => { if (fromPage(event)) setTheme(next); });
+  ipcMain.handle('desktop:first-window', (event, on, animate) => {
+    if (!fromPage(event) || benchOf(event.sender) || typeof on !== 'boolean') return;
+    showingFirst.set(event.sender, on);
+    if (activeView()?.webContents !== event.sender) return;
+    fitFirstWindow(event.sender, animate === true);
+    const before = firstWindow.before();
+    if (on && before && !before.maximized) return firstWindow.pageBounds() ? 'centered' : { x: before.bounds.x, y: before.bounds.y };
+  });
   /* the page was zoomed (View → Zoom In / Out): the window's buttons stay in its top bar, which grows or shrinks
      with it, as a code editor's do (titlebar.mjs); Zoom Out stops where the bar still holds them. Its zoom is read
      here, not taken from the page */
@@ -1590,6 +1663,12 @@ async function start() {
     if (windows) win.setTitleBarOverlay?.(overlayColours(theme));
     placeBrowser();
   });
+  /* the welcome was gone through, this version of it: never asked again, whatever address the page has next time */
+  ipcMain.on('desktop:guide', (event, version) => {
+    if (!fromPage(event) || !Number.isInteger(version) || version <= state.guide || version > 1000) return;
+    state = { ...state, guide: version };
+    try { writeWindowState(DATA, state); } catch { /* kept until next time */ }
+  });
   /* the page's language, kept for what the app shows before a page is up (the update installed at launch), and
      the menu bar's (showMenu) */
   let menuLanguage = null;
@@ -1601,13 +1680,14 @@ async function start() {
     showTray();
   });
   /* the page is up and takes the link that opened the app, if one did (deep-links.mjs) */
+  ipcMain.handle('desktop:festival-status', event => fromPage(event) ? festivalStatus().catch(() => null) : null);
   ipcMain.handle('desktop:take-link', (event) => (fromPage(event) ? links.take() : null));
   ipcMain.on('desktop:preview-resumed', (event) => {
     if (fromPage(event)) pausedPreviews.delete(previewOwner(event.sender));
   });
   ipcMain.handle('desktop:hello', (event) => {
     if (!fromPage(event)) throw new Error('not the window\'s page');
-    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), ffmpeg: ffmpegFound, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
+    return { previewPaused: pausedPreviews.has(previewOwner(event.sender)), flavor: FLAVOR, version: app.getVersion(), guide: state.guide, ffmpeg: ffmpegFound, chatOpen: state.chatOpen, chatWidth: state.chatWidth, chatMin: CHAT_MIN, studioMin: STUDIO_MIN, fullScreen: Boolean((benchOf(event.sender)?.window ?? win)?.isFullScreen()) };
   });
   /* the chat's column as the person left it (the page sizes it; the window keeps it for next time) */
   ipcMain.on('desktop:layout', (event, next) => {
@@ -1976,6 +2056,7 @@ async function start() {
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
   browserHandle('desktop:browser:open-with', (projectId, opts) => browser.openWith(projectId, tabId(opts), opts.destination));
   browserHandle('desktop:browser:close', (projectId, opts) => { const id = tabId(opts); if (id) browser.close(projectId, id); return { ok: true }; });
+  browserHandle('desktop:browser:close-tabs', closeBrowserTabs);
   browserHandle('desktop:browser:select', (projectId, opts) => { const id = tabId(opts); if (id) browser.select(projectId, id); return { ok: true }; });
   browserHandle('desktop:browser:back', (projectId, opts) => { browser.back(projectId, tabId(opts)); return { ok: true }; });
   browserHandle('desktop:browser:forward', (projectId, opts) => { browser.forward(projectId, tabId(opts)); return { ok: true }; });
@@ -1990,7 +2071,11 @@ async function start() {
   browserHandle('desktop:browser:take-over', (projectId, opts) => { const id = tabId(opts); if (id) browser.takeOver(projectId, id, opts.held !== false); return { ok: true }; });
   /* where this page shows it, in its window (null: nowhere): taken up at once when this page is the one in front (an
      editor's own window has only its one) */
-  browserHandle('desktop:browser:place', (_projectId, { bounds }, page) => {
+  browserHandle('desktop:browser:place', async (_projectId, { bounds }, page) => {
+    if (bounds && browserDisabled) {
+      if (!await browserOn()) return { ok: false };
+      browserDisabled = false;
+    }
     const b = bounds && typeof bounds === 'object' ? { x: Number(bounds.x), y: Number(bounds.y), width: Number(bounds.width), height: Number(bounds.height) } : null;
     const at = b && Object.values(b).every((n) => Number.isFinite(n)) ? b : null;
     if (page.bench) { page.bench.browserAt = at; placeBenchBrowser(page.bench); return { ok: true }; }
@@ -2110,7 +2195,6 @@ async function start() {
     BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
   });
   localAgents = registerLocalAgentIpc(ipcMain, {
-    studioAddress: () => studio && { origin: studio.origin, pagesOrigin: studio.pagesOrigin },
     trusted: fromPage,
     openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
@@ -2309,7 +2393,7 @@ async function start() {
   /* the app's part of Studio's diagnostic report (app-report.mjs): the agents as found now, each one's --version */
   const appReport = () => gatherAppReport({ list: () => roster.refresh(), check: checkAgentProgram }, {
     version: app.getVersion(), flavor: FLAVOR, packaged: app.isPackaged, channel: updates?.snapshot()?.channel ?? null,
-    electron: process.versions.electron, pathSource: lastPathSource(),
+    electron: process.versions.electron, pathSource: lastPathSource(), sound: ownSound?.describe() ?? null,
   });
   agentHandle('desktop:agents:report', appReport);
   /* the chat's "Copy diagnostic report" by a turn that failed: what Studio's report has (`openfilm doctor`, with the

@@ -12,6 +12,14 @@ import { dirname, join } from 'node:path';
 import { writeAtomic } from './atomic.mjs';
 import { PROJECT_DIR } from '../../src/project-folder.mjs';
 
+// Official desktop packages opt in explicitly. Development and npm builds do not report previews.
+const referralReceipts = (() => {
+  const setting = process.env.OPENFILM_FESTIVAL_2027 ?? process.env.VITE_OPENFILM_FESTIVAL_2027;
+  if (setting != null) return setting === '1';
+  try { return JSON.parse(readFileSync(new URL('../../product.json', import.meta.url), 'utf8')).desktop?.festival2027 === true; }
+  catch { return false; }
+})();
+
 const FACTS = ['cache', 'facts.json'];
 const keyOf = (/** @type {{ mtimeMs: number, size: number }} */ info) => `${info.mtimeMs}:${info.size}`;
 
@@ -23,6 +31,10 @@ export async function writeProjectFacts(root, facts, of) {
   const file = join(root, PROJECT_DIR, ...FACTS);
   await mkdir(dirname(file), { recursive: true });
   await writeAtomic(file, JSON.stringify({ ...facts, of: Object.fromEntries(Object.entries(of).map(([path, info]) => [path, keyOf(info)])) }));
+  // Referral attribution must never delay or fail preview generation.
+  if (referralReceipts) {
+    void import('./festival-preview.mjs').then(m => m.reportPreview(root, facts, of)).catch(() => {});
+  }
 }
 
 /** The facts kept of the project at `root`, while the files they were learnt from are as they were; else none. @param {string} root @returns {Record<string, unknown>} */

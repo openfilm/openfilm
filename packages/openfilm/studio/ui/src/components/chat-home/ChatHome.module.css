@@ -8,7 +8,9 @@
   /* going from the place to write to the canvas and back: the switch and the stage move as one */
   --swap: .4s cubic-bezier(.32, .72, 0, 1);
   position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100%;
-  padding: calc(clamp(54px, 8.4vh, 84px) + var(--place, 0px)) 0 clamp(28px, 4.5vh, 60px);
+  /* Leave room below the 46px corner actions, even at the highest custom position. */
+  --head-space: calc(clamp(54px, 8.4vh, 84px) + 40px);
+  padding: max(58px, var(--head-space) + var(--place, 0px)) 0 clamp(28px, 4.5vh, 60px);
 }
 /* nothing under the place to write: it stands a little over the middle */
 .home[data-bare] { justify-content: center; padding-bottom: clamp(96px, 18vh, 200px); }
@@ -122,7 +124,7 @@
 .say button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 @media (max-height: 780px) {
-  .home { padding-top: calc(40px + var(--place, 0px)); }
+  .home { --head-space: clamp(60px, 10vh + 8px, 80px); }
   .hero { gap: 15px; margin-bottom: 22px; }
   .hero h1 { font-size: calc(26px * var(--title, 1)); }
 }

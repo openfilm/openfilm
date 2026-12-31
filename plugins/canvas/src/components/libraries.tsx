@@ -9,6 +9,7 @@ import { AudioLines, Box, ChevronLeft, Clock, FileX2, Film, Heart, Image as Imag
 import { useT } from 'openfilm/studio/react';
 import { EFFECTS, EFFECT_GROUPS, STYLES, STYLE_GROUPS, libraryKept, noteUsed, toggleFavorite, type LibraryItem, type LibraryKind } from '../lib/canvas-library';
 import { canvasApi, type CanvasCharacter, type CanvasMade, type SubjectKind } from '../lib/canvas-api';
+import { useBoard, usePauseHiddenMedia } from './board';
 
 /** the window itself: 1200 × 780 at most, 24 round, a column of its parts at the left when it has them */
 export function CanvasModal({ onClose, side, children, label }: {
@@ -18,13 +19,18 @@ export function CanvasModal({ onClose, side, children, label }: {
   label: string;
 }) {
   const t = useT();
+  /* This portal lives outside the board's element. Keep edits in place when another workbench takes over. */
+  const shown = useBoard().shown !== false;
+  const root = React.useRef<HTMLDivElement>(null);
+  usePauseHiddenMedia(root, shown);
   React.useEffect(() => {
+    if (!shown) return;
     const key = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.isComposing && !event.defaultPrevented && !document.querySelector('[data-popover-panel]')) { event.stopPropagation(); onClose(); } };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [onClose]);
+  }, [onClose, shown]);
   return createPortal(
-    <div className="cv-fade fixed inset-0 z-[2000] flex items-center justify-center bg-black/80 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div ref={root} style={shown ? undefined : { display: 'none' }} className="cv-fade fixed inset-0 z-[2000] flex items-center justify-center bg-black/80 p-6" onPointerDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
       <div role="dialog" aria-label={label}
         className="cv-grow relative flex h-[min(960px,calc(100vh-48px))] w-[min(1480px,calc(100vw-48px))] overflow-hidden rounded-[24px] bg-[var(--cv-modal)] text-[var(--cv-ink)] shadow-[var(--cv-float-shadow)]">
         {side ? <aside className="flex w-[180px] shrink-0 flex-col border-r !border-[var(--cv-float-line)] px-2 py-4">{side}</aside> : null}

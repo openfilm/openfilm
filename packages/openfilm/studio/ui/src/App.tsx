@@ -33,6 +33,7 @@ import { LIST_WAIT_MS, notifyProjectCoverChanged, within } from './lib/projects-
 import { useLibraries } from './lib/plugins';
 import { activatePlugin } from './components/surfaces';
 import { heardFromStudio } from '@/lib/community-live';
+import { KeepsakeNotice } from './components/KeepsakeNotice';
 import { useHeldCursor } from './lib/held-cursor';
 
 const projectIn = (path: string) => /^\/projects\/([\w-]+)/.exec(path)?.[1] ?? null;
@@ -134,7 +135,7 @@ export function App() {
           <ProjectsPopover open currentProjectId="" onOpen={(next) => go(`/projects/${next}`)} onCurrentRemoved={() => {}} />
         </div>
       );
-  return <>{page}<ConnectionNotice /><WhatsNew /><First projectId={id} /><ScrollThumb /></>;
+  return <>{page}<KeepsakeNotice /><ConnectionNotice /><First projectId={id} after={<WhatsNew />} /><ScrollThumb /></>;
 }
 
 /**

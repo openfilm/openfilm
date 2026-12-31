@@ -432,6 +432,8 @@ const CURVES = { 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-
 const LEVEL_CURVES = ['linear', ...Object.keys(CURVES)];
 /** How many straight steps a curved stretch is heard as (within a tenth of a dB of the curve). */
 const CURVE_STEPS = 16;
+/** The most ramps levelsExpression adds up in one sum: a curve's own. */
+const RAMPS_ADDED = CURVE_STEPS;
 /** @type {WeakMap<object, [number, number][]>} */
 const straightened = new WeakMap();
 
@@ -472,21 +474,31 @@ function straightLevels(levels) {
  * A volume over time, `[[seconds into the sound, level, curve?], …]` in order, as an ffmpeg expression of `u` (its
  * seconds): the first level before the first point, the last after the last, and between two the level's cube root
  * straight from one to the next, or its curve's way when the first names one (film-doc.mjs levelAt), heard as
- * straight steps on it (straightLevels), written as a sum of clamped ramps so a hundred points nest nothing.
- * Empty without points.
+ * straight steps on it (straightLevels), written as a sum of clamped ramps. ffmpeg nests a sum one level deeper with
+ * each term and refuses one of about a hundred ("Cannot allocate memory", with any amount of it free), which music
+ * that gives way to three stretches of speech has: a longer line is halved by time until each piece is a short sum,
+ * so a sample also asks for a few ramps only, however long the line. Empty without points.
  * @param {([number, number] | [number, number, string])[] | undefined} levels @param {string} u
  */
 export function levelsExpression(levels, u) {
   if (!levels?.length) return '';
   const roots = straightLevels(levels).map(([x, v]) => [x, Math.cbrt(v)]);
-  const terms = [];
-  for (let i = 1; i < roots.length; i++) {
-    const dy = roots[i][1] - roots[i - 1][1];
-    if (Math.abs(dy) < 1e-9) continue;
-    terms.push(`${dy < 0 ? '-' : '+'}${num(Math.abs(dy))}*clip((${u}-${num(roots[i - 1][0])})/${num(roots[i][0] - roots[i - 1][0])},0,1)`);
-  }
-  if (!terms.length) return num(levels[0][1]);
-  return `pow(${num(roots[0][1])}${terms.join('')},3)`;
+  if (roots.every(([, y]) => Math.abs(y - roots[0][1]) < 1e-9)) return num(levels[0][1]);
+  /** The line from its point `a` to its point `b`. @param {number} a @param {number} b @returns {string} */
+  const line = (a, b) => {
+    if (b - a > RAMPS_ADDED) {
+      const half = (a + b) >> 1;
+      return `if(lt(${u},${num(roots[half][0])}),${line(a, half)},${line(half, b)})`;
+    }
+    let sum = num(roots[a][1]);
+    for (let i = a + 1; i <= b; i++) {
+      const dy = roots[i][1] - roots[i - 1][1];
+      if (Math.abs(dy) < 1e-9) continue;
+      sum += `${dy < 0 ? '-' : '+'}${num(Math.abs(dy))}*clip((${u}-${num(roots[i - 1][0])})/${num(roots[i][0] - roots[i - 1][0])},0,1)`;
+    }
+    return sum;
+  };
+  return `pow(${line(0, roots.length - 1)},3)`;
 }
 
 /** A volume over time's level at `u` seconds into its sound: as levelsExpression says it (film-doc.mjs levelAt). */

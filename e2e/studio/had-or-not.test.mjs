@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'SKILLS', 'TRASH_DIR'];
 const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -30,7 +31,7 @@ const skill = (uid, more = {}) => ({ uid, name: uid.split('/')[1], as: uid.repla
   shown: { title: { en: uid.split('/')[1] }, summary: { en: 'Rain over a street at night' } }, ...more });
 
 /** Studio with one disabled skill, one to install, and enough results to exercise search beyond the first row. */
-async function open(t) {
+async function open(t, setup = signedInDesktop) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(async () => {
     // Skills reload in the background after an install or a change of page.
@@ -72,6 +73,7 @@ async function open(t) {
     if (what === 'installed') { const { off: _was, ...rest } = one; theirs.set(uid, { ...rest, installed: body.installed ?? body.on }); return route.fulfill({ json: { installed: body.installed ?? body.on } }); }
     return route.fallback();
   });
+  await setup?.(page);
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-navigation-column]').first().waitFor();
   /** to a page of the app, as the way back to it goes there */
@@ -228,7 +230,7 @@ test('an installed plugin opens in place and its details scroll in Tools', async
 });
 
 test('an editor OpenFilm comes with is taken out and installed again; a film\'s work with it is not touched', async (t) => {
-  const { page, errors, go } = await open(t);
+  const { page, errors, go } = await open(t, signedInDesktop);
   await go({ page: 'library', place: 'tools:editors', at: '' });
   const own = page.locator('[data-library-pane="tools"]'), canvas = own.locator('[data-bench-tile="canvas"]');
   await canvas.waitFor();

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const PHOTO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 const TEMPLATE = { id: 'openfilm/templates/trip.html', cid: 'template/trip', name: { en: 'Trip' }, description: {}, tags: [], cat: 'template', kind: 'group', slots: 3, durationMs: 9000, license: 'CC0-1.0', source: 'openfilm', bytes: 1, local: true };
@@ -31,16 +32,24 @@ after(async () => {
   await rm(scratch, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
 });
 
-/** Capture the first message of each film started from Home, with a fixed day for date-sensitive tools. */
 /** Two activities running and one that ended, as Studio gives them. */
 const ACTIVITIES = [['city-walk', 'City walk', true], ['beat-week', 'Beat week', true], ['first-light', 'First light', false]].map(([id, title, running]) => ({
   id, title: { en: title }, text: { en: `A week of ${title.toLowerCase()}` }, reward: { en: '500 credits' }, body: { en: '## How it goes\n\nMake a film and publish it.' },
   join: { by: 'film', label: {}, link: null }, tag: id, prizes: [], winners: [], closes: null, judging: 0, state: running ? 'on' : 'over', from: running ? '2026-11-10' : '2026-10-01', until: running ? '2026-11-17' : '2026-10-08', running, picture: true,
 }));
-/** `cards`: the two rows as the console has them; none: the app's own. */
-async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards = { tools: null, models: null }) {
+function signedInHome(t, { init, activities, cards } = {}) {
+  return home(t, undefined, init, activities, cards, page => signedInDesktop(page, { catalog: true }));
+}
+
+/** Capture each first message with a fixed day for date-sensitive tools.
+ * Home starts signed out. Without console cards it uses the app's own rows. */
+async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards = { tools: null, models: null }, setup) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
-  t.after(() => page.close());
+  t.after(async () => {
+    // Let handlers reading Studio's catalog finish before closing the page's request context.
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.close();
+  });
   await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
   page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
   const errors = [];
@@ -77,6 +86,7 @@ async function home(t, day = '2026-11-12', init, activities = ACTIVITIES, cards 
   await page.route('**/api/activities/*/picture', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }));
   await page.route('**/api/home-cards', (route) => route.fulfill({ json: cards }));
   await page.route('**/api/home-cards/*/picture', (route) => route.fulfill({ contentType: 'image/png', body: Buffer.from(PHOTO, 'base64') }));
+  await setup?.(page);
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-chat-home-page]').waitFor();
   return { page, errors, first: async () => (await (await page.waitForFunction(() => window.testOpened[0])).jsonValue())[2] };
@@ -370,11 +380,12 @@ test('what one brings is on one line over the words, by its kind, the rest of ma
 });
 
 test('the two rows are the ones OpenFilm chooses: its tools, then the models, with the names and pictures the console gives them', async t => {
-  const { page, errors } = await home(t);
-  await waitForRows(page);
+  const { page, errors } = await homeAtPrices(t, '2026-11-12', {});
   const [tools, models] = [await order(page, 'tools'), await order(page, 'models')];
-  assert.deepEqual(tools.slice(0, 3), ['scene:follow-video', 'connector:blender', 'connector:notion']);
-  assert.ok(tools.every(id => /^(scene|connector):/.test(id)) && tools.some(id => id.startsWith('connector:')), tools.join(' '));
+  assert.equal(tools.length, 16);
+  assert.deepEqual(tools.slice(0, 4), ['scene:follow-video', 'connector:blender', 'scene:footage-to-film', 'connector:notion']);
+  assert.deepEqual(tools.slice(-4), ['scene:product-ad', 'connector:libtv', 'scene:translate-video', 'connector:jianying']);
+  assert.ok(tools.every((id, i) => id.startsWith(i % 2 === 0 ? 'scene:' : 'connector:')), tools.join(' '));
   assert.ok(!tools.some(id => id.startsWith('scene:template-')), 'a template is no tool');
   /* those below their maker's price stand first, each saying so */
   const tagged = await page.locator('[data-tool-rail] [data-home-starter^="model:"]').evaluateAll(all => all.map(card => Boolean(card.querySelector('[data-offer]'))));
@@ -392,11 +403,10 @@ test('the two rows are the ones OpenFilm chooses: its tools, then the models, wi
   assert.equal(await page.locator('.of-menu').count(), 0);
   assert.deepEqual(errors, []);
 
-  const told = await home(t, undefined, undefined, undefined, {
+  const told = await homeAtPrices(t, '2026-11-12', {}, {
     tools: [{ id: 'scene:package-talk', title: { en: 'Your own talk' }, text: { en: 'A line at a time' }, picture: true }, { id: 'scene:gone', title: {}, text: {}, picture: false }, { id: 'scene:book', title: {}, text: {}, picture: false }, { id: 'scene:add-captions', title: {}, text: {}, picture: false }],
     models: null,
   });
-  await waitForRows(told.page).catch(() => {});
   await toolCard(told.page, 'scene:package-talk').waitFor();
   assert.deepEqual(await order(told.page, 'tools'), ['scene:package-talk', 'scene:add-captions'], 'what there is none of, and what is put away, is passed over');
   assert.match(await toolCard(told.page, 'scene:package-talk').innerText(), /Your own talk\s+A line at a time/);
@@ -537,12 +547,12 @@ test('the arrow keys go among the cards of the two rows without moving them', as
 });
 
 test('a saved background and what was put on the home by hand before stay off in both app modes', async (t) => {
-  const { page, errors } = await home(t, undefined, () => {
+  const { page, errors } = await signedInHome(t, { init: () => {
     if (window.top === window) localStorage.setItem('openfilm.chat-home', JSON.stringify({
       as: 3, things: ['scene:add-captions', 'words:Vertical', 'plugin:canva'], cardOrder: ['plugin:canva'], keeps: { 'words:Vertical': { name: 'Vertical', to: 'Vertical' } },
       look: { wall: 'fuji', under: true, frost: 80, top: 'clock', layout: 'cards' },
     }));
-  });
+  } });
   for (const mode of ['chat', 'studio']) {
     if (mode === 'studio') await page.locator('[data-app-mode-option="studio"]').click();
     await page.locator(`[data-app-mode="${mode}"]`).first().waitFor();
@@ -747,8 +757,65 @@ test('a slash or an at sign typed in the words asks the same cards, which take w
   assert.deepEqual(errors, []);
 });
 
+test('guests can browse public films and activities and choose what appears on Home', async t => {
+  const film = { id: 'test.harbour', owner: 'test', title: 'Harbour lights', category: 'music', shared: true, description: 'A film.', poster: null, video: null, url: '', videoOnly: true, duration: 30, segments: [] };
+  const { page, errors } = await home(t, undefined, undefined, ACTIVITIES, undefined, async page => {
+    await page.route('**/api/examples', route => route.fulfill({ json: { examples: [film] } }));
+  });
+  await waitForRows(page);
+  const open = page.locator('[data-home-inspiration] [data-inspiration-open]');
+  await open.waitFor();
+  assert.equal(await open.getAttribute('aria-label'), film.title);
+  await page.locator('[data-home-activity]').click();
+  await page.locator('[data-activity-page]').waitFor();
+  await page.locator('[data-community-bar] nav:visible > button[data-community-back]').click();
+  await page.locator('[data-home-customize]').click();
+  await page.locator('[data-part="shows"]').click();
+  for (const id of ['activities', 'tools', 'models', 'ideas']) {
+    assert.equal(await page.locator(`[data-home-part="${id}"] [role="switch"]`).getAttribute('aria-checked'), 'true');
+  }
+  const ideas = page.locator('[data-home-part="ideas"] [role="switch"]');
+  await ideas.click();
+  await open.waitFor({ state: 'detached' });
+  await ideas.click();
+  await page.keyboard.press('Escape');
+  await open.click();
+  await page.locator('[data-film-page="test.harbour"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('guests keep the local account and bell in the sidebar while signing in', async t => {
+  const privateReads = [];
+  const { page, errors } = await home(t, undefined, undefined, [], undefined, async page => {
+    const account = { source: null, account: null, others: [] };
+    const signingIn = { provider: 'openfilm', error: null, errorFor: null };
+    await page.route('**/api/providers/openfilm/account', route => route.fulfill({ json: { account, signingIn } }));
+    await page.route('**/api/providers', route => route.fulfill({ json: {
+      providers: [{ id: 'openfilm', name: 'OpenFilm', verbs: [], models: {}, ...account }], signingIn, catalog: {},
+    } }));
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname;
+      if (/^\/api\/community\/(notifications|submissions|social\/mine|profile)(\/|$)/.test(path)) privateReads.push(path);
+    });
+  });
+  const footer = page.locator('[data-navigation-footer]');
+  const account = footer.locator('[data-sidebar-account]');
+  await account.getByText('Local account', { exact: true }).waitFor();
+  assert.equal(await footer.locator('[data-sidebar-sign-in]').count(), 0);
+  await account.click();
+  const login = page.locator('[data-account-head="signed-out"] [data-account-row="sign-in"]');
+  assert.equal(await login.innerText(), 'Signing in…');
+  assert.ok(await login.isDisabled());
+  assert.equal(await page.locator('[data-account-row="studio"]').count(), 0);
+  await page.keyboard.press('Escape');
+  await footer.locator('button[aria-haspopup="dialog"]').click();
+  await page.locator('[data-notifications-panel]').waitFor();
+  assert.deepEqual(privateReads, []);
+  assert.deepEqual(errors, []);
+});
+
 test('on wide screens the tools and four columns of inspiration share a centered 1400px width', async t => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   /* a card is of another size while its row stands alone */
   await waitForRows(page);
   await page.setViewportSize({ width: 2560, height: 1352 });
@@ -782,7 +849,7 @@ test('on wide screens the tools and four columns of inspiration share a centered
 });
 
 test('each person says what stands on the home: a part put away takes no room, is remembered, and comes back', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   await waitForRows(page);
   const starters = page.locator('[data-home-starters]'), open = page.locator('[data-home-customize]'), part = (id) => page.locator(`[data-home-part="${id}"] [role="switch"]`);
   const shows = async () => { await open.click(); await page.locator('[data-part="shows"]').click(); await part('tools').waitFor(); };
@@ -970,7 +1037,7 @@ test('General settings and search omit the external agent timers', async (t) => 
 });
 
 test('a temporary picture error leaves the activity readable and its cover comes back without a reload', async (t) => {
-  const { page, errors } = await home(t, undefined, undefined, [ACTIVITIES[0]]);
+  const { page, errors } = await signedInHome(t, { activities: [ACTIVITIES[0]] });
   const requests = [];
   await page.route('**/api/activities/city-walk/picture*', (route) => {
     const url = new URL(route.request().url());
@@ -989,7 +1056,10 @@ test('a temporary picture error leaves the activity readable and its cover comes
 
 test('the console says which activities stand on the home and in what order, and one may be signed up for with one press', async (t) => {
   const walk = { ...ACTIVITIES[0], tag: null, join: { by: 'signup', label: { en: 'Save my seat' }, link: null } };
-  const { page, errors } = await home(t, undefined, undefined, [walk, ...ACTIVITIES.slice(1)], { tools: null, models: null, activities: ['first-light', 'beat-week', 'city-walk'] });
+  const { page, errors } = await signedInHome(t, {
+    activities: [walk, ...ACTIVITIES.slice(1)],
+    cards: { tools: null, models: null, activities: ['first-light', 'beat-week', 'city-walk'] },
+  });
   const activity = page.locator('[data-home-activity]'), join = page.locator('[data-activity-join="signup"]'), said = [];
   let stands = { joined: false, count: 1204 };
   await page.route('**/api/activities/city-walk/join', (route) => {
@@ -1005,14 +1075,11 @@ test('the console says which activities stand on the home and in what order, and
   await activity.click();
   await page.locator('[data-activity-page="city-walk"]').getByText('1,204 signed up').waitFor();
   assert.equal((await join.innerText()).trim(), 'Save my seat');
-  /* not signed in: that is asked for first, and nothing is sent */
-  await join.click();
-  await page.locator('[data-sign-in-ask="join"]').waitFor();
+  /* Reading the event never signs the viewer up. One press is enough after sign-in. */
   assert.deepEqual([...new Set(said)], ['GET']);
-  await page.locator('[data-sign-in-later]').click();
-  await page.evaluate(() => window.dispatchEvent(new CustomEvent('openfilm:account', { detail: 'viewer@example.com' })));
   await join.click();
   await page.locator('[data-joined]').getByText('Signed up').waitFor();
+  assert.equal(await page.locator('[data-sign-in-ask="join"]').count(), 0);
   await page.getByText('1,205 signed up').waitFor();
   await page.locator('[data-activity-leave]').click();
   await page.getByText('1,204 signed up').waitFor();
@@ -1020,8 +1087,30 @@ test('the console says which activities stand on the home and in what order, and
   assert.deepEqual(errors, []);
 });
 
+test('the first Film of the Week and Ambassador cards follow newer events and show just the category above the title', async t => {
+  const edition = (id, name) => ({ ...ACTIVITIES[0], id, title: { 'zh-CN': name } });
+  const week = edition('2026-12-25-film-of-the-week-1', '每周好片 第 1 期');
+  const ambassador = edition('2026-12-25-ambassador-1', 'OpenFilm 宣传官 第 1 期');
+  const next = edition('2027-01-01-ambassador-2', '新年宣传官 第 2 期');
+  const { page, errors } = await signedInHome(t, {
+    init: () => localStorage.setItem('openfilm.language', 'zh-CN'),
+    activities: [week, ambassador, next, ACTIVITIES[0]],
+    cards: { activities: [week.id, ambassador.id, 'city-walk'] },
+  });
+  const deck = page.locator('[data-home-activity]');
+  for (const id of [next.id, 'city-walk', week.id, ambassador.id]) {
+    await page.locator(`[data-home-activity="${id}"]`).waitFor();
+    const current = deck.locator(':scope > [aria-hidden="false"]');
+    assert.equal(await current.locator('span:has(svg)').first().textContent(), '创作活动');
+    if (id === ambassador.id) await current.getByText('OpenFilm 宣传官', { exact: true }).waitFor();
+    await deck.press('ArrowRight');
+  }
+  assert.equal(await deck.getAttribute('data-home-activity'), next.id);
+  assert.deepEqual(errors, []);
+});
+
 test('the activity deck stays put beside two rows of scrolling tools, and no card among them opens the catalog', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   await waitForRows(page);
   const starters = page.locator('[data-home-starters]');
   const rail = starters.locator('[data-tool-rail]');
@@ -1097,7 +1186,7 @@ test('the activity deck stays put beside two rows of scrolling tools, and no car
 });
 
 test('an activity opens its page, never a card to use; all of them are under Events, and with none the tools have the width', async t => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   await waitForRows(page);
   const activity = page.locator('[data-home-activity]'), at = page.locator('[data-activity-page]');
   assert.equal(await activity.getAttribute('data-home-activity'), 'city-walk');
@@ -1110,9 +1199,9 @@ test('an activity opens its page, never a card to use; all of them are under Eve
   await at.locator('[data-activity-join]').waitFor();
   await page.locator('[data-community-bar] nav:visible > button[data-community-back]').click();
   await at.waitFor({ state: 'detached' });
-  /* those that ended are kept with those running, left of the articles */
+  /* Events follows Recommended and includes both running and ended activities. */
   const ideas = page.locator('[data-home-inspiration]'), tabs = await ideas.locator('[data-inspiration-filter]').evaluateAll((all) => all.map((one) => one.dataset.inspirationFilter));
-  assert.equal(tabs.indexOf('activities'), tabs.indexOf('articles') - 1);
+  assert.deepEqual(tabs.slice(0, 2), ['recommended', 'activities']);
   await ideas.locator('[data-inspiration-filter="activities"]').click();
   assert.deepEqual(await ideas.locator('[data-inspiration-item]').evaluateAll((all) => all.map((one) => one.dataset.inspirationItem)), ACTIVITIES.map(({ id }) => `activity:${id}`));
   assert.match((await ideas.locator('[data-inspiration-item]').first().innerText()).replace(/\s+/g, ' '), /^5 days left City walk 500 credits$/);
@@ -1135,7 +1224,7 @@ test('an activity opens its page, never a card to use; all of them are under Eve
   assert.equal(await page.locator('[data-activity-join]').count(), 0, 'one that ended is not taken part in');
   assert.deepEqual(errors, []);
   /* none at all: no empty place for one */
-  const bare = await home(t, undefined, undefined, []);
+  const bare = await signedInHome(t, { activities: [] });
   await waitForRows(bare.page);
   assert.equal(await bare.page.locator('[data-home-activity]').count(), 0);
   const [all, shelf] = await Promise.all([bare.page.locator('[data-home-starters]'), bare.page.locator('[data-tool-rail]')].map((one) => one.boundingBox()));
@@ -1144,8 +1233,8 @@ test('an activity opens its page, never a card to use; all of them are under Eve
 });
 
 /** Home on that day, where OpenFilm's service says `told` of its prices, by model, and nothing of the others: what is on offer there today is not to decide a test. */
-async function homeAtPrices(t, day, told) {
-  const opened = await home(t, day);
+async function homeAtPrices(t, day, told, cards) {
+  const opened = await home(t, day, undefined, undefined, cards);
   await opened.page.route('**/api/providers', async (route) => {
     const res = await route.fetch(), state = await res.json();
     for (const all of Object.values(state.catalog)) for (const entry of all) {
@@ -1158,7 +1247,8 @@ async function homeAtPrices(t, day, told) {
     return route.fulfill({ response: res, json: state });
   });
   await opened.page.reload();
-  await waitForRows(opened.page);
+  if (cards?.tools) await rowCards(opened.page, 'models').first().waitFor();
+  else await waitForRows(opened.page);
   return opened;
 }
 
@@ -1207,7 +1297,7 @@ test('a featured tool previews its example without replacing the draft', async (
 });
 
 test('switching to Canvas keeps inspiration and the Chat draft without creating a project', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   const chat = page.locator('[role="tab"][data-home-mode="chat"]');
   const canvas = page.locator('[role="tab"][data-home-mode="canvas"]');
   const composer = page.locator('[data-chat-home-composer]');
@@ -1298,6 +1388,8 @@ test('a canvas can begin with a template, which the new project is told of', asy
 test('files dropped on the page bring what can be made of them, and go in with it', async (t) => {
   /* a template the console has among the cards */
   const { page, errors, first } = await home(t, undefined, undefined, undefined, { tools: [{ id: 'scene:template-trip', title: {}, text: {}, picture: false }, { id: 'scene:add-captions', title: {}, text: {}, picture: false }], models: null });
+  await toolCard(page, 'scene:template-trip').waitFor();
+  await rowCards(page, 'models').first().waitFor();
   await drop(page, ['one.png', 'two.png', 'three.png']);
   const hints = page.locator('[data-home-hints] [data-hint]');
   await hints.first().waitFor();
@@ -1352,6 +1444,42 @@ test('a skill of ours has its page among the tools, and asks for what is missing
   const { text } = await first();
   assert.ok(text.includes('light as a feather'), text);
   assert.match(text, /Wide/, 'and what was chosen');
+  assert.deepEqual(errors, []);
+});
+
+test('the recommended LibTV card requests sign-in and offers a read-only example in chat', async (t) => {
+  const { page, errors, first } = await home(t, undefined, () => {
+    const state = { id: 'libtv', connected: false, signingIn: false, expired: false, tools: [] };
+    const listeners = new Set();
+    window.testAsked = [];
+    window.testConnectors = {
+      list: async () => [{ ...state }],
+      onChange: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+      connect: async id => {
+        window.testAsked.push(id);
+        state.connected = true;
+        for (const listener of listeners) listener([{ ...state }]);
+        return { ok: true };
+      },
+    };
+  });
+  await toolCard(page, 'connector:libtv').click();
+  const detail = page.locator('[data-tool-page="connector:libtv"]');
+  assert.match(await detail.innerText(), /Generation can use LibTV credits/);
+  await detail.locator('[data-act="install"]').click();
+  await detail.locator('[data-use]').click();
+  assert.deepEqual(await page.evaluate(() => window.testAsked), ['libtv']);
+  await page.locator('[data-home-using="connector:libtv"]').waitFor();
+  await page.evaluate(() => {
+    window.testComposer.control.current = {
+      say: words => window.testComposer.onDraft({ text: words, words, skills: [] }),
+      focus: () => {},
+    };
+  });
+  await page.locator('[data-home-tray] [data-try]').first().click();
+  await page.waitForFunction(() => window.testComposer.draft.words);
+  await send(page);
+  assert.match((await first()).text, /List my LibTV projects without changing anything/);
   assert.deepEqual(errors, []);
 });
 
@@ -1446,6 +1574,7 @@ test('the window begins with making one like a video, opens a tool in its own pl
 
 test('a model pressed on the home is what the film being written is made with, one for each kind, and nothing is installed', async t => {
   const flash = 'model:volcengine/doubao-seedance-2-6-flash-261215', kling = 'model:fal/kling-4.5-preview', image = 'model:volcengine/doubao-seedream-5-5-261028';
+  const happy = 'model:openrouter/alibaba/happywan';
   const ready = async (route) => {
     const res = await route.fetch(), state = await res.json();
     for (const all of Object.values(state.catalog)) for (const entry of all) {
@@ -1460,13 +1589,16 @@ test('a model pressed on the home is what the film being written is made with, o
   await page.reload();
   await waitForRows(page);
   await write(page, 'A walk by the sea');
+  const brand = id => page.locator(`[data-home-using="${id}"] [data-face] [data-model-brand]`).getAttribute('data-model-brand');
   await toolCard(page, kling).click();
-  await page.locator(`[data-home-using="${kling}"]`).waitFor();
+  assert.equal(await brand(kling), 'kling');
   assert.equal(await page.locator('[data-tool-page], [aria-modal="true"], [data-provider-makes]').count(), 0);
   assert.match(await page.evaluate(() => window.testComposer.placeholder), /What should it show/);
   /* another of the kind takes its place; one that makes pictures stands beside it */
+  await toolCard(page, happy).click();
+  assert.equal(await brand(happy), 'wan');
   await toolCard(page, flash).click();
-  await page.locator(`[data-home-using="${flash}"]`).waitFor();
+  assert.equal(await brand(flash), 'bytedance');
   assert.equal(await page.locator(`[data-home-using="${kling}"]`).count(), 0);
   await toolCard(page, image).click();
   await page.locator(`[data-home-using="${image}"]`).waitFor();
@@ -1539,8 +1671,63 @@ test('Creative picks stays on one line with every category reachable and More in
   assert.deepEqual(errors, []);
 });
 
-test('Home opens More for the current tab and keeps each search and focus on return', async (t) => {
+test('switching a pinned Home category brings the new first row below the horizontal tabs', async t => {
   const { page, errors } = await home(t);
+  const kinds = ['lyric', 'drama', 'essay', 'ads', 'logo', 'vlog', 'recap'];
+  const examples = Array.from({ length: 56 }, (_, i) => ({
+    id: `test.pick${i}`, title: `Film ${i}`, categories: [kinds[i % kinds.length]], styles: ['anime'], owner: 'test', shared: true,
+    description: '', poster: null, video: null, duration: 30, segments: [],
+  }));
+  await page.route('**/api/examples', route => route.fulfill({ json: { examples } }));
+  await page.setViewportSize({ width: 980, height: 720 });
+  await page.reload();
+  const feed = page.locator('[data-home-inspiration]');
+  const strip = feed.locator('[data-inspiration-scroll]');
+  const first = feed.locator('[data-inspiration-open]').first();
+  await first.waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  await feed.evaluate(el => {
+    el.scrollIntoView({ block: 'start' });
+    el.closest('[data-scroller]').scrollBy({ top: 400, behavior: 'instant' });
+  });
+  await feed.locator('[data-pinned]').waitFor();
+  assert.ok((await first.boundingBox()).y < (await strip.boundingBox()).y);
+  await feed.locator('[data-inspiration-turn="next"]').click();
+  await page.waitForFunction(() => document.querySelector('[data-inspiration-scroll]').scrollLeft > 0);
+  await feed.locator('[data-inspiration-filter="category:fan"]').click();
+  await first.waitFor();
+  const row = await strip.boundingBox();
+  const film = await first.boundingBox();
+  assert.ok(film.y >= row.y + row.height && film.y < 720);
+  assert.deepEqual(errors, []);
+});
+
+test('Creative picks shows a tall cover and its preview whole in the card, never cut', async (t) => {
+  const { page, errors } = await signedInHome(t);
+  const tall = '<svg xmlns="http://www.w3.org/2000/svg" width="90" height="160"><rect width="90" height="160" fill="#c33"/></svg>';
+  await page.route('**/test-cover.svg', route => route.fulfill({ contentType: 'image/svg+xml', body: tall }));
+  await page.route('**/test-preview.mp4', route => route.fulfill({ status: 404, body: '' }));
+  const examples = [{ id: 'tall', title: 'A tall one', category: 'music', owner: 'test', shared: true, description: '', poster: '/test-cover.svg', video: '/test-preview.mp4', duration: 30, segments: [] }];
+  await page.route('**/api/examples', route => route.fulfill({ json: { examples } }));
+  await page.reload();
+  const card = page.locator('[data-home-inspiration] [data-inspiration-open][aria-label="A tall one"]');
+  const cover = card.locator('img[data-loaded]').first();
+  await cover.waitFor();
+  const drawn = el => { const { objectFit, backgroundColor } = getComputedStyle(el), { width, height } = el.getBoundingClientRect(); return [objectFit, backgroundColor, Math.round(width / height * 9)]; };
+  assert.deepEqual(await cover.evaluate(drawn), ['contain', 'rgb(0, 0, 0)', 16]);
+  await card.hover();
+  await card.locator('video').waitFor({ state: 'attached' });
+  assert.deepEqual(await card.locator('video').evaluate(drawn), ['contain', 'rgb(0, 0, 0)', 16]);
+  /* a creator's small pictures side by side still fill their places */
+  await page.locator('[data-inspiration-filter="creators"]').click();
+  const small = page.locator('[data-inspiration-item="creator:test"] [data-inspiration-open] > span:first-child img').first();
+  await small.waitFor({ state: 'attached' });
+  assert.equal(await small.evaluate(el => getComputedStyle(el).objectFit), 'cover');
+  assert.deepEqual(errors, []);
+});
+
+test('Home opens More for the current tab and keeps each search and focus on return', async (t) => {
+  const { page, errors } = await signedInHome(t);
   const examples = [
     { id: 'harbour', title: 'Harbour lights', category: 'music' },
     { id: 'sunrise', title: 'Sunrise', category: 'music' },
@@ -1598,7 +1785,7 @@ test('Home opens More for the current tab and keeps each search and focus on ret
 });
 
 test('films are sorted in two levels: a group, its kinds and a style, on Home and on the Films page, not on a film\'s own page', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   const examples = [
     { id: 'test.paper', title: 'Paper town', category: 'music', categories: ['animated-mv', 'essay'], styles: ['papercraft', 'illustration'] },
     { id: 'test.words', title: 'Words of a song', category: 'music', categories: ['lyric'], styles: ['anime'] },
@@ -1613,7 +1800,7 @@ test('films are sorted in two levels: a group, its kinds and a style, on Home an
   const kinds = place => place.locator('[data-film-kinds] [data-film-kind]').evaluateAll(all => all.map(one => one.dataset.filmKind));
   await inspiration.locator('[data-inspiration-filter="category:styles"]').waitFor();
   assert.deepEqual(await inspiration.locator('[data-inspiration-filter]').evaluateAll(all => all.map(one => one.dataset.inspirationFilter)),
-    ['recommended', 'category:styles', 'category:music', 'category:learning', 'activities', 'articles', 'creators', 'benchmark'], 'only the groups some film is of');
+    ['recommended', 'activities', 'category:styles', 'category:music', 'category:learning', 'articles', 'creators', 'benchmark'], 'only the groups some film is of');
   assert.equal(await inspiration.locator('[data-film-kinds]').count(), 0, 'no second level while nothing is chosen');
   await inspiration.locator('[data-inspiration-filter="category:music"]').click();
   assert.deepEqual([await shown(), await kinds(inspiration)], [['Paper town', 'Words of a song', 'Sorted before'], ['', 'animated-mv', 'lyric']]);
@@ -1644,7 +1831,7 @@ test('films are sorted in two levels: a group, its kinds and a style, on Home an
 });
 
 test('Home offers inspiration and Projects keeps every project regardless of old shelf preferences', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   const make = async (name) => (await (await fetch(`${studio.origin}/api/projects`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': studio.key }, body: JSON.stringify({ name }) })).json()).project;
   const project = await make('By the sea');
   const browser = page.locator('[data-projects-page] [data-project-browser]');
@@ -1802,7 +1989,7 @@ test('Projects scrolls through square covers and searches beyond the first sixte
 });
 
 test('changing between chat and canvas moves nothing under them, whatever is written or picked and however wide the window', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await signedInHome(t);
   const at = () => page.evaluate(() => ['[data-home-words]', '[data-home-mode]', '[data-home-starters]', '[data-home-inspiration]'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().top * 10) / 10).concat(document.querySelector('[data-chat-home] [data-scroller]').scrollTop));
   /* four frames drawn, however long the computer takes over them */
   const drawn = () => page.evaluate(() => new Promise((done) => { let left = 4; const next = () => (left-- ? requestAnimationFrame(next) : done()); next(); }));
@@ -1821,8 +2008,15 @@ test('changing between chat and canvas moves nothing under them, whatever is wri
     assert.deepEqual(await at(), before, `${name}: and back`);
   };
   await page.locator('[data-home-starters]').waitFor();
-  for (const [width, height] of [[1400, 900], [1000, 760], [700, 760]]) { await page.setViewportSize({ width, height }); await still(`${width}`); }
+  await page.locator('[data-home-inspiration]').waitFor();
+  const wide = () => page.locator('[data-chat-home]').evaluate((el) => el.getBoundingClientRect().width);
   await page.setViewportSize({ width: 1400, height: 900 });
+  await still('1400');
+  const full = await wide();
+  for (const [width, height] of [[1000, 760], [700, 760]]) { await page.setViewportSize({ width, height }); await still(`${width}`); }
+  await page.setViewportSize({ width: 1400, height: 900 });
+  /* the sidebar comes back a moment after the window is wide again, and the title's size goes by the width left beside it */
+  await page.waitForFunction((was) => document.querySelector('[data-chat-home]').getBoundingClientRect().width === was, full);
   await drop(page, ['fabric.png']);
   await page.locator('[data-held-file="fabric.png"]').waitFor();
   await still('a picture held');

@@ -26,7 +26,7 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 
 import { useLanguage, useT } from 'openfilm/studio/react';
-import { CODEC_LABEL, coversApi, coverThumb, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
+import { announceDeliveryLoudness, CODEC_LABEL, coversApi, coverThumb, DELIVERY_LOUDNESS, EXPORT_ALPHA_CODECS, exportCaptions, exportEstimateBytes, exportFilmPixels, exportFramedDims, exportGifDims, exportGifEstimateBytes, exportPreset, exportPresetsFor, exportProjectSizes, exportSettings, FILM_FRAME_IDS, filmFrameBox, filmFrameRatio, formatBytes, formatFilmTime, formatTimecode, FRAME_RATES, keptLoudness, probeFps, PROJECT_PARTS, rangeMarks, sizeTargetBitrate, snapToFrame, sizeTargetLeast, stageRatioName, startExports, TARGET_CODECS, TARGET_MBPS, targetAudioBps, targetEstimateBytes, type CoverInfo, type ExportCapabilities, type ExportJob, type ExportQuality, type ExportRequest, type ExportVideoCodec, type FilmFrameBox, type FilmFrameFill, type FilmFrameId, type NleAlpha, type ProjectPart, type ProjectSizes, listExports } from '@openfilm/film/page';
 import { type FilmRange } from '@openfilm/film/page';
 import { appHost as studioHost, pickFolder, shareFilm, usePart } from 'openfilm/studio';
 import { LARGE_DIALOG_BACKDROP, LARGE_DIALOG_SURFACE, MenuSelect, Popover, type MenuChoice, type MenuGroup } from 'openfilm/studio/ui';
@@ -39,7 +39,6 @@ import { applyRangeDelivery, missingExportMedia, type MissingMediaClip, EXPORT_R
 import { capCutDraftHints, DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportElsewhere, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
-import { announceDeliveryLoudness, DELIVERY_LOUDNESS, keptLoudness } from '../../lib/delivery-loudness';
 import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
 import capcutIcon from '../../assets/editors/capcut.png';
 import finalcutIcon from '../../assets/editors/finalcut.png';
@@ -127,7 +126,7 @@ interface Settings {
   gif: { width: number; fps: number; frame: FrameChoice; fill: FilmFrameFill };
   /** `source`: a block's clip id, or the whole film. */
   alpha: { codec: ExportVideoCodec; source: string; shortEdge: number; scale: number; fps: number | 'source'; audio: boolean };
-  /** `loudness`: the mix's, as a video's (lib/delivery-loudness); the stems stay as they are */
+  /** `loudness`: the mix's, as a video's (the film library's lib/delivery-loudness); the stems stay as they are */
   audio: { format: 'wav' | 'm4a' | 'mp3'; mix: boolean; stems: boolean; loudness: number | null; loudnessChosen?: boolean };
   /** For an editing program: the sound as clips or as mixed stems. */
   /** the app it is for: `draft` 剪映 (in Chinese) or CapCut (elsewhere), the same draft; `auto`: the draft when that app

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { connectOf, keyOf, otherWayOf, pickOf, resolvePick, wayOf, type CatalogModel } from './models.ts';
+import { connectOf, keyOf, modelBrand, otherWayOf, pickOf, resolvePick, wayOf, type CatalogModel } from './models.ts';
 import type { ProvidersState } from './providers.ts';
 
 const v4: CatalogModel = { key: 'elevenlabs/eleven_v4', name: 'Eleven v4', maker: 'elevenlabs', recommended: true, ways: [
@@ -13,6 +13,26 @@ const state = {
   catalog: { tts: [v4, tts2] },
   defaults: { tts: { key: v4.key, via: 'elevenlabs', model: 'eleven_v4', chosen: false } },
 } as unknown as ProvidersState;
+
+test('a media model keeps its brand across services, versions and payment methods', () => {
+  const families = {
+    bytedance: ['volcengine/doubao-seedance-2-6-flash-261215', 'openrouter/bytedance/seedance-2.6', 'fal/seedance-2.0', 'openrouter/bytedance-seed/seedream-5-0-pro', 'volcengine/doubao-seed-audio-1-5-261128'],
+    wan: ['openrouter/alibaba/happywan', 'fal/alibaba/happywan', 'fal/alibaba/happy-wan', 'openrouter/alibaba/wan-3.0'],
+    kling: ['fal/kling-4.5-preview', 'openfilm/fal/kling-o3-edit'],
+    muse: ['openrouter/meta/muse-video-2', 'fal/meta/muse-video-2'],
+    hailuo: ['openrouter/minimax/hailuo-3', 'inworld/minimax-h3-turbo', 'fal/minimax-h3-max-recast'],
+    openai: ['openai/gpt-image-2.6-flare', 'openrouter/openai/gpt-image-2.6-flare'],
+    flux: ['fal/fal-ai/flux-2-pro', 'openrouter/black-forest-labs/flux-3-image'],
+    gemini: ['google/gemini-omni-1.2-flash', 'openrouter/google/gemini-3-pro-image'],
+    nanobanana: ['google/gemini-nano-banana-3', 'openrouter/google/gemini-nano-banana-2.1'],
+    stability: ['fal/fal-ai/stable-audio-25/text-to-audio'],
+    elevenlabs: [keyOf('elevenlabs', 'eleven_v4'), keyOf('openfilm', 'elevenlabs/eleven_v4')],
+  };
+  for (const [brand, keys] of Object.entries(families)) for (const key of keys) assert.equal(modelBrand(key), brand, key);
+  assert.equal(modelBrand('openrouter/other/wander'), null);
+  assert.equal(modelBrand('fal/fal-ai/unknown'), null);
+  assert.equal(modelBrand('brave'), 'brave', 'a service listed on its own');
+});
 
 test('a place\'s pick: the model it names, the way it names while that runs; else the default', () => {
   assert.equal(keyOf('openfilm', 'elevenlabs/eleven_v4'), keyOf('elevenlabs', 'eleven_v4'));

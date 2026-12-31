@@ -129,7 +129,7 @@
 
 .field { display: flex; flex-direction: column; gap: 8px; }
 .field > span { color: var(--text-faint); font-size: 12px; }
-.field input { height: 34px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; }
+.field input { min-width: 0; max-width: 100%; height: 34px; padding: 0 10px; border: 0; border-radius: 8px; outline: 0; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; }
 .field input:focus { box-shadow: 0 0 0 1.5px var(--accent); }
 .field textarea { min-height: 58px; padding: 8px 10px; border: 0; border-radius: 8px; outline: 0; resize: vertical; background: var(--bg-field); color: var(--text); font: inherit; font-size: 13px; line-height: 1.5; }
 .field textarea:focus { box-shadow: 0 0 0 1.5px var(--accent); }

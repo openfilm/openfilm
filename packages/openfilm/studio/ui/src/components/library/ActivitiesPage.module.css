@@ -3,7 +3,7 @@
 .column { box-sizing: border-box; width: 100%; max-width: 1240px; margin-inline: auto; padding: 20px 32px 96px; }
 .head h1 { margin: 0; font-size: 30px; font-weight: 600; line-height: 40px; }
 .head p { margin: 6px 0 0; color: var(--text-muted); font-size: 15px; line-height: 24px; }
-.column > section { margin-top: 44px; container: activities / inline-size; }
+.column > section, .history { margin-top: 44px; container: activities / inline-size; }
 .column > .on { display: grid; gap: 20px; margin-top: 28px; }
 .column h2 { margin: 0 0 16px; font-size: 18px; font-weight: 600; line-height: 26px; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 16px; }

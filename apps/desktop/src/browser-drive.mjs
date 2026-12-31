@@ -423,6 +423,15 @@ export function parseKey(combo, { mac = process.platform === 'darwin' } = {}) {
   return { ...def, modifiers, commands };
 }
 
+/** Only the driver's own failures may supply a reason for the chat. */
+export class DriverError extends Error {
+  /** @param {'tabGone' | 'timeout' | 'covered' | 'moved' | 'notReady'} reason @param {string} message */
+  constructor(reason, message) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
 /**
  * The driver of one tab's page. `contents`: its WebContents (or what stands in for it in a test).
  * @param {any} contents
@@ -452,10 +461,10 @@ export function driverOf(contents) {
 
   /** One of the isolated world's functions, with its arguments. */
   async function page(/** @type {string} */ fn, /** @type {any} */ args = {}) {
-    if (contents.isDestroyed()) throw new Error('The tab is gone.');
+    if (contents.isDestroyed()) throw new DriverError('tabGone', 'The tab is gone.');
     /* a page that goes somewhere else meanwhile may never answer */
     let timer;
-    const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('The page did not answer (it may be loading). Wait for it, then try again.')), PAGE_MS); });
+    const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new DriverError('timeout', 'The page did not answer (it may be loading). Wait for it, then try again.')), PAGE_MS); });
     try {
       return await Promise.race([contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `${PAGE};globalThis.__openfilmDrive.${fn}(${JSON.stringify(args)})` }], false), late]);
     } finally { clearTimeout(timer); }
@@ -499,7 +508,7 @@ export function driverOf(contents) {
       for (let n = 1; n <= count; n++) {
         if (ref) {
           const p = await page('point', { ref, scroll: false });
-          if (p.over || p.x !== x || p.y !== y) throw new Error('The target moved or was covered. Read the page again before clicking.');
+          if (p.over || p.x !== x || p.y !== y) throw new DriverError(p.over ? 'covered' : 'moved', 'The target moved or was covered. Read the page again before clicking.');
         }
         check();
         await mouse({ type: 'mousePressed', x, y, button, clickCount: n, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 4, modifiers });
@@ -539,7 +548,7 @@ export function driverOf(contents) {
     async screenshot({ hidden = false } = {}) {
       const size = await page('view');
       const image = await contents.capturePage(undefined, { stayHidden: hidden, stayAwake: true });
-      if (!image || image.isEmpty()) throw new Error('The page has not been drawn yet. Wait for it to load, then try again.');
+      if (!image || image.isEmpty()) throw new DriverError('notReady', 'The page has not been drawn yet. Wait for it to load, then try again.');
       const width = Math.max(1, Number(size?.width) || image.getSize().width);
       const height = Math.max(1, Number(size?.height) || image.getSize().height);
       const fit = Math.min(1, SHOT_MOST / Math.max(width, height));

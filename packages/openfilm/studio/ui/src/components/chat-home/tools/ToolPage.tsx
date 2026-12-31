@@ -51,7 +51,7 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
     ['sort', connector ? t(`libraryPage.con_${tools.purposeOf(thing)}`) : t(`assetDrawer.skillCat_${tools.sortOf(thing)}`)],
     connector ? ['login', t(`homeTools.login_${login}`)] : ['scripts', about?.scripts ? fillIn(t('homeTools.withScripts'), { n: about.scripts }) : t('homeTools.noScripts')],
   ] satisfies [string, string][]).filter(([, fact]) => fact);
-  const tell = (lines: typeof said) => <div className={css.says}>{lines.slice(0, 4).map(({ say, does }) => <button key={say} type="button" data-say="" disabled={act.what !== 'use'} onClick={() => doing.use(thing, say)}>{say}{does ? <small>{does}</small> : null}</button>)}</div>;
+  const tell = (lines: typeof said) => <div className={css.says}>{lines.slice(0, 4).map(({ say, does }) => <button key={say} type="button" data-say="" disabled={thing.kind !== 'scene' && act.what !== 'use'} onClick={() => doing.use(thing, say)}>{say}{does ? <small>{does}</small> : null}</button>)}</div>;
   return (
     <div className={css.page} data-tool-page={thing.id}>
       <div className={css.head}>

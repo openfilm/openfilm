@@ -32,6 +32,7 @@ test("Studio lists OpenFilm's own skills first, in their order, installed, and o
     ['openfilm/baidu-netdisk', undefined, true], ['openfilm/iqiyihao', undefined, true], ['openfilm/wecom', undefined, true],
     ['openfilm/unreal-engine', undefined, true], ['openfilm/unity', undefined, true], ['openfilm/houdini', undefined, true],
     ['openfilm/godot', undefined, true], ['openfilm/after-effects', undefined, true], ['openfilm/premiere-pro', undefined, true], ['openfilm/capcut', undefined, true], ['openfilm/computer', undefined, true],
+    ['openfilm/libtv', undefined, true],
   ], 'the browser and the connectors that bring a skill (to an app on this computer, through a company’s command line) not got yet: their skills listed, given to no agent');
   assert.equal(core[0].shown.title['zh-CN'], '影片');
   assert.deepEqual(skills.slice(0, core.length), core, 'OpenFilm’s own skills precede the library’s');

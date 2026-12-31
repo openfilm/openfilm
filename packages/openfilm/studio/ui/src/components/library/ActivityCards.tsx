@@ -16,9 +16,6 @@ export function ActivityName({ activity }: { activity: Activity }) {
   return edition ? <>{name} <small>{edition}</small></> : name;
 }
 
-/** Any words in the events' own lettering. */
-export const Lettered = ({ children }: { children: string }) => <span className={styles.lettering}><span>{children}</span></span>;
-
 /** Its name in the events' own lettering. `lines`: as a poster has it, in two lines; else in one, as long as there is room. */
 export function ActivityTitle({ activity, lines = false }: { activity: Activity; lines?: boolean }) {
   const title = inLanguage(activity.title, useLanguage()), poster = letteredOf(activity.id, title);

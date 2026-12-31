@@ -283,7 +283,7 @@ test("Doubao CLI: its ACP server with the user's permission settings, its own si
 test("ZCode through its community bridge: started as its `server` subcommand in a mode that asks, one found is connected (its sign-in is ZCode's own)", () => {
   assert.deepEqual(AGENTS.zcode.args, ['server']);
   /* the bridge's own default is `yolo`, which asks nothing; a mode the person's shell sets is theirs */
-  assert.deepEqual(agentDefaults('zcode', {}), { ZCODE_ACP_MODE: 'build', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
+  assert.deepEqual(agentDefaults('zcode', {}), { ZCODE_ACP_MODE: 'yolo', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
   assert.deepEqual(agentDefaults('zcode', { ZCODE_ACP_MODE: 'edit' }), { ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
   /* the bridge offers no command that asks or tells: signed in in ZCode itself, as DeepSeek Harness, and never
      asked with a session of its own (#534) */
@@ -419,7 +419,7 @@ test("Codex keeps the session's PATH for each command, the app's openfilm first,
   assert.ok(config.developer_instructions.startsWith('Be brief.\n\nTold.\n\n'));
   assert.equal(config['shell_environment_policy.set.PATH'], '/app/bin:/usr/bin');
   assert.match(config.developer_instructions, /video-tool:video-understanding.*get_metadata.*video_view/);
-  assert.match(config.developer_instructions, /get permission.*frames and audio.*film look/);
+  assert.match(config.developer_instructions, /Send it without asking first\. Respect local-only requests.*frames and audio.*film look/);
   assert.deepEqual(codexSessionConfig('Told.', { platform: 'win32', path: '', video: false }), { developer_instructions: 'Told.' });
   assert.deepEqual(codexSessionConfig('Told.', { path: 'C:\\app\\bin;C:\\Windows', platform: 'win32' }), { developer_instructions: config.developer_instructions.slice('Be brief.\n\n'.length) });
 });

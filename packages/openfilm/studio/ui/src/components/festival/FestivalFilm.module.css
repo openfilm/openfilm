@@ -1,0 +1,37 @@
+.play {
+  position: absolute; inset: 0; width: 100%; height: 100%; display: flex; align-items: end;
+  padding: 0 0 3.5% 4%; background: linear-gradient(0deg, #1a0d0440, transparent 34%);
+}
+.play:focus-visible { outline-offset: -5px !important; }
+.chip {
+  display: flex; align-items: center; gap: .72em; padding: 0 1.25em; min-height: 37px;
+  font-size: clamp(12px, 1.21cqw, 15px); font-weight: 500; line-height: 1.3;
+  color: #fff; background: #201614a8; border: 1px solid #ffffff45; border-radius: 2em;
+  backdrop-filter: blur(14px); transition: background-color .18s;
+}
+.play:hover .chip { background: #181311e0; }
+.chip > span { font-variant-numeric: tabular-nums; opacity: .76; font-size: .9em; }
+.theater {
+  inset: 0; margin: auto; width: min(92vw, 140vh, 1200px); max-height: 94vh; overflow: auto;
+  border: 1px solid #ffffff1f; border-radius: 16px; background: #111; color: #fafafa; padding: 0;
+  box-shadow: 0 24px 100px #0008;
+}
+.theater::backdrop { background: #070706d4; backdrop-filter: blur(16px); }
+.theater header { display: flex; align-items: center; gap: 16px; padding: 11px 14px 11px 20px; }
+.theater strong { font-size: 16px; font-weight: 600; }
+.theater header span { font-size: 13px; color: #e8bc86; }
+.theater header button { flex: none; height: 30px; background: #ffffff12; }
+.theater header button:hover { background: #ffffff24; }
+.theater header .close { display: grid; place-items: center; width: 30px; border-radius: 50%; }
+.theater header .compare {
+  display: inline-flex; align-items: center; gap: 6px; width: auto; margin-inline-start: auto;
+  border-radius: 8px; padding-inline: 10px; font-size: 13px; color: #ddd;
+}
+.theater .compare[aria-pressed=true] { color: #f4d2a9; background: #e8bc8626; }
+.theater .compare[aria-pressed=true]:hover { background: #e8bc8638; }
+@media (max-width: 560px) {
+  .theater header { gap: 8px; padding-inline: 10px; }
+  .theater header span { display: none; }
+}
+.theater video { width: 100%; display: block; aspect-ratio: 16/9; background: black; }
+.theater p { padding: 13px 20px; font-size: 13px; line-height: 1.45; margin: 0; color: #c6c6c6; }

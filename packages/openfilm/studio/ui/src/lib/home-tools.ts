@@ -3,7 +3,7 @@
  * installed, what each is starred as, which were used last, and in what order a search finds them. All of it is pure but
  * for the lists kept in this browser; home-tools.test.ts runs it.
  */
-import { COMMON_SCENES, homePage, isThing, type ThingId } from './home-page.ts';
+import { FIRST, homePage, isThing, type ThingId } from './home-page.ts';
 import { kept } from './sidebar-state.ts';
 
 export const TOOL_KINDS = ['skills', 'connectors', 'voices'] as const;
@@ -34,8 +34,8 @@ export function parseStandings(raw: string | null): Standings {
 }
 const STANDINGS_KEY = 'openfilm.installed-tools';
 export const ownTools = kept<Standings>(STANDINGS_KEY, parseStandings, JSON.stringify);
-/** One of OpenFilm's own skills as it stands; those most come for are installed from the start. */
-export const standingOf = (all: Standings, id: ThingId): Standing => all[id] ?? (COMMON_SCENES.includes(id) ? 'on' : 'gone');
+/** One of OpenFilm's own skills as it stands: from the start only the one that makes one like any video is on. */
+export const standingOf = (all: Standings, id: ThingId): Standing => all[id] ?? (id === FIRST ? 'on' : 'gone');
 export const standAs = (id: ThingId, how: Standing): void => ownTools.set({ ...ownTools.get(), [id]: how });
 /** From before there was anything to install: what one used or put on the home is installed. Once. */
 export const installedBefore = (used: readonly ThingId[], pinned: readonly ThingId[]): Standings => Object.fromEntries([...used, ...pinned].filter((id) => id.startsWith('scene:')).map((id) => [id, 'on' as const]));

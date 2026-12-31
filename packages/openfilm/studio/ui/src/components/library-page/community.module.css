@@ -30,7 +30,7 @@
 }
 .pack b, .pack small, .file > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pack b, .pack small { margin: 0 40px 0 2px; }
-.pack b { margin-top: 10px; font-size: 14px; font-weight: 550; line-height: 20px; }
+.pack b { margin-top: 10px; font-size: 14px; font-weight: 600; line-height: 20px; }
 .pack small { margin-top: 2px; font-size: 12px; line-height: 17px; color: var(--text-muted); }
 .save { position: absolute; right: 0; bottom: 5px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 84%, transparent); }
 .save:hover { background: var(--bg-pressed); color: var(--text); }

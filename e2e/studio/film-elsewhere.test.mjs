@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
 test('a film names where else it can be watched, as it is published and as it is edited, and its page leads there', { timeout: 120_000 }, async () => {
@@ -19,6 +20,7 @@ test('a film names where else it can be watched, as it is published and as it is
   for (const name of names) process.env[name] = join(scratch, name);
   let studio, browser;
   try {
+    await signedInStudio(scratch, saved);
     const root = join(process.env.OPENFILM_LIBRARY, 'Rain');
     await mkdir(join(root, 'assets'), { recursive: true });
     await writeFile(join(root, 'assets', 'sky.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="360"><rect width="640" height="360" fill="#369"/></svg>');
@@ -46,6 +48,7 @@ test('a film names where else it can be watched, as it is published and as it is
         return route.fulfill({ status: 422, json: { error: 'not today' } });
       });
     }
+    await signedInDesktop(page);
     await page.goto(`${studio.origin}/projects/${project.id}?key=${studio.key}`);
     await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
     const show = (tab) => page.evaluate((to) => window.studioCommand({ type: 'show-examples', open: { kind: 'community', tab: to } }), tab);

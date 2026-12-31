@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { COMMON_SCENES } from './home-page.ts';
 import { besideTop, found, headingFor, installedBefore, parseRecent, parseStandings, standingOf, starOf, withRecent } from './home-tools.ts';
 
 test('a tool is starred as the same thing wherever it is', () => {
@@ -37,8 +38,8 @@ test('a pointer on its way to the card beside the list is told from one going do
   assert.equal(headingFor({ x: 230, y: 100 }, { x: 200, y: 105 }, { edge: 0, top: 0, bottom: 300, left: true }), true);
 });
 
-test('the few most used are installed from the start, the others once they are; what was used before counts as installed', () => {
-  assert.equal(standingOf({}, 'scene:follow-video'), 'on');
+test('one is installed from the start, the others once they are; what was used before counts as installed', () => {
+  assert.deepEqual(COMMON_SCENES.filter((id) => standingOf({}, id) === 'on'), ['scene:follow-video']);
   assert.equal(standingOf({}, 'scene:birthday-wishes'), 'gone');
   const kept = parseStandings('{"scene:follow-video":"gone","scene:birthday-wishes":"off","nothing":"on","scene:explain-why":"maybe"}');
   assert.deepEqual(kept, { 'scene:follow-video': 'gone', 'scene:birthday-wishes': 'off' });

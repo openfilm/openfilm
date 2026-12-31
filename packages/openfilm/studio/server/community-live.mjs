@@ -10,6 +10,7 @@
  *   social         `{ ids, items? }`: likes, comments or remixes changed on these entries (`*`: any), `items` their
  *                  counts now
  *   notifications  `{ unread }`: the account's own, one more or some read elsewhere
+ *   badges         `{}`: refresh the owner's receipt inbox
  *   submissions    `{}`: one of the account's submissions changed state (approved, declined, taken down)
  *
  * Studio tells its pages each (server.mjs), which then read again only what changed, instead of asking every few
@@ -76,6 +77,7 @@ export function sseReader(on) {
  * Listens to the Community's changes until stopped.
  * @param {{
  *   key: () => Promise<string | null>,
+ *   signedInOnly?: boolean,
  *   told: (heard: Heard) => void,
  *   changed?: (state: LiveState) => void,
  *   fetch?: typeof fetch,
@@ -83,7 +85,7 @@ export function sseReader(on) {
  *   wait?: (ms: number, signal: AbortSignal) => Promise<void>,
  * }} o
  */
-export function startCommunityLive({ key, told, changed = () => {}, fetch: get = serviceFetch, base = communityService, wait = pause }) {
+export function startCommunityLive({ key, signedInOnly = false, told, changed = () => {}, fetch: get = serviceFetch, base = communityService, wait = pause }) {
   /** @type {LiveState} */
   let state = { live: false, signedIn: false };
   let stopped = false;
@@ -119,11 +121,15 @@ export function startCommunityLive({ key, told, changed = () => {}, fetch: get =
     const k = await key().catch(() => null);
     if (k !== refused) refused = null;
     keyed = k === refused ? null : k;
+    if (signedInOnly && !keyed) {
+      set({ live: false, signedIn: false });
+      return { status: 0, lasted: 0 };
+    }
     const began = Date.now();
     /** @type {Response} */
     let res;
     try {
-      res = await get(`${base()}/v1/community/events?with=award`, {
+      res = await get(`${base()}/v1/community/events?with=award,contest`, {
         signal: control.signal, cache: 'no-store', redirect: 'error',
         headers: { accept: 'text/event-stream', ...(keyed ? { authorization: `Bearer ${keyed}` } : {}) },
       });
@@ -139,7 +145,7 @@ export function startCommunityLive({ key, told, changed = () => {}, fetch: get =
     const read = sseReader(({ event, data }) => {
       if (event === 'retry') { retryMs = Math.min(Math.max(Number(data) || 10_000, 1000), MOST_WAIT_MS); return; }
       if (event === 'hello') set({ live: true, signedIn: Boolean(data?.signedIn) });
-      told({ event, data });
+      if (!control.signal.aborted) told({ event, data });
     });
     const decoder = new TextDecoder();
     try {
@@ -161,10 +167,11 @@ export function startCommunityLive({ key, told, changed = () => {}, fetch: get =
       if (stopped) break;
       /** @type {number} */
       let ms;
+      if (status === 401) refused = keyed;
       if (soon) { ms = 0; soon = false; }
       else if (status === 404) { ms = ABSENT_MS; failures = 0; }
       /* a key the service does not take (signed out elsewhere): opened again without it in a moment */
-      else if (status === 401) { ms = 1000; refused = keyed; failures += 1; }
+      else if (status === 401) { ms = 1000; failures += 1; }
       else if (status === 200 && lasted > 60_000) { ms = 1000 + Math.random() * 4000; failures = 0; }
       else { failures += 1; ms = Math.min(retryMs * 2 ** Math.min(failures - 1, 3), MOST_WAIT_MS) * (0.75 + Math.random() * 0.5); }
       const control = new AbortController();

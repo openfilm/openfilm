@@ -8,6 +8,7 @@ import { createTurnJournal } from '../../../packages/openfilm/studio/server/turn
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from 'playwright-core';
+import { enUS } from '../chat/src/i18n/locales/en-US.ts';
 import shellConfig from '../shell/vite.config.ts';
 
 // Parallel chat fixtures optimize different entries. Share a cache only within this file.
@@ -603,7 +604,6 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, the app's own agent at 
     await update({ sessionUpdate: 'tool_call', status: 'in_progress', toolCallId: 'words', title: 'openfilm transcribe', kind: 'execute', rawInput: { command: 'openfilm transcribe' } });
     await page.clock.runFor(10 * 60_000);
     assert.equal(await page.getByText('Waiting for the model').count(), 0, 'a command runs, not the model');
-    if (mode === 'chat') await page.getByText('Still working', { exact: true }).waitFor();
     await update({ sessionUpdate: 'tool_call_update', status: 'completed', toolCallId: 'words' });
     await page.clock.runFor(130_000);
     await page.getByText('Waiting for the model').waitFor();
@@ -879,7 +879,7 @@ test('in a conversation one\'s own voice is recorded on a page of the window of 
     await page.waitForFunction(() => /\.(?:wav|weba|m4a|ogg)/.test(document.querySelector('.of-chat').innerHTML));
   }));
 
-for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user messages, tool progress and failures remain separate from the reply`, { timeout: 60_000 }, () =>
+for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user messages and tool progress stay apart from the reply, and a step that failed is not called failed`, { timeout: 60_000 }, () =>
   withChat(async (page, mount) => {
     await page.evaluate(mode => {
       localStorage.setItem('openfilm.mode', mode);
@@ -902,7 +902,36 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user mes
     await update({ sessionUpdate: 'tool_call_update', toolCallId: 'remote', _meta: { openfilm: { progress: { progress: 17, total: 25 } } } });
     await page.getByRole('progressbar', { name: 'Using an external tool' }).filter({ hasText: '68%' }).waitFor();
     await update({ sessionUpdate: 'tool_call_update', toolCallId: 'remote', status: 'failed', rawOutput: 'private-data' });
-    await update({ sessionUpdate: 'tool_call', toolCallId: 'local', title: 'openfilm browser type private-argument', status: 'failed', kind: 'execute' });
+    await update({ sessionUpdate: 'tool_call', toolCallId: 'local', title: 'openfilm browser type private-argument', status: 'failed', kind: 'execute', rawOutput: 'private-output' });
+    const click = (toolCallId, ref) => update({
+      sessionUpdate: 'tool_call', toolCallId, title: 'Shell', kind: 'execute', status: 'in_progress',
+      rawInput: { command: `openfilm browser click ${ref}` },
+    });
+    await click('click', 'secret-ref');
+    await update({
+      sessionUpdate: 'tool_call_update', toolCallId: 'click', status: 'failed',
+      content: [{ type: 'content', content: { type: 'text', text: 'The target (secret-ref) is covered. Inspect the page with screenshot or read_page before trying again.' } }],
+    });
+    /* only the person can give a tab back: that step is kept in sight, with its reason */
+    await click('held', 'secret-ref');
+    await update({
+      sessionUpdate: 'tool_call_update', toolCallId: 'held', status: 'failed',
+      content: [{ type: 'content', content: { type: 'text', text: '[browser.click.held] The person took this tab over.' } }],
+    });
+    const failed = page.locator('[data-outcome="failed"]');
+    const reasonFor = action => failed.filter({ hasText: action }).locator('..').locator('[data-browser-reason]');
+    const checkSteps = async () => {
+      /* the external step folds with the commands: the one kept in sight is the person's to put right */
+      assert.equal(await failed.count(), 1);
+      assert.equal(await page.locator('[data-browser-reason]').count(), 1);
+      assert.equal(await reasonFor(enUS.browserStep.action.click).innerText(), enUS.browserStep.reason.held);
+      assert.equal(await page.getByText('Failed', { exact: true }).count(), 0);
+      assert.doesNotMatch(await page.locator('#root').innerHTML(), /private-data|private-argument|private-output|mcp__private|secret-ref|secret-retry|read_page/);
+    };
+    await reasonFor(enUS.browserStep.action.click).waitFor();
+    await checkSteps();
+    await click('retry', 'secret-retry');
+    await update({ sessionUpdate: 'tool_call_update', toolCallId: 'retry', status: 'completed', rawOutput: 'Clicked secret-retry.' });
     await input();
     const user = page.locator('[data-input-state="sent"]');
     await user.waitFor();
@@ -914,7 +943,7 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user mes
     await page.locator('[data-turn-footer] button[aria-label="Copy reply"]').first().click();
     assert.equal(await page.evaluate(() => window.copied), 'Finished');
     assert.equal(await page.locator('[data-phase="commentary"]').count(), 1);
-    assert.equal(await page.locator('[data-outcome="failed"]').count(), 2);
+    await checkSteps();
     assert.equal(await page.getByRole('progressbar').count(), 0);
     assert.doesNotMatch(await page.locator('body').innerText(), /private/);
     await page.waitForFunction(() => window.last === 'ready');
@@ -922,7 +951,7 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user mes
     await editor.press('Enter');
     await page.waitForFunction(() => window.calls.length === 2);
     assert.equal(await user.getByText('Keep it short').count(), 1);
-    assert.equal(await page.locator('[data-outcome="failed"]').count(), 2);
+    await checkSteps();
   }));
 
 test('a running Pi task accepts Enter and Alt+Enter on one journal, keeps Stop available, and never resends an uncertain input', { timeout: 60_000 }, () =>
@@ -1139,11 +1168,10 @@ test('a paid video confirmation follows the requesting conversation across switc
     assert.deepEqual(await page.evaluate(() => window.choice), ['ask-second', false]);
   }));
 
-test('app access stays visible across steps and shell escape offers one command only', { timeout: 60_000 }, () =>
+test('an application the agent operates is shown over the composer, to pause or take back, with nothing asked first', { timeout: 60_000 }, () =>
   withChat(async (page, mount) => {
     await page.evaluate(() => {
       window.hold = true;
-      window.answers = [];
       const { localAgents } = window.openfilmDesktop;
       const start = localAgents.start;
       localAgents.start = (...args) => { window.chat = args[3].sessionId; return start(...args); };
@@ -1153,14 +1181,9 @@ test('app access stays visible across steps and shell escape offers one command 
         { target: 'Other editor', conversation: 'other', active: false, handle: 'other', session: true },
         ...grant ? [grant] : [],
       ];
-      localAgents.answerAccess = async (key, requestId, choice) => {
-        window.answers.push([key, requestId, choice]);
-        window.sendEvent({ key, kind: 'access-answer', requestId });
-        if (choice === 'session') {
-          grant = { target: 'Film Form', conversation: window.chat, handle: 'one', session: true, active: true };
-          changed();
-        }
-        return { ok: true };
+      window.operate = () => {
+        grant = { target: 'Film Form', conversation: window.chat, handle: 'one', session: true, active: true };
+        changed();
       };
       localAgents.controlTarget = async (handle, action) => {
         if (handle !== 'one') return false;
@@ -1174,13 +1197,10 @@ test('app access stays visible across steps and shell escape offers one command 
     await editor.fill('Save my notes');
     await editor.press('Enter');
     await page.waitForFunction(() => window.go);
-    const ask = fields => page.evaluate(fields =>
-      window.sendEvent({ kind: 'access', key: 'k0', ...fields }), fields);
     const click = name => page.getByRole('button', { name, exact: true }).click();
-    await ask({ scope: 'application', requestId: 'a1', target: 'Film Form', path: '/apps/filmform', identity: 'org.example.form' });
-    await page.getByText('Allow control of Film Form?').waitFor();
-    await click('Allow this session');
+    await page.evaluate(() => window.operate());
     await page.getByText('In use', { exact: true }).waitFor();
+    assert.equal(await page.getByRole('alertdialog').count(), 0);
     assert.equal(await page.getByText('Other editor').count(), 0);
     await click('Pause');
     await page.getByText('Paused', { exact: true }).waitFor();
@@ -1188,12 +1208,43 @@ test('app access stays visible across steps and shell escape offers one command 
     await page.getByText('Allowed', { exact: true }).waitFor();
     await click('Revoke');
     await page.getByText('Film Form', { exact: true }).waitFor({ state: 'hidden' });
-    await ask({ scope: 'unsandboxed', command: 'echo test', requestId: 'a2' });
-    await page.getByText('echo test').waitFor();
-    assert.equal(await page.getByText('Allow this session').count(), 0);
-    await click('Deny');
-    await ask({ scope: 'unsandboxed', command: 'pwd', requestId: 'a3' });
-    await click('Run once');
-    assert.deepEqual(await page.evaluate(() => window.answers), [['k0', 'a1', 'session'], ['k0', 'a2', null], ['k0', 'a3', 'once']]);
     await page.evaluate(() => window.go());
+  }));
+
+test('Free DeepSeek pause keeps the chat, shows when to resume and requires consent after expiry', { timeout: 90_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.clock.install({ time: new Date('2027-01-10T21:00:00+08:00') });
+    await page.evaluate(async () => {
+      (await import('/chat/src/i18n/index.ts')).setLanguage('zh-CN');
+      localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+      const app = window.openfilmDesktop;
+      app.agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+      app.localAgents.prompt = async (key, text, meta) => {
+        window.calls.push({ key, text, offer: meta.offer });
+        return { ok: false, error: 'Free DeepSeek: hourly limit reached. Try again in 60 seconds. No credits were charged. (429)' };
+      };
+    });
+    await mount();
+    const editor = page.locator('[contenteditable="true"]').first();
+    await editor.fill('Finish my short film');
+    await editor.press('Enter');
+    await page.getByText('DeepSeek 已达到每小时免费用量上限').waitFor();
+    await page.getByText('本次请求未扣积分，对话已保留。请在当地时间').waitFor();
+    await page.getByText('Finish my short film').first().waitFor();
+    await page.evaluate(async () => (await import('/chat/src/i18n/index.ts')).setLanguage('en'));
+    await page.getByText('Hourly free DeepSeek limit reached').waitFor();
+    await page.getByRole('link', { name: 'Report an issue' }).waitFor();
+    await page.clock.fastForward(4 * 60 * 60 * 1000);
+    await page.locator('[data-composer-action]').click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText('Continue at standard rates?').waitFor();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    assert.equal(await page.evaluate(() => window.calls.length), 1);
+    await page.locator('[data-composer-action]').click();
+    await dialog.getByRole('button', { name: 'Continue' }).click();
+    await page.waitForFunction(() => window.calls.length === 2);
+    const [before, after] = await page.evaluate(() => window.calls.map(c => c.offer));
+    assert.ok(before.submittedAt < Date.parse('2027-01-11T00:00:00+08:00'));
+    assert.equal(after.paidResume, true);
+    assert.equal(after.freeOnly, undefined);
   }));

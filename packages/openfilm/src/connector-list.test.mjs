@@ -153,6 +153,18 @@ test('a Windows shortcut names only a relative Start Menu link and signed compan
     { program: 'MCP.exe --args' }, { publisher: '' }, { publisher: 'Bad\nname' }]) assert.equal(parse(fields), undefined);
 });
 
+test('LibTV uses its remote OAuth server and is offered to sessions only when enabled', (t) => {
+  const url = 'https://mcp.liblib.tv/mcp';
+  assert.deepEqual(listConnectors().find((c) => c.id === 'libtv'), {
+    id: 'libtv', uid: 'openfilm/libtv', title: 'LibTV', url, on: false,
+  });
+  const servers = () => connectorServers().filter((s) => s.plugin === 'libtv');
+  assert.deepEqual(servers(), []);
+  t.after(() => setPluginOn('libtv', false));
+  setPluginOn('libtv', true);
+  assert.deepEqual(servers(), [{ name: 'libtv', plugin: 'libtv', type: 'http', url }]);
+});
+
 test('a session is given the connectors on: one turned off is not', () => {
   setPluginOn('notion', true);
   const names = () => connectorServers().map((s) => `${s.name}@${s.plugin}`).sort();

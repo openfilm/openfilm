@@ -49,6 +49,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { checkSources } from './check-media-sources.mjs';
 import { checkEditorSources } from '../../../scripts/check-editor-sources.mjs';
 import { copyPackageInputs, verifyDesktopNotices, writeDesktopNotices } from './desktop-notices.mjs';
+import { checkFestivalPages, checkFestivalSettings } from './festival-build.mjs';
 import { prepareMediaNotices, verifyBrowserRelease, verifyFfmpegRelease, verifyMediaNotices } from './media-notices.mjs';
 import { modelWeights } from '../../../scripts/model-weights.mjs';
 import { checkSignedNode, fetchNode, nodeEntitlements, nodeSignedByItsMakers } from './bundled-node.mjs';
@@ -97,6 +98,8 @@ if (preview && official) throw new Error('--preview is never the official build'
 if (official && askedTargets.some(target => !linux || !supportedLinuxTargets.includes(target))) {
   throw new Error('--official only accepts --target on Linux for verified installers: ' + supportedLinuxTargets.join(', '));
 }
+const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
+if (official) checkFestivalSettings(process.env, pkg.version);
 // Keep the release command self-contained, including when run from a different workflow.
 if (official) {
   await checkEditorSources();
@@ -119,17 +122,23 @@ const packageManager = (cmd, args, opts) => {
   if (!cli || !existsSync(cli)) throw new Error(`Cannot find the ${cmd} CLI. Run the release via pnpm with Node.js and npm installed.`);
   return execFileSync(process.execPath, [cli, ...args], opts);
 };
-const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'));
 
 /* A running Studio may still need old lazy-loaded chunks. Build both pages
    inside this target's work directory and never empty the checkout's dist. */
 rmSync(work, { recursive: true, force: true });
 mkdirSync(stage, { recursive: true });
 const packageRoot = join(work, 'package');
+// Ship the live festival in official desktop builds only. Never embed the mock catalog by accident.
+const festival2027 = official && process.env.OPENFILM_FESTIVAL_2027 !== '0';
+if (official) {
+  process.env.VITE_OPENFILM_FESTIVAL_2027 = festival2027 ? '1' : '0';
+  process.env.VITE_OPENFILM_FESTIVAL_PREVIEW = '0';
+}
 const editorDist = join(packageRoot, 'studio/ui/dist');
 const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
 run(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--outDir', join(stage, 'shell/dist'), '--logLevel', 'warn'], { cwd: desktop });
 run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '--outDir', editorDist, '--logLevel', 'warn'], { cwd: protocol });
+if (official) checkFestivalPages({ Studio: editorDist, 'The desktop window': join(stage, 'shell/dist') }, pkg.version);
 
 /* 2. the stage */
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
@@ -177,7 +186,14 @@ if (offLock.length) {
   throw new Error(`The installer's packages are not the lockfile's:\n${offLock.map((p) => `  ${p.name} ${p.version} (locked: ${p.locked.join(', ')})`).join('\n')}`);
 }
 /* the build's product file */
-cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
+if (festival2027) {
+  product.desktop = { ...product.desktop, festival2027: true };
+  writeFileSync(join(stage, 'node_modules/openfilm/product.json'), JSON.stringify(product));
+} else {
+  cpSync(productFile, join(stage, 'node_modules/openfilm/product.json'));
+}
+/* the pages that go into the installer, as npm put them there */
+if (official) checkFestivalPages({ Studio: join(stage, 'node_modules/openfilm/studio/ui/dist'), 'The desktop window': join(stage, 'shell/dist') }, pkg.version);
 
 /* 2b. ffmpeg, the headless browser, Node and macOS helpers for the target platform and chip */
 const runtime = join(work, 'runtime');

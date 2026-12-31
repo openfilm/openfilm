@@ -120,3 +120,20 @@ test('a service with no stream yet is asked again only after a long while; one f
   assert.ok(waits[1] >= 7_500 && waits[1] <= 12_500, `first failure: about ten seconds (${waits[1]})`);
   assert.ok(waits[2] >= 15_000 && waits[2] <= 25_000, `second: about twice that (${waits[2]})`);
 });
+
+test('desktop event streams stay silent until sign-in, including after rejection', async t => {
+  const { get, asked, askedTimes } = service([() => new Response('{}', { status: 401 })]);
+  let key = /** @type {string | null} */ (null);
+  const stream = startCommunityLive({ signedInOnly: true, key: async () => key, fetch: get, told() {} });
+  t.after(() => stream.stop());
+  await settle();
+  assert.equal(asked.length, 0);
+  key = 'one';
+  stream.again();
+  await askedTimes(1);
+  await settle();
+  stream.again();
+  await settle();
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].authorization, 'Bearer one');
+});

@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import { filmHtml, readFilmFile } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 
 test('Publish reviews the selected dependencies, repairs the film and keeps video-only consent separate (#816)', { timeout: 60_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-repair-'));
@@ -28,7 +29,8 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     await writeFile(join(bundle, 'look.css'), 'body {background:#369}');
     await writeFile(join(bundle, 'personal.png'), 'not used');
     const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    await signedInStudio(scratch, saved);
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true });
     const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(9000);
@@ -74,6 +76,7 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     });
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
+    await signedInDesktop(page);
     await page.goto(studio.origin + '/projects/' + project.id + '?key=' + studio.key);
     await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
     await page.evaluate(id => window.studioCommand({ type: 'show-examples', open: { kind: 'community', tab: 'film-publish:' + id } }), project.id);

@@ -322,23 +322,22 @@ function elapsed(spans) {
   return ms;
 }
 
-// Count cards shown to the person, once per request even when the page reconnects.
+// Count questions shown to the person, once each even when the page reconnects.
 // The time to answer is already part of wall time and can overlap a running tool.
 function interactions(events, end) {
   const cards = new Map();
-  let confirmations = 0, questions = 0;
+  let questions = 0;
   for (const { kind, requestId, t } of events) {
     if (!requestId) continue;
-    if ((kind === 'access' || kind === 'question') && !cards.has(requestId)) {
+    if (kind === 'question' && !cards.has(requestId)) {
       cards.set(requestId, { from: t, to: end });
-      if (kind === 'access') confirmations++;
-      else questions++;
-    } else if (kind === 'access-answer' || kind === 'question-answer') {
+      questions++;
+    } else if (kind === 'question-answer') {
       const card = cards.get(requestId);
       if (card) card.to = Math.min(card.to ?? t, t);
     }
   }
-  return { confirmations, questions, waitingMs: elapsed(cards) };
+  return { questions, waitingMs: elapsed(cards) };
 }
 
 const CODEX_SESSIONS = join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'sessions');
@@ -572,7 +571,7 @@ function table(results) {
     first: r.turns.map((t) => (t.firstTokenMs == null ? '—' : `${(t.firstTokenMs / 1000).toFixed(1)}s`)).join('/'),
     time: `${(total(r, 'ms') / 1000).toFixed(1)}s`,
     toolTime: `${(total(r, 'toolMs') / 1000).toFixed(1)}s`,
-    confirmations: total(r, 'confirmations'), questions: total(r, 'questions'),
+    questions: total(r, 'questions'),
     waiting: `${(total(r, 'waitingMs') / 1000).toFixed(1)}s`,
     tools: r.turns.flatMap((t) => t.tools ?? []).map((t) => t.name).join(' ') || '—',
     notes: r.notes.join('；'),

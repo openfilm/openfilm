@@ -1,0 +1,46 @@
+.film { display: inline-flex; align-items: center; color: inherit; white-space: nowrap; font-style: normal; letter-spacing: .035em; }
+.slot {
+  display: inline-block; position: relative; width: 1.03em; height: .91em; margin: 0 .16em 0 .11em;
+  color: var(--slot-color, light-dark(#9b6025, #ffdda6));
+}
+.slide .slot { color: #ffdda6; }
+.slot::before, .slot::after {
+  content: ''; position: absolute; width: .29em; height: .27em; border: 0 solid currentColor;
+}
+.slot::before { top: 0; left: 0; border-width: .06em 0 0 .06em; border-top-left-radius: .06em; }
+.slot::after { bottom: 0; right: 0; border-width: 0 .06em .06em 0; border-bottom-right-radius: .06em; }
+.gate { display: block; width: 6.42em; height: auto; overflow: visible; filter: drop-shadow(0 1px 5px #0003); }
+.englishGate { display: inline-flex; gap: .23em; align-items: center; }
+.englishGate svg { flex: none; width: .82em; height: .85em; }
+.slide { position: absolute; inset: 0; z-index: 2; display: block; color: #fffaf2; background: #251e19; text-shadow: 0 1px 8px #160e0850; }
+.slide > img { width: 100%; height: 100%; object-fit: cover; }
+.slide::after {
+  content: ''; position: absolute; inset: 0;
+  background: linear-gradient(0deg,#0a0807ed, #100e0c80 31%, transparent 60%), radial-gradient(70% 55% at 0 0,#08070499,transparent),linear-gradient(90deg,#0d090534,transparent 78%);
+}
+.caption { position: absolute; left: 5.6%; z-index: 1; }
+.caption { bottom: 8.2%; display: grid; gap: 2.2cqw; font-size: 3.45cqw; line-height: 1.25; white-space: nowrap; font-weight: 450; }
+.caption strong { font: 600 7.1cqw/1.2 "Songti SC", "STSong", "Noto Serif CJK SC", serif; letter-spacing: .055em; }
+.caption strong:has(.film) { font-size: 7.05cqw; }
+.whale { display: inline-flex; align-items: center; gap: .25em; font: 600 7.15cqw/1.1 system-ui; letter-spacing: -.036em; }
+.whale svg { font-size: 1.28em; }
+.pool { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pool > span { margin-right: .45em; }
+.pool > b { font-weight: 500; }
+.caption .pool { color: #fffaf3; font-size: 3.36cqw; }
+.caption .pool > span { color: #ffdda5; font-weight: 600; }
+.film:lang(en) { letter-spacing: -.025em; }
+.film:lang(en) .slot { height: .71em; width: .86em; margin: 0 0 0 .26em; }
+.caption:lang(en) strong { font: 500 8.15cqw/1.07 Baskerville, 'Iowan Old Style', Georgia, serif; letter-spacing: -.025em; }
+.caption:lang(en) { gap: 2.5cqw; font-size: 3.65cqw; }
+.caption:lang(en) .pool { font-size: 3.33cqw; letter-spacing: -.01em; }
+.slide[data-edition=contribute]:lang(en) strong { font-size: 7.65cqw; }
+
+.slide[data-edition=whale]:lang(zh-CN) strong { letter-spacing: .17em; }
+.slide[data-edition=contribute]::after {
+  background: linear-gradient(0deg, #050c08ef, transparent 70%), radial-gradient(75% 50% at 0 0,#060b08ac,transparent);
+}
+.slide[data-edition=contribute] strong { font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-weight: 600; }
+.slide[data-edition=contribute]:lang(en) strong { letter-spacing: -.04em; }
+.slide[data-edition=invite]:lang(en) strong { font-style: italic; letter-spacing: -.02em; }
+.slide[data-edition=sale] .caption strong { font-variant-numeric: lining-nums; }
