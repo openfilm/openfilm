@@ -9,6 +9,7 @@ import { filmHead, filmHtml, readFilmFile } from '../lib/film-doc.mjs';
 import { ensurePreviews, retryPreviews, cancelPreviews, isPreviewKey, previewDir, previewKey, previewProgress, projectPrint } from './preview-cache.mjs';
 import { startPages } from 'openfilm/kernel/server/pages';
 import { previewPressure } from 'openfilm/plugin-server';
+import { HEADLESS_RASTER_VERSION } from 'openfilm/engine';
 import { VISION_MODELS } from 'openfilm/kernel/vision-models';
 
 const page = (word) => `<!doctype html><body style="margin:0;background:#123"><p>${word}</p><script>window.film={duration:2,frame(){}}</script></body>`;
@@ -312,4 +313,23 @@ test('a cached dissolve head depends on the full shot duration, even if its rest
   rest.time[1] = 4;
   assert.notEqual(key(), before);
   rmSync(dir, { recursive: true, force: true });
+});
+
+test('pre-HDR-tonemap version 8 preview renders are not reused', () => {
+  const dir = project();
+  try {
+    const text = readFileSync(join(dir, 'film.html'), 'utf8');
+    const named = filmHead(text) + JSON.stringify(readFilmFile(text).doc);
+    const oldVersion = ['8', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
+    const old = createHash('sha1').update([oldVersion, named, projectPrint(dir), 0, 1, 30, 540].join('\0')).digest('hex').slice(0, 20);
+    const cache = previewDir(dir);
+    mkdirSync(cache, { recursive: true });
+    writeFileSync(join(cache, 'late.json'), JSON.stringify({ ranges: [[0, 1]] }));
+    writeFileSync(join(cache, `${old}.mp4`), 'stale');
+    const [asked] = ensurePreviews(dir, [[0, 1]], 30, 540, undefined, { schedule: false });
+    assert.notEqual(asked.key, old);
+    assert.equal(asked.state, 'waiting');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

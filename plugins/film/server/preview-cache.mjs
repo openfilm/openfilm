@@ -29,8 +29,9 @@ import { previewPressure } from 'openfilm/plugin-server';
 
 /** Changing how renders are made names them anew (4: footage no longer lifted on a Mac, seekable.mjs asIsCopies; 5: nor
     footage that says no colors between SD and HD, guessedColors; 6: the pictures just before a key frame, open-gop.mjs;
-    7: cutouts and retouching on stills, retouching sized by the face, faces far away found). */
-const VERSION = ['8', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
+    7: cutouts and retouching on stills, retouching sized by the face, faces far away found; 9: HDR video effects
+    tone-mapped before WebGL). */
+const VERSION = ['9', ...Object.values(VISION_MODELS).map((model) => model.sha256), HEADLESS_RASTER_VERSION].filter(Boolean).join(':');
 /** Files whose change cannot change the picture. */
 const SOUNDS = new Set(['.mp3', '.wav', '.m4a', '.qta', '.aac', '.ogg', '.oga', '.opus', '.flac', '.aif', '.aiff', '.aifc', '.caf', '.weba']);
 /** Where a project's preview renders are kept. @param {string} root */

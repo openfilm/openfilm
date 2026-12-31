@@ -18,7 +18,7 @@ export function decodedPicture(el, time) {
   const previous = pictures.get(el);
   const { w, h } = pictureSize(el), url = el.currentSrc;
   if (previous?.time === time && previous.w === w && previous.h === h && previous.url === url) return previous;
-  if (!previous && !isStill(el)) el.addEventListener('emptied', () => pictures.delete(el), { once: true });
+  if (!previous) el.addEventListener(isStill(el) ? 'load' : 'emptied', () => pictures.delete(el), { once: true, capture: isStill(el) });
   const picture = { id: ++serial, time, w, h, url };
   pictures.set(el, picture);
   return picture;
