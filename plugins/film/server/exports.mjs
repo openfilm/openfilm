@@ -4706,9 +4706,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     },
     /** The dialog reads the caption count and track type together. */
     async captionInfo(/** @type {string} */ root) {
-      const info = await captions(root).catch(() => null);
-      return { subtitles: info ? filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length : 0,
-        captionTracks: Boolean(info?.tracks) };
+      try {
+        const info = await captions(root);
+        return { subtitles: filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length,
+          captionTracks: Boolean(info.tracks) };
+      } catch (error) {
+        // An unavailable source still has a track. Its count is unknown, not zero.
+        if (error instanceof CaptionSourceError) return { subtitles: null, captionTracks: true, captionSourceFailure: error.detail };
+        return { subtitles: 0, captionTracks: false };
+      }
     },
     /** @param {string} project @param {string} id */
     seeking(project, id) {

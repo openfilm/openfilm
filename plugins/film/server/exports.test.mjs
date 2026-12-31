@@ -2771,6 +2771,20 @@ function sidecarProject() {
   return project('Languages', path);
 }
 
+test('the export dialog distinguishes a missing first visible subtitle file from an empty or restored one', async () => {
+  const pj = sidecarProject();
+  const file = join(pj.path, 'first.vtt');
+  const q = createExports();
+  rmSync(file);
+  assert.deepEqual(await q.captionInfo(pj.path), {
+    subtitles: null, captionTracks: true, captionSourceFailure: { source: 'first.vtt', track: 2, reason: 'missing' },
+  });
+  writeFileSync(file, 'WEBVTT\n\n');
+  assert.deepEqual(await q.captionInfo(pj.path), { subtitles: 0, captionTracks: true });
+  writeFileSync(file, 'WEBVTT\n\n00:00.000 --> 00:00.600\nHello\n');
+  assert.deepEqual(await q.captionInfo(pj.path), { subtitles: 1, captionTracks: true });
+});
+
 test('standalone bilingual subtitles use the same timeline cues without a movie render', async () => {
   const pj = sidecarProject();
   const phases = [];
