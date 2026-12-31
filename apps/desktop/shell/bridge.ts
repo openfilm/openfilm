@@ -652,12 +652,9 @@ const onProject = () => /^\/projects\/[\w-]+/.test(location.pathname);
 
 /* ── Studio's host ── */
 const mac = native.platform === 'darwin';
-const windows = native.platform === 'win32';
-/* Windows and Linux draw their window buttons over the top bar's right (titleBarOverlay, src/main.mjs) */
 const buttonsOverlay = overlayButtons(native.platform);
-/* the window's own controls: macOS's traffic lights in the top bar's left, Studio's logo a little after them; Windows
-   draws its buttons over the bar's right. The page zoomed (View → Zoom In / Out), they stay in the bar, which grows or
-   shrinks with it (src/main.mjs moves them), and the room kept for them is in the page's px (src/titlebar.mjs) */
+/* macOS keeps its traffic lights on the left. Windows and Linux draw their controls on the right.
+   On zoom main.mjs moves the buttons and Studio reserves room for them in page pixels (titlebar.mjs). */
 const zoom = signal(native.zoomFactor());
 addEventListener('resize', () => {
   const z = native.zoomFactor();
