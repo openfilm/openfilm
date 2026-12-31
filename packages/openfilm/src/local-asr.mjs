@@ -171,6 +171,7 @@ export function timedWords(chunks, seconds, language = '') {
     const end = Number.isFinite(to) && /** @type {number} */ (to) >= start ? /** @type {number} */ (to) : Math.max(start, seconds);
     /* A mark with no preceding word can be a prefix, as in "$100" or ".NET". */
     const last = words.at(-1);
+    /** @type {boolean} */
     const spaced = gap || /^\s/.test(said);
     const lead = last && !(keepPieces && spaced) ? /^\s*([^\p{L}\p{N}\s]+)/u.exec(said) : null;
     const rest = lead ? said.slice(lead[0].length) : said;
