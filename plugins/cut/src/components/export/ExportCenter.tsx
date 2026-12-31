@@ -38,7 +38,7 @@ import { familyRenders } from '../../lib/use-fonts';
 import { applyRangeDelivery, missingExportMedia, type MissingMediaClip, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { capCutDraftHints, DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
 import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportElsewhere, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
-import { subtitleFile, videoSidecar } from '../../lib/video-sidecar';
+import { captionSourceMessage, subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
 import capcutIcon from '../../assets/editors/capcut.png';
 import finalcutIcon from '../../assets/editors/finalcut.png';
@@ -376,12 +376,10 @@ export function ExportCenter(props: ExportCenterProps) {
     setCoverPick([...coversTicked.filter((f) => f !== folder), ...(on ? [folder] : [])]);
   const [result, setResult] = React.useState<{ ok: boolean; text: string } | null>(null);
   const [defaultFolder, setDefaultFolder] = React.useState<string>('');
-  /** How many subtitle cues the film has (null until the server says). */
-  const [captionCount, setCaptionCount] = React.useState<number | null>(null);
+  const [captionInfo, setCaptionInfo] = React.useState<Awaited<ReturnType<typeof exportCaptions>> | null>(null);
   /** The revision of the film its frames and captions are read of: the one saved once what was edited last is written
    *  (null until then). Read before, a caption track hidden a moment ago was still in them. */
   const [filmRev, setFilmRev] = React.useState<string | null>(null);
-  /** Whether they are the film's caption tracks: part of its picture, in every export unless the track is hidden. */
   /* Opt in for this export only. Other films can have different languages and tracks. */
   const [mergeSidecar, setMergeSidecar] = React.useState(false);
   const [mergeSubtitles, setMergeSubtitles] = React.useState(false);
@@ -452,7 +450,7 @@ export function ExportCenter(props: ExportCenterProps) {
     setRangeParts(timelineDraft ? [timelineDraft] : []);
     setActivePart(0);
     setRangeDelivery('separate');
-    setCaptionCount(null);
+    setCaptionInfo(null);
     setFilmRev(null);
     setMergeSidecar(false);
     setMergeSubtitles(false);
@@ -471,12 +469,12 @@ export function ExportCenter(props: ExportCenterProps) {
       setFilmRev(rev ?? `open-${Date.now()}`);
       return exportCaptions(props.projectId, life.signal).then((r) => {
         if (life.signal.aborted) return;
-        setCaptionCount(r.subtitles);
+        setCaptionInfo(r);
       });
     }).catch(() => {});
     return () => life.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, props.projectId]);
 
   React.useEffect(() => {
     if (hydrated) saveSettings(s);
@@ -578,8 +576,9 @@ export function ExportCenter(props: ExportCenterProps) {
   const videoCodec: ExportVideoCodec = codecAvailable(s.video.codec, can) && VIDEO_CODECS.includes(s.video.codec) ? s.video.codec : 'h264';
   const captionOptions = React.useMemo(() => ({
     desktop: studioHost != null, platform: typeof navigator === 'undefined' ? '' : navigator.platform,
-    visibleTracks: props.visibleCaptionTracks ?? 0, captionCount,
-  }), [props.visibleCaptionTracks, captionCount]);
+    visibleTracks: props.visibleCaptionTracks ?? 0, captionCount: captionInfo?.subtitles ?? null,
+    captionSourceFailure: captionInfo?.captionSourceFailure,
+  }), [props.visibleCaptionTracks, captionInfo]);
   const sidecar = React.useMemo(() => videoSidecar({
     ...captionOptions, codec: videoCodec, format: s.video.sidecar, timecodes: s.video.timecodes, merge: mergeSidecar,
   }), [captionOptions, videoCodec, s.video.sidecar, s.video.timecodes, mergeSidecar]);
@@ -823,7 +822,11 @@ export function ExportCenter(props: ExportCenterProps) {
   /* The preview's missing-file report is advisory. A selection may render without those sources. */
   const { files: missing, audioOnly } = missingExportMedia(props.missingMediaClips ?? [],
     canRange && range ? (dest === 'video' && parsedRanges ? parsedRanges : []) : null);
-  const missingReason = thisTimeline && missing.length && PICTURE_EXPORTS.has(dest)
+  // Recheck at export time so restoring the file while this dialog is open works immediately.
+  const captionFailure = thisTimeline && (dest === 'subtitles' || (dest === 'video' && sidecar.request.sidecar))
+    ? captionInfo?.captionSourceFailure : undefined;
+  const missingReason = captionFailure ? captionSourceMessage(t, captionFailure)
+    : thisTimeline && missing.length && PICTURE_EXPORTS.has(dest)
     ? t(dest === 'video' && audioOnly ? 'plugin.cut.exportCenter.missingAudioSkipped' : 'plugin.cut.exportCenter.missingMedia').replace('{n}', String(missing.length))
       .replace('{files}', missing.slice(0, 3).map((f) => f.split('/').pop()).join(', ') + (missing.length > 3 ? ', …' : ''))
     : null;
@@ -2103,7 +2106,7 @@ export function ExportCenter(props: ExportCenterProps) {
               ) : missingReason ? (
                 <span className="flex items-center justify-end gap-1.5 text-[12px] leading-[1.4] text-[var(--text-muted)]">
                   <AlertTriangle size={14} className="shrink-0 text-[var(--warn)]" />
-                  <span className="min-w-0">{missingReason}</span>
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{missingReason}</span>
                 </span>
               ) : (
                 <>

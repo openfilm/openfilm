@@ -2133,6 +2133,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const { cues, style } = await captions(root, { timelineOnly, timeline });
     return { cues: filmSubtitleShown(cues, style).filter((c) => c.durMs > 0 && c.text.trim()), style };
   };
+  /** Standalone files and movie sidecars read the same tracks.
+   * @param {string} root @param {VideoAsk | SubtitlesAsk} ask @param {string} [timeline] */
+  const fileCues = async (root, ask, timeline) => {
+    const merge = ask.sidecarTracks === 'visible';
+    const { cues } = await subtitlesOf(root, merge, timeline);
+    return merge ? mergedSidecarCues(cues) : cues;
+  };
   /** The film with its subtitles burned in, or null (burn.mjs). @param {string} root @param {Framing} ask @param {boolean} [transparent] */
   const burnedOf = (root, ask, transparent = false, /** @type {string | undefined} */ timeline = undefined) =>
     burned(root, ask, (root) => captions(root, { timeline }), transparent, timeline);
@@ -2402,7 +2409,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     await clearReconnected(destination);
     // The sidecar reads the submitted cues. Only the picture hides its caption tracks.
     // Read every requested track before rendering so missing sources fail even on a long film.
-    const sidecarCues = ask.sidecarTracks === 'visible' ? mergedSidecarCues((await subtitlesOf(root, true, timeline)).cues) : null;
+    const cues = ask.sidecar && codec !== 'png' ? await fileCues(root, ask, timeline) : [];
     const pictureTimeline = ask.captions === false && timeline !== undefined ? captionsLeftOut(timeline) : timeline;
     const clip = ask.clip ? await clipFilm(root, ask.clip, { timeline }) : null;
     const burn = clip ? null : await burnedOf(root, ask, alpha, pictureTimeline);
@@ -2605,7 +2612,6 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* the subtitles as a file beside it, timed to the part exported */
         if (ask.sidecar) {
           phase(job, 'subtitles');
-          const cues = sidecarCues ?? (await subtitlesOf(root, false, timeline)).cues;
           const selected = selectedRanges?.map(([from, to]) => /** @type {[number, number]} */ ([from * 1000, to * 1000]));
           const visible = selected ? filmSubtitleCuesInRanges(cues, selected) : cues;
           const text = ask.sidecar === 'vtt' ? filmSubtitleVtt(visible) : ask.sidecar === 'txt' ? filmSubtitleTranscript(visible, ask.timecodes) : filmSubtitleSrt(visible);
@@ -2887,9 +2893,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   async function exportSubtitles(job, root, dir, signal, timeline) {
     phase(job, 'subtitles');
     const ask = /** @type {SubtitlesAsk & { range?: [number, number], ranges?: [number, number][] }} */ (job.ask);
-    const merge = ask.sidecarTracks === 'visible';
-    const { cues: raw } = await subtitlesOf(root, merge, timeline);
-    const all = merge ? mergedSidecarCues(raw) : raw;
+    const all = await fileCues(root, ask, timeline);
     const cues = ask.ranges ? filmSubtitleCuesInRanges(all, ask.ranges.map(([from, to]) => [from * 1000, to * 1000])) : ask.range ? filmSubtitleCuesInRange(all, ask.range[0] * 1000, ask.range[1] * 1000) : all;
     const format = ask.format ?? 'srt';
     const text = format === 'vtt' ? filmSubtitleVtt(cues) : format === 'txt' ? filmSubtitleTranscript(cues, ask.timecodes) : filmSubtitleSrt(cues);
@@ -4820,9 +4824,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     },
     /** The dialog reads the caption count and track type together. */
     async captionInfo(/** @type {string} */ root) {
-      const info = await captions(root).catch(() => null);
-      return { subtitles: info ? filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length : 0,
-        captionTracks: Boolean(info?.tracks) };
+      try {
+        const info = await captions(root);
+        return { subtitles: filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length,
+          captionTracks: Boolean(info.tracks) };
+      } catch (error) {
+        // An unavailable source still has a track. Its count is unknown, not zero.
+        if (error instanceof CaptionSourceError) return { subtitles: null, captionTracks: true, captionSourceFailure: error.detail };
+        return { subtitles: 0, captionTracks: false };
+      }
     },
     /** @param {string} project @param {string} id */
     seeking(project, id) {

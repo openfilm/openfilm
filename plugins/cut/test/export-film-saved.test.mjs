@@ -169,3 +169,36 @@ test('Export draws the still and strip with a missing soundtrack and can retry f
     await failed.waitFor({ state: 'detached' });
   });
 });
+
+test('a missing caption source keeps the selected subtitle file and lets the editor opt out', { timeout: 60_000 }, async () => {
+  await withExportFilm([], async ({ root, page, visit, dialog, open }) => {
+    const queued = [];
+    await page.route('**/api/plugins/film/projects/*/exports', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      queued.push(route.request().postDataJSON().jobs[0]);
+      await route.fulfill({ json: { exports: [] } });
+    });
+    await visit();
+    await open();
+    const advanced = dialog.getByRole('button', { name: /^Advanced/ });
+    await advanced.click();
+    const srt = dialog.getByRole('button', { name: 'SRT', exact: true });
+    await srt.click();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    await rm(join(root, 'captions.vtt'));
+    await open();
+    const warning = dialog.getByText(/Caption track 1 is missing .*captions\.vtt/);
+    await warning.waitFor();
+    if (await advanced.getAttribute('aria-expanded') === 'false') await advanced.click();
+    assert.equal(await srt.getAttribute('aria-pressed'), 'true');
+    await dialog.getByRole('button', { name: 'No file', exact: true }).click();
+    await warning.waitFor({ state: 'hidden' });
+    await srt.click();
+    await warning.waitFor();
+    await dialog.getByRole('button', { name: 'Export 2 files', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(queued.at(-1)?.sidecar, 'srt');
+  });
+});

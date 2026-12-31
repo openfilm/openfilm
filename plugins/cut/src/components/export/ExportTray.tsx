@@ -10,6 +10,7 @@ import {
   basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
   revealExport, notifyExportSeek, type ExportJob,
 } from '@openfilm/film/page';
+import { captionSourceMessage } from '../../lib/video-sidecar';
 import { capCutDraftHints } from '../../lib/nle-settings';
 import { destinationAccessKey } from '../../lib/destination-access';
 
@@ -519,8 +520,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
     : job.timelineFailure ? t(`plugin.cut.exportTray.timelineFailure.${job.timelineFailure}`)
     : track ? t('plugin.cut.exportTray.missingAudioTrack').replace(/\{(clip|source|requested|available)\}/g,
       (_, key: keyof typeof track) => String(track[key]))
-    : caption ? t(`plugin.cut.exportTray.captionSourceFailure.${caption.reason}`).replace(/\{(track|source)\}/g,
-      (_, key: 'track' | 'source') => String(caption[key]))
+    : caption ? captionSourceMessage(t, caption)
     : media ? t(`plugin.cut.exportTray.mediaError.${media.reason}`).replace(/\{(clip|source|probeDetail)\}/g,
       (_, key: 'clip' | 'source' | 'probeDetail') => String(media[key] ?? ''))
     : interrupted?.renderTime !== undefined ? [t('plugin.cut.exportTray.clipFrameFailure').replace(/\{(clip|source|time)\}/g,

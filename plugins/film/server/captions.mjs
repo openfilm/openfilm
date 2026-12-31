@@ -46,7 +46,7 @@ export { SUBTITLE_SEGMENT_RULES } from 'openfilm/kernel/server/subtitle-segments
 
 export const SUBTITLE_STYLE_FILE = `${TOOL_DIR}/subtitles.json`;
 
-/** A visible, explicitly declared subtitle file required by an editing-project delivery. */
+/** A visible, explicitly declared subtitle file required by the export. */
 export class CaptionSourceError extends Error {
   /** @param {string} source @param {number} track @param {'location' | 'missing' | 'unreadable'} reason */
   constructor(source, track, reason) {
@@ -709,31 +709,29 @@ async function captionTrackCues(root, timelineOnly, timeline) {
   if (timelineOnly) {
     return (await Promise.all(visible.map(async ({ src, index, label, srclang }) => {
       const captionTrack = { index, label, language: srclang };
-      return (await captionFileCues(root, src, index + 1) ?? []).map(cue => ({ ...cue, captionTrack }));
+      return (await captionFileCues(root, src, index + 1, { withLook: true })).map(cue => ({ ...cue, captionTrack }));
     }))).flat()
       .sort((a, b) => a.startMs - b.startMs);
   }
-  return visible[0] ? captionFileCues(root, visible[0].src) : null;
+  // Only the absence of a visible track allows the recording's transcript to supply the words.
+  const first = visible[0];
+  return first ? captionFileCues(root, first.src, first.index + 1) : null;
 }
 
 /** The rule of a track's keywords, as Studio and as an agent may write it. */
 const KEYWORD_RULE = new RegExp(`^::cue\\(\\s*c?\\.${KEYWORD}\\s*\\)$`);
 
-/** @param {string} root @param {string} src @param {number} [track] Timeline track number for an editing-project delivery, which needs its text and style. */
-async function captionFileCues(root, src, track) {
+/** @param {string} root @param {string} src @param {number} track One-based timeline track number.
+ * @param {{ withLook?: boolean }} [options] Editing projects also need the track's style. */
+async function captionFileCues(root, src, track, { withLook = false } = {}) {
   const file = inProject(root, src);
-  if (!file) {
-    if (track !== undefined) throw new CaptionSourceError(src, track, 'location');
-    return null;
-  }
+  if (!file) throw new CaptionSourceError(src, track, 'location');
   let text;
   try { text = await readFile(file, 'utf8'); }
   catch (error) {
-    if (track === undefined) return null;
     const code = /** @type {NodeJS.ErrnoException} */ (error).code;
     throw new CaptionSourceError(src, track, code === 'ENOENT' || code === 'ENOTDIR' ? 'missing' : 'unreadable');
   }
-  const withLook = track !== undefined;
   const vtt = readVtt(text);
   const base = new Map();
   /* how the keywords in them look (lib/caption-keywords.mjs) */

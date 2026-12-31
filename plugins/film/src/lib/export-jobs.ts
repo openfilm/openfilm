@@ -196,7 +196,11 @@ export function exportSettings(projectId: string, signal: AbortSignal): Promise<
   return call(`${endpoint(projectId)}?view=settings`, { signal, cache: 'no-store' });
 }
 
-export function exportCaptions(projectId: string, signal: AbortSignal): Promise<{ subtitles: number; captionTracks: boolean }> {
+export function exportCaptions(projectId: string, signal: AbortSignal): Promise<{
+  subtitles: number | null;
+  captionTracks: boolean;
+  captionSourceFailure?: ExportJob['captionSourceFailure'];
+}> {
   return call(`${endpoint(projectId)}?view=captions`, { signal, cache: 'no-store' });
 }
 
