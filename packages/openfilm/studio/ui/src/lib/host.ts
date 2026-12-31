@@ -744,7 +744,7 @@ export type HostUpdate = {
 };
 
 export type HostAgentId = 'openfilm' | 'codex' | 'claude' | 'antigravity' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek'
-  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'byok';
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'atomcode' | 'byok';
 /**
  * What was searched for an agent (`agents.diagnose`): the report to copy, the program's name, where it was found, and
  * when it was not, why: chosen-missing (the program chosen is gone) · wsl (only inside WSL, which the app cannot use) ·

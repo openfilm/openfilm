@@ -224,7 +224,7 @@ function supplementalCredits(root) {
   return [
     text(join(root, 'licenses/SOURCES.md')),
     'Windows preview build inventory\n' + crates.map(([, n, v]) => 'https://crates.io/crates/' + n + '/' + v).join('\n'),
-    ...['FunASR-v1.1', 'Whisper-MIT', 'HuggingFace-Jinja-MIT', 'LobeHub-MIT', 'Simple-Icons-CC0', 'Remix-Apache',
+    ...['FunASR-v1.1', 'Whisper-MIT', 'HuggingFace-Jinja-MIT', 'LobeHub-MIT', 'AtomCode-MIT', 'Simple-Icons-CC0', 'Remix-Apache',
       'OpenCut-MIT', 'Tailwind-MIT', 'Rust-MIT', 'Windows-preview-crates']
       .map((name) => name + '\n' + supplemental(root, name)),
   ].join('\n\n');

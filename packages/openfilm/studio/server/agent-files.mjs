@@ -9,9 +9,9 @@ import { readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 /* folders of an agent's own, and of the editors that start programs from one */
-const FOLDERS = new Set(['.agent', '.agents', '.claude', '.claude-plugin', '.codebuddy', '.codex', '.codex-plugin', '.copilot', '.cursor', '.devin', '.gemini',
+const FOLDERS = new Set(['.agent', '.agents', '.atomcode', '.claude', '.claude-plugin', '.codebuddy', '.codex', '.codex-plugin', '.copilot', '.cursor', '.devin', '.gemini',
   '.github', '.grok', '.hermes', '.kimi', '.kiro', '.mimo', '.minimax', '.opencode', '.pi', '.qoder', '.qwen', '.vscode', '.windsurf', '.zcode', '.zed']);
-const FILES = /^(?:\.mcp\.json|\.(?:cursor|windsurf|cline)rules|opencode\.jsonc?|(?:agents|claude|codebuddy|gemini|qwen|kimi)(?:\.[\w-]+)?\.md)$/;
+const FILES = /^(?:\.mcp\.json|\.hooks\.json|\.(?:cursor|windsurf|cline)rules|opencode\.jsonc?|(?:agents|\.?atomcode|claude|codebuddy|gemini|qwen|kimi)(?:\.[\w-]+)?\.md)$/;
 
 /** Whether `path` (in a film's folder, with slashes) is one of them or in a folder of theirs, at any depth, whatever its case. */
 export function steersAgents(/** @type {string} */ path) {

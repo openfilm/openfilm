@@ -36,11 +36,13 @@ test('agent id validation accepts own key and rejects unknown ids and inherited 
   }
 });
 
-test("an agent built only for some computers is offered on those alone (Doubao CLI's npm package)", () => {
+test("an agent built only for some computers is offered on those alone (Doubao CLI's npm package, AtomCode)", () => {
   for (const platform of ['darwin-arm64', 'win32-x64', 'linux-x64']) assert.equal(offeredOn('doubao', platform), true, platform);
   for (const platform of ['darwin-x64', 'win32-arm64', 'linux-arm64']) assert.equal(offeredOn('doubao', platform), false, platform);
+  for (const platform of ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-arm64', 'linux-x64']) assert.equal(offeredOn('atomcode', platform), true, platform);
+  assert.equal(offeredOn('atomcode', 'win32-arm64'), false);
   /* the others name no platform: every computer */
-  for (const id of AGENT_IDS.filter((id) => id !== 'doubao')) assert.equal(offeredOn(id, 'win32-arm64'), true, id);
+  for (const id of AGENT_IDS.filter((id) => id !== 'doubao' && id !== 'atomcode')) assert.equal(offeredOn(id, 'win32-arm64'), true, id);
 });
 
 test("every one of the person's own agents is in Settings, where it is switched on", () => {

@@ -24,7 +24,9 @@ The editor uses **BlockNote** (MPL-2.0, including Emojibase and CLDR notices), *
 the exact editable BlockNote and ELK sources and instructions. Desktop also uses **Lexical** (MIT).
 
 The editor and chat display provider and model marks adapted from **Lobe Icons** (MIT, © 2023 LobeHub). Some marks
-come directly from brand assets, including Devin, Keenable, Inworld, Cartesia and [Wan](https://wan.video/). All names and
+come directly from brand assets, including Devin, Keenable, Inworld, Cartesia and [Wan](https://wan.video/). AtomCode's is the
+[icon of its VS Code extension](https://github.com/atomgit-atomcode/atomcode/blob/853ad7f1943ebcc1129064d84807fe92e6e15406/extensions/vscode/resources/icon.svg)
+(MIT, © 2026 Yubang Xu), in one color with its strokes converted to outlines. All names and
 trademarks remain the property of their respective owners. See the [provider marks](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/lib/provider-marks.ts)
 and [model marks](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/components/models/ModelMark.tsx).
 
