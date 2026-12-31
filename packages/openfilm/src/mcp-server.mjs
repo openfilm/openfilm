@@ -26,7 +26,7 @@
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { actionTable, externalAction, runAction, tellWritten } from './actions.mjs';
+import { actionTable, externalAction, offersNoStudio, runAction, tellWritten } from './actions.mjs';
 import { checkJson } from './json-schema.mjs';
 import { manual, OWN_TOOLS, picturesOf, Refused } from './mcp-tools.mjs';
 import { projectAround } from './project-folder.mjs';
@@ -169,7 +169,7 @@ export async function answerMcp(message, { cwd, home, run, say, enter = () => {}
           const { _confirmed, ...input } = given;
           const answer = await runAction(/** @type {import('./actions.mjs').Action} */ (action), input, { project, cwd, run, say: saying, confirmed: _confirmed === true, signal: stopped.signal });
           await tellWritten(answer, project);
-          const skipKeptNote = action?.plugin === 'film' && (action.name === 'look' || action.name === 'render') && input.noStudio === true;
+          const skipKeptNote = input.noStudio === true && action != null && offersNoStudio(action);
           return await resultOf(answer, cwd, { skipKeptNote });
         } catch (e) { return failed(e instanceof Refused ? e.message : `${name}: ${e instanceof Error ? e.message : String(e)}`); }
       };

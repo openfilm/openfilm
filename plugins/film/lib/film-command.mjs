@@ -2,7 +2,7 @@
 /**
  * Film look and render commands work in the current project or the one containing the target.
  * A format-only check stops after reading film.html.
- * Otherwise, in a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
+ * By default, a terminal opens a new project in Studio and reports edits once at the end. --no-studio skips both.
  * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
  * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
  */

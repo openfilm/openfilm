@@ -117,15 +117,6 @@ test('desktop agent checks never register scratch films, while a terminal still 
       rmSync(scratch, { recursive: true, force: true });
     }
     assert.deepEqual(await listProjects({ listedOnly: true }), []);
-    const noStudioLook = await run('quiet-look', '', ['look', '--no-studio', '0']);
-    const noStudioRender = await run('quiet-render', '', ['render', '--no-studio', '--workers', '1', '--out', 'result.mp4']);
-    assert.ok(statSync(join(noStudioRender, 'result.mp4')).size > 0);
-    for (const scratch of [noStudioLook, noStudioRender]) {
-      assert.equal(existsSync(join(scratch, '.openfilm', 'opened')), false);
-      assert.equal(existsSync(join(scratch, '.openfilm', 'id')), false);
-      rmSync(scratch, { recursive: true, force: true });
-    }
-    assert.deepEqual(await listProjects({ listedOnly: true }), []);
     await run('My Film', '', ['look', '0']);
     assert.deepEqual((await listProjects({ listedOnly: true })).map((p) => p.name), ['My Film']);
   } finally { await studio.close(); }
@@ -153,31 +144,39 @@ test('film look/render with noStudio skip Studio /api/health, /api/open, and /ap
   writeFileSync(join(project, 'card.svg'), '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#486b8e"/></svg>');
   writeFileSync(join(project, 'film.html'), filmHtml({ stage: { w: 320, h: 180 },
     tracks: [{ clips: [{ id: 'card', src: 'card.svg', time: [0, 1] }] }] }));
-  const savedHome = process.env.OPENFILM_HOME;
-  const savedPort = process.env.OPENFILM_STUDIO_PORT;
-  const savedAgent = process.env.OPENFILM_AGENT;
-  const savedHostNotes = process.env.OPENFILM_HOST_NOTES;
   t.after(() => {
     server.close();
-    if (savedHome === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = savedHome;
-    if (savedPort === undefined) delete process.env.OPENFILM_STUDIO_PORT; else process.env.OPENFILM_STUDIO_PORT = savedPort;
-    if (savedAgent === undefined) delete process.env.OPENFILM_AGENT; else process.env.OPENFILM_AGENT = savedAgent;
-    if (savedHostNotes === undefined) delete process.env.OPENFILM_HOST_NOTES; else process.env.OPENFILM_HOST_NOTES = savedHostNotes;
     rmSync(dir, { recursive: true, force: true, maxRetries: 5 });
   });
-  process.env.OPENFILM_HOME = home;
-  process.env.OPENFILM_STUDIO_PORT = String(port);
-  delete process.env.OPENFILM_AGENT;
-  delete process.env.OPENFILM_HOST_NOTES;
-  const { answerMcp } = await import(new URL('src/mcp-server.mjs', import.meta.resolve('openfilm/package.json')).href);
-  const mcpReply = /** @type {any} */ (await answerMcp(
-    { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'film_look', arguments: { target: ['0'], noStudio: true } } },
-    { cwd: project, home, run: 'openfilm', say: () => {} },
-  ));
-  assert.ok(mcpReply);
-  assert.equal(mcpReply.error, undefined);
-  assert.equal(mcpReply.result?.isError, false);
-  assert.doesNotMatch(mcpReply.result.content[0].text, /^Still going:/);
+
+  // The CLI and MCP both resolve relative media and output paths in the process's working directory.
+  const cli = fileURLToPath(new URL('bin/openfilm.mjs', import.meta.resolve('openfilm/package.json')));
+  const env = { ...process.env, OPENFILM_HOME: home, OPENFILM_SHARED_HOME: home, OPENFILM_STUDIO_PORT: String(port),
+    OPENFILM_NO_BROWSER: '1', OPENFILM_NO_UPDATE_CHECK: '1' };
+  delete env.OPENFILM_AGENT;
+  delete env.OPENFILM_HOST_NOTES;
+  const run = (...args) => promisify(execFile)(process.execPath, [cli, ...args], { cwd: project, env, timeout: 45000 });
+  const call = async (name, input) => {
+    const request = run('mcp');
+    request.child.stdin.end(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: input } }) + '\n');
+    const reply = JSON.parse((await request).stdout);
+    assert.equal(reply.error, undefined);
+    assert.equal(reply.result.isError, false, reply.result.content[0].text);
+    return reply.result.content;
+  };
+  const look = await run('film', 'look', '--no-studio', '0');
+  assert.match(look.stdout, /0s\.(jpg|png)/);
+  await run('film', 'render', '--no-studio', '--workers', '1', '--fps', '2', '--out', 'cli.mp4');
+  assert.ok(statSync(join(project, 'cli.mp4')).size > 0);
+  const pictures = await call('film_look', { target: ['0'], noStudio: true });
+  assert.ok(pictures.some(item => item.type === 'image' && item.data.length > 0));
+  await call('film_render', { workers: 1, fps: 2, out: 'mcp.mp4', noStudio: true });
+  assert.ok(statSync(join(project, 'mcp.mp4')).size > 0);
   assert.equal(existsSync(join(project, '.openfilm', 'opened')), false);
+  assert.equal(existsSync(join(project, '.openfilm', 'id')), false);
   assert.deepEqual(hit, []);
+
+  // The same MCP host still asks for edit notes when the caller opts back in.
+  await call('film_look', { check: true, noStudio: false });
+  assert.ok(hit.some(line => line.startsWith('GET /api/kept?')));
 });
