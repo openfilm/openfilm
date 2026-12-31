@@ -30,6 +30,7 @@ private struct Job: Decodable {
     /// Delivery pixels to one of the page's; 1 when left out.
     let raster: Float?
     let draftLayer: Bool?
+    let requireHardwareDecoder: Bool?
     let overlay: Data?
     let overlays: [Data]?
     let overlayIndices: [Int]?
@@ -216,8 +217,8 @@ private final class Input {
     private let display: Bool
     private let matrix: Int?
 
-    init(_ request: MovieRequest) throws {
-        let reader = try MovieReader(request)
+    init(_ request: MovieRequest, requireHardwareDecoder: Bool) throws {
+        let reader = try MovieReader(request, requireHardwareDecoder: requireHardwareDecoder)
         self.reader = reader
         (turn, deep, display, matrix) = (reader.turn, reader.deep, reader.display, reader.matrix)
         self.left = request.times.count
@@ -832,7 +833,9 @@ private final class Renderer {
     func run() throws {
         // Reject an unsupported late cut before reporting any progress. Only
         // start decoding when the cut is within the bounded lookahead.
-        let inputs = try job.movies.map { request in try autoreleasepool { try Input(request) } }
+        let inputs = try job.movies.map { request in
+            try autoreleasepool { try Input(request, requireHardwareDecoder: job.requireHardwareDecoder == true) }
+        }
         var started = 0
         // Photos too are opened as their cut comes near, and let go of after the last.
         let requests = job.stills ?? []
@@ -883,12 +886,15 @@ private final class Renderer {
 private struct MetalRender {
     static func main() {
         let words = Array(CommandLine.arguments.dropFirst())
-        if words.first == "--readable" {
+        let requireHardwareDecoder = words.first == "--readable-hardware"
+        if words.first == "--readable" || requireHardwareDecoder {
             // A word for each file it is given, in their order.
             var all = [Bool](repeating: false, count: words.count - 1)
             all.withUnsafeMutableBufferPointer { found in
                 let found = found
-                DispatchQueue.concurrentPerform(iterations: found.count) { i in found[i] = autoreleasepool { readable(words[i + 1]) } }
+                DispatchQueue.concurrentPerform(iterations: found.count) { i in
+                    found[i] = autoreleasepool { readable(words[i + 1], requireHardwareDecoder: requireHardwareDecoder) }
+                }
             }
             print(all.map { $0 ? "yes" : "no" }.joined(separator: "\n"))
             return

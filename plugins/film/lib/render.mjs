@@ -734,6 +734,7 @@ async function renderPicture(args, opts, requestSurface, app) {
       if (windowsGPU && !candidate) windowsStage = prepareWindows(browser, size.w, size.h,
         /(?:clip-path|mask-image|mix-blend-mode)\s*:/i.test(timeline ?? ''));
       const plan = await planMetal({ probe, size, scale, first: f0, last: f1, fps, end, plain, renderer, signal: opts.signal, windowsIndex,
+        requireHardwareDecoder: opts.encoderMode === 'apple-only',
         live: !composes() && handsOver(probe.film) }, !!windowsGPU, !!candidate);
       // Keep static pages on the existing compositor. Only opt into the
       // extra GPU work for an effect or a verified CSS title over footage.

@@ -69,8 +69,9 @@ private func quarterTurn(_ t: CGAffineTransform) -> Int? {
 /// Whether the reader below opens a file, and every key picture of it is coded by what its header says. One joined of
 /// others keeps the words each came with, of its colors and its size: the browser goes by those, and the reader by the
 /// header alone.
-func readable(_ path: String) -> Bool {
-    guard (try? MovieReader(MovieRequest(file: path, times: [0]))) != nil else { return false }
+func readable(_ path: String, requireHardwareDecoder: Bool) -> Bool {
+    let request = MovieRequest(file: path, times: [0])
+    guard (try? MovieReader(request, requireHardwareDecoder: requireHardwareDecoder)) != nil else { return false }
     let url = URL(fileURLWithPath: path)
     let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
     guard let track = asset.tracks(withMediaType: .video).first, let description = (track.formatDescriptions as? [CMVideoFormatDescription])?.first,
@@ -118,7 +119,7 @@ final class MovieReader {
     let turn: Int
     private let reader: AVAssetReader
     private let output: AVAssetReaderTrackOutput
-    private let session: VTDecompressionSession
+    private let session: VTDecompressionSession?
     private var reordered: [CMTime: CVPixelBuffer] = [:]
     private var verified = false
     private let cursor: AVSampleCursor
@@ -131,7 +132,7 @@ final class MovieReader {
     private var picture: CVPixelBuffer?
     private var pending: CMTime
 
-    init(_ request: MovieRequest) throws {
+    init(_ request: MovieRequest, requireHardwareDecoder: Bool = false) throws {
         let url = URL(fileURLWithPath: request.file)
         guard request.file.hasPrefix("/"), ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()),
               let first = request.times.first, let last = request.times.last, first >= 0,
@@ -222,36 +223,50 @@ final class MovieReader {
         pending = head.presentationTimeStamp - origin
         let end = tail.stepInPresentationOrder(byCount: 1) == 1 ? tail.presentationTimeStamp - origin : range.end
         guard end.isNumeric, end > to, end <= range.end else { throw MovieError.invalidClock }
-        // AVAssetReader only demuxes. Start at a full sync sample, then retain
-        // just the pictures that arrive early in decode order (B frames).
-        guard let sync = track.makeSampleCursor(presentationTimeStamp: pending + origin) else { throw MovieError.invalidClock }
-        while !sync.currentSampleSyncInfo.sampleIsFullSync.boolValue {
-            guard sync.stepInDecodeOrder(byCount: -1) == -1 else { throw MovieError.invalidClock }
-        }
-        let start = sync.presentationTimeStamp - origin
-        guard start >= begins, start <= pending else { throw MovieError.invalidClock }
         reader = try AVAssetReader(asset: asset)
-        reader.timeRange = CMTimeRange(start: start, end: end)
-        output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
-        let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
         let attrs: [String: Any] = [
             kCVPixelBufferPixelFormatTypeKey as String: format,
             kCVPixelBufferIOSurfacePropertiesKey as String: [:],
             kCVPixelBufferMetalCompatibilityKey as String: true
         ]
-        var created: VTDecompressionSession?
-        guard VTDecompressionSessionCreate(allocator: nil, formatDescription: description,
-            decoderSpecification: spec as CFDictionary, imageBufferAttributes: attrs as CFDictionary,
-            outputCallback: nil, decompressionSessionOut: &created) == noErr, let created else {
-            throw MovieError.hardwareDecoderRequired
+        if requireHardwareDecoder {
+            // AVAssetReader only demuxes. Start at a full sync sample, then retain
+            // just the pictures that arrive early in decode order (B frames).
+            guard let sync = track.makeSampleCursor(presentationTimeStamp: pending + origin) else { throw MovieError.invalidClock }
+            while !sync.currentSampleSyncInfo.sampleIsFullSync.boolValue {
+                guard sync.stepInDecodeOrder(byCount: -1) == -1 else { throw MovieError.invalidClock }
+            }
+            let start = sync.presentationTimeStamp - origin
+            guard start >= begins, start <= pending else { throw MovieError.invalidClock }
+            reader.timeRange = CMTimeRange(start: start, end: end)
+            output = AVAssetReaderTrackOutput(track: track, outputSettings: nil)
+            let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder as String: true]
+            var created: VTDecompressionSession?
+            guard VTDecompressionSessionCreate(allocator: nil, formatDescription: description,
+                decoderSpecification: spec as CFDictionary, imageBufferAttributes: attrs as CFDictionary,
+                outputCallback: nil, decompressionSessionOut: &created) == noErr, let created else {
+                throw MovieError.hardwareDecoderRequired
+            }
+            session = created
+        } else {
+            // AVAssetReader handles edit-list preroll, including sync samples before the first visible frame.
+            // Starting inside a sample clips its reported PTS. Seek to its exact boundary instead.
+            reader.timeRange = CMTimeRange(start: pending, end: end)
+            output = AVAssetReaderTrackOutput(track: track, outputSettings: attrs)
+            session = nil
         }
-        session = created
         output.alwaysCopiesSampleData = false
         guard reader.canAdd(output) else { throw MovieError.unsupportedTrack }
         reader.add(output)
     }
 
     private func decoded() throws -> CVPixelBuffer {
+        guard let session else {
+            guard let sample = output.copyNextSampleBuffer(), CMSampleBufferDataIsReady(sample),
+                  CMSampleBufferGetPresentationTimeStamp(sample) == pending,
+                  let buffer = CMSampleBufferGetImageBuffer(sample) else { throw MovieError.missingPicture }
+            return buffer
+        }
         var empty = 0
         while reordered[pending] == nil {
             guard reordered.count < 16, let packet = output.copyNextSampleBuffer() else { throw MovieError.missingPicture }
@@ -285,7 +300,7 @@ final class MovieReader {
     }
 
     deinit {
-        VTDecompressionSessionInvalidate(session)
+        if let session { VTDecompressionSessionInvalidate(session) }
         if reader.status == .reading { reader.cancelReading() }
     }
 

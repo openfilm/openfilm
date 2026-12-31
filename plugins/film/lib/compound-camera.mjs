@@ -24,6 +24,8 @@ function movesOnly(style, keyframes) {
     const body = match && keyframes?.[match[1]];
     return typeof body === 'string' && !/[^\w\s.%{}:;,()+-]/.test(body)
       && !/\b(?:var|calc)\(/.test(body)
+      // A percentage would move each layer by a fraction of its own box, not the group's.
+      && !/\btranslate\s*:[^;}]*%/i.test(body)
       && body.replace(/(?:translate|scale|animation-timing-function)\s*:[^;}]+/g, '').indexOf(':') < 0;
   });
 }

@@ -19,7 +19,7 @@ function fixture(t) {
   const shot = { src: 'part/film.html', box: { x: 0, y: 0, ...stage } };
   const first = { ...shot, id: 'one', time: [0, 1] };
   const second = { ...shot, id: 'two', at: 1, time: [1, 3], box: { x: -10, y: -20, w: 640, h: 480 } };
-  const movie = (change = {}) => filmHtml({ stage, tracks: [{ clips: [first, { ...second, ...change }] }] });
+  const movie = (change = {}, keyframes) => filmHtml({ stage, keyframes, tracks: [{ clips: [first, { ...second, ...change }] }] });
   return { root, put, video, movie };
 }
 
@@ -32,6 +32,16 @@ test('camera cuts keep the edit clock, clipped edges and placement and reread ch
   assert.match(clips[1].style, /inset\(0px 80px 0px 80px\)/);
   put({ ...video, src: '../changed.mp4' });
   assert.equal(parse()[0].src, 'changed.mp4');
+});
+
+test('a percentage translation keeps the group reference box while pixel moves can be folded', t => {
+  const { root, movie } = fixture(t);
+  const moved = value => cameraTimeline(root, movie({ style: 'animation: pan 2s linear both' }, {
+    pan: '0% { translate: 0px 0px } 100% { translate: ' + value + '; scale: 1.2 }',
+  }));
+  assert.equal(moved('50% 0px'), null);
+  assert.equal(moved('0px -25%'), null);
+  assert.ok(moved('40px -20px'));
 });
 
 test('unsupported group effects, sound, clocks and layered timelines keep the original player', t => {

@@ -235,7 +235,7 @@ export function metalPlan(layers, root, entry, plain, fps, scale = 1, looks) {
 }
 
 /** @typedef {NonNullable<ReturnType<typeof metalPlan>> & {width:number, height:number,
- * draftLayer?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[],
+ * draftLayer?:boolean, requireHardwareDecoder?:boolean, overlay?:string, overlays?:string[], overlayIndices?:number[],
  * live?: import('./metal-live.mjs').Live}} MetalPlan `live`: pages still to be drawn, in place of their pictures. */
 
 /** Both versions take the same uncompressed picture. Only the size of the
