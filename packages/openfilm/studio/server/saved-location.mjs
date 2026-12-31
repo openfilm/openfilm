@@ -43,6 +43,8 @@ async function copySaved(/** @type {string} */ from, /** @type {string} */ part,
   await cp(from, part, {
     recursive: true, force: false, errorOnExist: true, preserveTimestamps: true, mode: constants.COPYFILE_FICLONE,
     async filter(source, destination) {
+      // The catalog's writer owns these temporary files only at the old location.
+      if (/^\.openfilm-library\.json\.[a-f0-9]{12}\.tmp$/.test(relative(from, source))) return false;
       if (!(await lstat(source)).isSymbolicLink()) return true;
       const target = resolve(dirname(source), await readlink(source));
       const movedTarget = within(from, target) ? join(to, relative(from, target)) : target;

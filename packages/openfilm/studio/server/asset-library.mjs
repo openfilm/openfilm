@@ -270,7 +270,7 @@ async function scanCatalog(scope, recursive, skipFolder) {
     await queue;
     const known = (await readCatalog()).snapshot;
     const live = await listLibrary({ at: scope, known, recursive, skipFolder });
-    return update(async catalog => {
+    const refresh = async (/** @type {Catalog} */ catalog) => {
       if (root !== savedRoot()) throw new HttpError(409, 'The library location changed. Refresh the Library.');
       // A forgotten or replaced link must never be resurrected by a slow read, even if it has the same name.
       let current = scans.get(key) === scan;
@@ -280,7 +280,14 @@ async function scanCatalog(scope, recursive, skipFolder) {
       }
       if (current) publish(catalog, live, scope, recursive, skipFolder && `saved/${skipFolder}`);
       return { catalog, missing: current && live.missing };
-    });
+    };
+    try { return await update(refresh); }
+    catch (error) {
+      // Browsing a read-only library still works. Refresh a private snapshot only for this response.
+      // Metadata edits use update directly and must never report success without writing.
+      if (!['EACCES', 'EPERM', 'EROFS'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
+      return refresh(structuredClone(await readCatalog(undefined, true)));
+    }
   };
   /** @type {{scope: string, run: Promise<{catalog: Catalog, missing: boolean}>}} */
   const scan = { scope, run: run() };
