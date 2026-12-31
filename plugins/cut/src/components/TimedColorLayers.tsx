@@ -4,7 +4,7 @@ import { ADJUST_RANGE } from 'openfilm/color';
 import { COLOR_STEP_KEYS, type ColorLayer, type ColorLayerStep, type ColorStepKey } from '@openfilm/film/film-doc';
 import { COLOR_FILTER_ADJUST_LABELS, cfPick, colorFilterIsZh, dragColorLayer, type ColorDrag, type TimedColors } from '../lib/color-filter-pills';
 import { OVERLAY_TRACK_H } from '../lib/track-heights';
-import { SliderField } from './inspector-fields';
+import { SelectField, SliderField } from './inspector-fields';
 import styles from './color-controls.module.css';
 
 const tool = 'grid size-6 shrink-0 place-items-center rounded hover:bg-[var(--bg-hover)] disabled:opacity-30';
@@ -124,6 +124,18 @@ function StepControl({ layer, step, colors, amount }: { layer: ColorLayer; step:
   );
 }
 
+// On reopen the popover can mount after the field's scroll effect. Reveal the checked row
+// once it is in the portal, without taking focus or overriding a subsequent arrow key.
+function revealSelectedStep(event: React.SyntheticEvent<HTMLDivElement>) {
+  const trigger = event.currentTarget.querySelector('button[aria-expanded="false"]');
+  if (!trigger) return;
+  requestAnimationFrame(() => {
+    if (!trigger.isConnected || trigger.ariaExpanded !== 'true' || !trigger.ariaLabel) return;
+    const menu = `[data-popover-panel] [role="listbox"][aria-label="${CSS.escape(trigger.ariaLabel)}"]`;
+    document.querySelector(`${menu} [aria-selected="true"][data-active]`)?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
 export function ColorLayerInspector({ colors, layer }: { colors: TimedColors; layer: ColorLayer }) {
   const zh = colorFilterIsZh();
   const label = (key: ColorStepKey) => key === 'temperature' ? cfPick('色温（冷暖）', 'Temperature', zh) : COLOR_FILTER_ADJUST_LABELS[key]![zh ? 'zh' : 'en'];
@@ -137,9 +149,11 @@ export function ColorLayerInspector({ colors, layer }: { colors: TimedColors; la
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         <div className="mb-3 flex items-center gap-2">
-          <select aria-label={cfPick('调色参数', 'Adjustment')} value={key} onChange={e => setKey(e.target.value as ColorStepKey)} className="min-w-0 flex-1 rounded bg-[var(--bg-field)] px-2 py-1.5">
-            {COLOR_STEP_KEYS.map(k => <option key={k} value={k}>{label(k)}</option>)}
-          </select>
+          <div className="min-w-0 flex-1" onClickCapture={revealSelectedStep} onKeyDownCapture={revealSelectedStep}>
+            <SelectField label={cfPick('调色参数', 'Adjustment')} value={key}
+              options={COLOR_STEP_KEYS.map(k => ({ value: k, label: label(k) }))}
+              onCommit={next => setKey(next as ColorStepKey)} />
+          </div>
           <button type="button" data-add-color-step="" className="flex items-center gap-1 rounded bg-[var(--accent-soft)] px-2 py-1.5 text-[var(--accent)] hover:brightness-125"
             onClick={() => save([...layer.steps, { id: crypto.randomUUID(), key, value: 0, origin: 'user' }])}><Plus size={13} />{cfPick('添加步骤', 'Add step')}</button>
         </div>
