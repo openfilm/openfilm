@@ -177,8 +177,9 @@ export function jianyingClipLook(style, css, rotation, maskFits) {
 }
 
 /** A clip's picture settings, as the controls in the editor read them. */
-const clipSettings = (/** @type {number} */ scale, /** @type {number} */ x, /** @type {number} */ y, /** @type {DraftClipLook | undefined} */ look = undefined) => ({
-  alpha: look?.opacity ?? 1, flip: { horizontal: false, vertical: false }, rotation: look?.rotation ?? 0, scale: { x: scale, y: scale }, transform: { x, y },
+const clipSettings = (/** @type {number} */ scale, /** @type {number} */ x, /** @type {number} */ y,
+  /** @type {DraftClipLook | undefined} */ look = undefined, /** @type {number} */ alpha = 1) => ({
+  alpha: look?.opacity ?? alpha, flip: { horizontal: false, vertical: false }, rotation: look?.rotation ?? 0, scale: { x: scale, y: scale }, transform: { x, y },
 });
 
 /**
@@ -434,7 +435,8 @@ export function jianyingDraft(timeline, opts) {
           visible: t.enabled && c.enabled, volume: level, last_nonzero_volume: sound?.kept || 1,
           ...(keys.length ? { common_keyframes: keys } : {}),
           speed: c.speed ?? 1, extra_material_refs: refs, uniform_scale: { on: true, value: 1 },
-          clip: moved ? clipSettings(moved.place.scale, moved.place.x, moved.place.y, { opacity: moved.place.alpha, rotation: moved.place.rotation }) : clipSettings(scale, x, y, c.draftLook),
+          clip: moved ? clipSettings(moved.place.scale, moved.place.x, moved.place.y, { opacity: moved.place.alpha, rotation: moved.place.rotation })
+            : clipSettings(scale, x, y, c.draftLook, c.alpha ?? 1),
           hdr_settings: { intensity: 1, mode: 1, nits: 1000 }, render_index: index,
         });
       }),
