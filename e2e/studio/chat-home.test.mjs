@@ -757,8 +757,9 @@ test('a slash or an at sign typed in the words asks the same cards, which take w
   assert.deepEqual(errors, []);
 });
 
+const HARBOUR = { id: 'test.harbour', owner: 'test', title: 'Harbour lights', category: 'music', shared: true, description: 'A film.', poster: null, video: null, url: '', videoOnly: true, duration: 30, segments: [] };
 test('guests can browse public films and activities and choose what appears on Home', async t => {
-  const film = { id: 'test.harbour', owner: 'test', title: 'Harbour lights', category: 'music', shared: true, description: 'A film.', poster: null, video: null, url: '', videoOnly: true, duration: 30, segments: [] };
+  const film = HARBOUR;
   const { page, errors } = await home(t, undefined, undefined, ACTIVITIES, undefined, async page => {
     await page.route('**/api/examples', route => route.fulfill({ json: { examples: [film] } }));
   });
@@ -813,6 +814,49 @@ test('guests keep the local account and bell in the sidebar while signing in', a
   assert.deepEqual(privateReads, []);
   assert.deepEqual(errors, []);
 });
+
+for (const activity of [true, false]) for (const failures of [0, activity ? 1 : 2]) {
+  test(`notification updates open styled community ${activity ? 'activities' : 'examples'} ${failures ? 'after stylesheet failures' : 'on first visit'}`, async t => {
+    const item = activity ? { id: 'city-walk', activity: true } : { id: 'films', link: 'openfilm://community/examples' };
+    const news = [{ ...item, title: { en: 'Featured today' }, text: { en: 'Take a look' }, from: '2026-11-10' }];
+    const { page, errors } = await home(t, undefined, undefined, ACTIVITIES, undefined, async page => {
+      await signedInDesktop(page, { catalog: true });
+      await page.route('**/api/news', route => route.fulfill({ json: { news } }));
+      await page.route('**/api/examples', route => route.fulfill({ json: { examples: [HARBOUR] } }));
+      await page.route('**/api/community/notifications/unread', route => route.fulfill({ json: { unread: 0, signedIn: true } }));
+    });
+    await page.locator('[data-navigation-footer] button[aria-haspopup="dialog"]').click();
+    await page.locator('[data-notifications-tab="updates"]').click();
+    const update = page.locator('[data-notification="news"]').filter({ hasText: 'Featured today' });
+    await update.waitFor();
+    const target = page.locator(activity ? '[data-activity-page="city-walk"]' : '[data-community-films]');
+    // Intercept only styles loaded by opening the update, independent of Vite's chunk names.
+    const css = '**/assets/*.css';
+    if (failures) {
+      await page.route(css, route => route.abort());
+      await update.click();
+      const again = page.getByRole('alert').getByRole('button');
+      for (let left = failures; left > 0; left--) {
+        await again.waitFor();
+        if (left === 1) await page.unroute(css);
+        await again.click();
+      }
+    } else {
+      const styles = Promise.withResolvers();
+      await page.route(css, async route => { await styles.promise; await route.continue(); });
+      try {
+        await Promise.all([page.waitForRequest(css), update.click()]);
+        await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+        assert.equal(await target.isVisible(), false, 'the page waits for its styles');
+      } finally { styles.resolve(); }
+    }
+    const grid = target.locator(activity ? 'header' : 'div:has(> div > [data-film-card="test.harbour"])');
+    await grid.waitFor();
+    assert.equal(await target.evaluate(el => getComputedStyle(el).overflowY), 'auto');
+    assert.equal(await grid.evaluate(el => getComputedStyle(el).display), 'grid');
+    assert.deepEqual(errors, []);
+  });
+}
 
 test('on wide screens the tools and four columns of inspiration share a centered 1400px width', async t => {
   const { page, errors } = await signedInHome(t);
