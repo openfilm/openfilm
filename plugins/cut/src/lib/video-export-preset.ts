@@ -107,6 +107,15 @@ export function readVideoExport(raw?: Partial<VideoExportSettings>): VideoExport
   return { ...video, preset: isDefault(video) ? 'default' : 'custom' };
 }
 
+export const NLE_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
+
+/** Nearest editor frame rate within 0.05 fps (so 30 matches 30 rather than 29.97, and 24 matches 24 rather than 23.976). */
+export function nleSourceFpsOf(fps: number | null | undefined): number | null {
+  if (fps == null || !Number.isFinite(fps) || fps <= 0) return null;
+  const nearest = NLE_FPS.reduce((best, f) => (Math.abs(f - fps) < Math.abs(best - fps) ? f : best));
+  return Math.abs(nearest - fps) < 0.05 ? nearest : null;
+}
+
 /** The old separate social page becomes one video preset, preserving its quality and subtitle choices. */
 export function legacySocialVideo(
   id: string,

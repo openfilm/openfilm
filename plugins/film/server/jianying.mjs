@@ -320,8 +320,8 @@ export function jianyingDraft(timeline, opts) {
     speed: 1, volume: 1, is_tone_modify: false, ...fields,
   });
 
-  /* a sound's level: its own gain (its volume over its time is keyframes of its own, see volumeKeyframes) */
-  const audioLevel = (/** @type {NleClip} */ c) => c.volumeKeys ? c.gain ?? 1 : c.levels ? Math.max(...c.levels.map((k) => k.value)) : c.gain ?? 1;
+  /* a sound's level: its own gain (its volume over its time is keyframes of its own, see volumeKeyframes; its fades are native audio_fades) */
+  const audioLevel = (/** @type {NleClip} */ c) => c.volumeKeys || c.fadeFrames ? c.gain ?? 1 : c.levels ? Math.max(...c.levels.map((k) => k.value)) : c.gain ?? 1;
   /** A sound's fades use the same native material on a video segment and on an audio segment. */
   const audioFades = (/** @type {NleClip} */ c, /** @type {string[]} */ refs) => {
     let fadeIn = 0, fadeOut = 0;
@@ -350,22 +350,41 @@ export function jianyingDraft(timeline, opts) {
    */
   const keyTime = (c, frame, still = false) => {
     const elapsed = us(c.start + frame) - us(c.start);
-    if (still) return elapsed;
+    if (still) return Math.max(0, Math.min(us(c.end) - us(c.start), elapsed));
+    const range = sourceRange(c);
     const offset = Math.round(elapsed * (c.speed ?? 1));
-    return c.draftSourceRange ? c.draftSourceRange.start + Math.min(offset, c.draftSourceRange.duration) : us(c.in) + offset;
+    return range.start + Math.max(0, Math.min(range.duration, offset));
   };
 
   /**
    * A sound's volume over its time as 剪映's own volume keyframes (KFTypeVolume: linear, 1 its file's level), on its
-   * file's clock (keyTime): still there to drag in the editor. None without any.
+   * file's clock in microseconds without integer-frame rounding: still there to drag in the editor. None without any.
    */
-  const volumeKeyframes = (/** @type {NleClip | undefined} */ c) => (c?.volumeKeys?.length ? [{
-    id: hex(), material_id: '', property_type: 'KFTypeVolume',
-    keyframe_list: c.volumeKeys.map((k) => ({
-      curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
-      time_offset: keyTime(c, k.when), values: [round6(k.value)],
-    })),
-  }] : []);
+  const volumeKeyframes = (/** @type {NleClip | undefined} */ c) => {
+    if (!c?.volumeKeys?.length) return [];
+    const range = sourceRange(c);
+    const end = range.start + range.duration;
+    /** @type {{ time_offset: number, value: number }[]} */
+    const pts = [];
+    for (const k of c.volumeKeys) {
+      const offset = Math.round(((k.when * 1e6) / fps) * (c.speed ?? 1));
+      const time_offset = range.start + Math.max(0, Math.min(range.duration, offset));
+      const value = round6(Math.min(10, Math.max(0, k.value)));
+      const prev = pts.at(-1);
+      if (prev && prev.time_offset === time_offset) {
+        if (time_offset < end) prev.value = value;
+      } else if (!prev || time_offset > prev.time_offset) {
+        pts.push({ time_offset, value });
+      }
+    }
+    return pts.length ? [{
+      id: hex(), material_id: '', property_type: 'KFTypeVolume',
+      keyframe_list: pts.map(({ time_offset, value }) => ({
+        curveType: 'Line', graphID: '', id: hex(), left_control: { x: 0, y: 0 }, right_control: { x: 0, y: 0 },
+        time_offset, values: [value],
+      })),
+    }] : [];
+  };
 
   /**
    * A clip's place, size, turn and opacity over its time as the editor's keyframes (draft-texts.mjs, draft-pictures.mjs):

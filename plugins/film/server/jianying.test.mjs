@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { nleRate, planNleTimeline } from './nle.mjs';
+import { nleRate, planNleTimeline, xmemlDocument } from './nle.mjs';
+import { levelAt } from '../lib/film-doc.mjs';
 import { draftFile, draftsRoot, jianyingDraft } from './jianying.mjs';
 
 const facts = { w: 960, h: 540, duration: 10, hasVideo: true, hasAudio: true, channels: 2, sampleRate: 48000 };
@@ -481,5 +482,202 @@ test('the sound as clips or as stems: each sound where it is, the footage\'s in 
     ['audio', 'Footage', [['Film - footage.wav', 1, 0, 6]]],
     ['audio', 'Voice', [['Film - voice.wav', 1, 0, 6]]],
     ['audio', 'Music', [['Film - music.wav', 1, 0, 6]]],
+  ]);
+});
+
+test('剪映 volume keyframes preserve sub-frame corners, high gain, adaptive curve fidelity and source bounds (#996)', () => {
+  const makeDraft = (levels, fps, { from = 0, to = 24, at = 0, volume = 1, speed = 1, duration = 24, src = 'bed.wav' } = {}) => {
+    const timeline = planNleTimeline({
+      stage: { w: 160, h: 90 },
+      duration: at + (to - from) / speed,
+      pictures: [],
+      sounds: [{ id: 'bed', src, path: `/p/${src}`, at, from, to, speed, volume, enabled: true, role: 'music', track: 0,
+        facts: { duration, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 }, levels }],
+    }, { title: 'Case', fps, audio: 'clips', media: 'link', mediaDir: '/d/media', audioTracks: 'source', editable: true,
+      embeddedAudio: true, draftOriginals: true, draftAudioSlices: true, footage: 'auto' });
+    const { info } = jianyingDraft(timeline, { app: 'jianying', name: 'Case', root: '/d', folder: '/d/Case' });
+    const seg = info.tracks.find((t) => t.type === 'audio').segments[0];
+    const data = seg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume').keyframe_list.map((k) => [k.time_offset, k.values[0]]);
+    const lineAt = (tSec) => {
+      const s = seg.source_timerange.start + (tSec * 1e6 - seg.target_timerange.start) * seg.speed;
+      const j = data.findIndex(([x]) => x >= s);
+      if (j < 0) return data.at(-1)[1];
+      if (j === 0) return data[0][1];
+      const [a, u] = data[j - 1], [b, v] = data[j];
+      return u + (v - u) * (s - a) / (b - a);
+    };
+    return { seg, data, lineAt };
+  };
+
+  /* 1. Sharp 1-frame step (16.667s -> 16.700s) stays crisp at both 30 and 29.97 fps instead of collapsing to one frame */
+  for (const fps of [30, 29.97]) {
+    const step = makeDraft([[16.667, 1], [16.7, 0]], fps);
+    assert.ok(Math.abs(step.lineAt(8) - 1) < 1e-6, `fps=${fps} at 8s`);
+    assert.ok(Math.abs(step.lineAt(16) - 1) < 1e-6, `fps=${fps} at 16s`);
+    assert.ok(Math.abs(step.lineAt(16.667) - 1) < 1e-6, `fps=${fps} at 16.667s`);
+    assert.ok(Math.abs(step.lineAt(16.7) - 0) < 1e-6, `fps=${fps} at 16.7s`);
+    assert.ok(Math.abs(step.lineAt(20) - 0) < 1e-6, `fps=${fps} at 20s`);
+    assert.equal(step.data.filter(([us]) => us < 16_667_000).length, 1, 'no filler points on the flat 0..16.667s stretch');
+    assert.equal(step.data.filter(([us]) => us > 16_700_000).length, 1, 'no filler points on the flat 16.7..24s stretch');
+  }
+
+  /* 1b. Short 50 ms ramp [[0, 0], [0.05, 1]] subdivides to match OpenFilm's cube-root taper at 60 fps and 30 fps */
+  for (const [fps, sampleSec] of [[60, 1 / 60], [30, 1 / 30]]) {
+    const shortRamp = makeDraft([[0, 0], [0.05, 1]], fps, { to: 2, duration: 2 });
+    const expected = levelAt([[0, 0], [0.05, 1]], sampleSec);
+    const actual = shortRamp.lineAt(sampleSec);
+    const db = Math.abs(20 * Math.log10((actual + 0.01) / (expected + 0.01)));
+    assert.ok(db <= 0.6, `50ms ramp at ${fps}fps t=${sampleSec.toFixed(4)}s: actual=${actual} expected=${expected} (${db.toFixed(2)} dB)`);
+  }
+
+  /* 2. Short 2-frame peak keeps full amplitude across fractional and down-converted frame rates */
+  for (const [authorFps, exportFps] of [[30, 29.97], [24, 23.976], [60, 30]]) {
+    for (const i of [1, 17, 125, 500, 501, 777, 1000]) {
+      const t0 = Math.round((i * 1000) / authorFps) / 1000;
+      const t1 = Math.round(((i + 1) * 1000) / authorFps) / 1000;
+      const t2 = Math.round(((i + 2) * 1000) / authorFps) / 1000;
+      const peak = makeDraft([[t0, 0], [t1, 1], [t2, 0]], exportFps, { to: 45, duration: 45 });
+      assert.equal(Math.max(...peak.data.map((p) => p[1])), 1, `${authorFps}->${exportFps} at frame ${i}`);
+    }
+  }
+
+  /* 3. Mild 6 dB tweak adds zero filler points; deep fade and eased curves stay close to OpenFilm's taper */
+  const mild = makeDraft([[0, 1], [2, 0.5], [4, 1]], 30, { to: 4, duration: 4 });
+  assert.equal(mild.data.length, 3, 'no extra points when a straight line is already within 0.5 dB');
+  for (const curve of [
+    [[0, 1], [2, 0]],
+    [[0, 0.2, 'ease-in'], [2, 1]],
+    [[0, 1, 'ease-in-out'], [2, 0.1]],
+  ]) {
+    const res = makeDraft(curve, 30, { to: 2, duration: 2 });
+    for (let t = 0.05; t < 1.95; t += 0.1) {
+      const expected = levelAt(curve, t);
+      const actual = res.lineAt(t);
+      const db = Math.abs(20 * Math.log10((actual + 0.01) / (expected + 0.01)));
+      assert.ok(db <= 0.6, `curve at ${t.toFixed(2)}s: actual=${actual} expected=${expected} (${db.toFixed(2)} dB)`);
+    }
+  }
+
+  /* 4. Sub-frame timeline start aligns interior points to the source file's exact microsecond */
+  for (const speed of [1, 2]) {
+    const sub = makeDraft([[0, 1], [1 / speed, 0], [2 / speed, 1]], 30, { from: 2, to: 4, at: 0.017, speed, duration: 10 });
+    assert.equal(sub.data.find((p) => p[1] === 0)?.[0], 3_000_000);
+  }
+
+  /* 5. High base volume up to OpenFilm's 500% / 剪映's 1000% ceiling works with keyframes and fades, while XML stays capped at 3.98109 */
+  const highBase = makeDraft([[0, 0.5], [1, 1]], 30, { to: 2, duration: 2, volume: 5 });
+  const folded = makeDraft([[0, 2.5], [1, 5]], 30, { to: 2, duration: 2, volume: 1 });
+  assert.equal(highBase.seg.volume, 5);
+  assert.equal(highBase.lineAt(0), 2.5);
+  assert.equal(highBase.lineAt(0), folded.lineAt(0));
+  assert.equal(highBase.lineAt(1), 5);
+  const superBoost = makeDraft([[0, 1], [1, 1.8]], 30, { to: 2, duration: 2, volume: 5 });
+  assert.equal(superBoost.lineAt(1), 9);
+
+  /* 5b. 500% fade-only clip keeps segment volume 5 in 剪映/CapCut, while non-editable XML with footage:'auto' caps at 3.98109 */
+  const fadeFilm = {
+    stage: { w: 160, h: 90 }, duration: 2, pictures: [],
+    sounds: [{ id: 'loud', src: 'bed.wav', path: '/p/bed.wav', at: 0, from: 0, to: 2, speed: 1, volume: 5,
+      enabled: true, role: 'music', track: 0, fade: [0.3, 0.3], facts: { duration: 2, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 } }],
+  };
+  const draftFadePlan = planNleTimeline(fadeFilm, { title: 'Loud', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/d/media', editable: true, footage: 'auto' });
+  for (const app of /** @type {const} */ (['jianying', 'capcut'])) {
+    const { info } = jianyingDraft(draftFadePlan, { app, name: 'Loud', root: '/d', folder: '/d/Loud' });
+    assert.equal(info.tracks.find((t) => t.type === 'audio').segments[0].volume, 5);
+  }
+  const xmlPlan = planNleTimeline(fadeFilm, { title: 'LoudXml', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/d/media', editable: false, footage: 'auto' });
+  assert.equal(xmlPlan.audio[0].clips[0].gain, 3.98109);
+  assert.match(xmemlDocument(xmlPlan), /<valuemax>3\.98109<\/valuemax>\s*<value>3\.98109<\/value>/);
+
+  /* 6. Copied WAV, transcoded FLAC, extracted second stream and fullSource rendered video preserve EOF sub-frame trims and peaks */
+  for (const extra of [
+    { src: 'a.wav' },
+    { src: 'a.flac' },
+    { src: 'a.mov#track=2', extracted: 'a - sound 2' },
+  ]) {
+    for (const [speed, dur, levels, peakUs] of /** @type {const} */ ([
+      [1, 2, [[1.98, 0], [1.995, 1], [2, 1]], 2_005_000],
+      [0.1, 20, [[19.9, 0], [19.93, 1], [19.97, 0]], 2_003_000],
+    ])) {
+      const timeline = planNleTimeline({
+        stage: { w: 160, h: 90 }, duration: dur, pictures: [],
+        sounds: [{ id: 'bed', src: extra.src, path: `/p/${extra.src.split('#')[0]}`, ...(extra.extracted ? { extracted: extra.extracted } : {}),
+          at: 0, from: 0.01, to: 2.01, speed, volume: 1, enabled: true, role: 'music', track: 0,
+          facts: { duration: 2.01, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 },
+          levels: /** @type {[number, number][]} */ (levels.map((p) => [...p])) }],
+      }, { title: 'Peak', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/d/media', audioTracks: 'source', editable: true, footage: 'auto' });
+      const { info } = jianyingDraft(timeline, { app: 'jianying', name: 'Peak', root: '/d', folder: '/d/Peak' });
+      assert.equal(info.materials.audios[0].duration, 2_010_000, `${extra.src} @ ${speed}x keeps measured material duration`);
+      const seg = info.tracks.find((t) => t.type === 'audio').segments[0];
+      assert.deepEqual(seg.source_timerange, { start: 10_000, duration: 2_000_000 });
+      const ks = seg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume').keyframe_list;
+      assert.equal(ks.find((k) => k.time_offset === peakUs)?.values[0], 1, `${extra.src} @ ${speed}x keeps EOF sub-frame peak`);
+    }
+  }
+  const bakedExtract = planNleTimeline({
+    stage: { w: 160, h: 90 }, duration: 3, pictures: [],
+    sounds: [{ id: 'fx', src: 'a.wav#sound=fx', path: '/scratch/fx.wav', extracted: 'a - fx sound',
+      bakedFrom: { from: 0.01, to: 2.01, speed: 1 }, at: 0.017, from: 0, to: 2, speed: 1, volume: 1, enabled: true,
+      role: 'sfx', track: 0, facts: { duration: 2.01, hasVideo: false, hasAudio: true, channels: 2, sampleRate: 48000 } }],
+  }, { title: 'Baked', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/d/media', audioTracks: 'source', editable: true, footage: 'auto' });
+  assert.equal(bakedExtract.files[0].sourceDuration, undefined);
+  assert.equal(bakedExtract.audio[0].clips[0].draftSourceRange, undefined);
+
+  const fiveSecFacts = { ...facts, duration: 5 };
+  for (const [speed, end, levels, checks] of /** @type {const} */ ([
+    [1, 2, [[0, 1], [0.99, 0], [2, 1]], [[2_010_000, 1], [3_000_000, 0], [4_010_000, 1]]],
+    [0.1, 20, [[19.9, 0], [19.93, 1], [19.97, 0]], [[4_003_000, 1]]],
+  ])) {
+    const fullSrcPlan = planNleTimeline({
+      stage: { w: 160, h: 90 }, duration: end,
+      pictures: [{ id: 'shot', kind: 'video', src: 'shot.mp4', path: '/p/shot.mp4', at: 0, end, from: 2.01, speed,
+        track: 0, hidden: false, styled: true, facts: fiveSecFacts }],
+      sounds: [{ id: 'shot', picture: 'shot', src: 'shot.mp4', path: '/p/shot.mp4', at: 0, from: 2.01, to: 4.01, speed,
+        volume: 1, enabled: true, role: 'footage', track: 0, facts: fiveSecFacts,
+        levels: /** @type {[number, number][]} */ (levels.map((p) => [...p])) }],
+    }, { title: 'FullRender', fps: 30, audio: 'clips', media: 'copy', mediaDir: '/d/media', audioTracks: 'source',
+      editable: true, embeddedAudio: true, footage: 'render' });
+    const { info: fullInfo } = jianyingDraft(fullSrcPlan, { app: 'jianying', name: 'FullRender', root: '/d', folder: '/d/FullRender' });
+    assert.deepEqual(fullInfo.tracks.map((t) => t.type), ['video'], `fullSource @ ${speed}x keeps sound folded on the video segment`);
+    const fullVidSeg = fullInfo.tracks[0].segments[0];
+    assert.deepEqual(fullVidSeg.source_timerange, { start: 2_010_000, duration: 2_000_000 });
+    const fullKeys = fullVidSeg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume').keyframe_list;
+    for (const [offset, val] of checks) {
+      assert.equal(fullKeys.find((k) => k.time_offset === offset)?.values[0], val, `fullSource @ ${speed}x at ${offset}us`);
+    }
+  }
+
+  /* 7. Tail trims, out-of-range inputs and duplicate microsecond offsets clamp and coalesce monotonically */
+  for (const c of [
+    makeDraft([[0, 0], [0.248, 1]], 30, { from: 7.801, to: 8.049, duration: 8 }),
+    makeDraft([[0, 1], [3.95, 0]], 30, { from: 0.1, to: 8, speed: 2, duration: 8 }),
+    makeDraft([[0, 0], [0.4, 1]], 30, { from: 0.01, to: 0.05, speed: 0.1, duration: 8, src: 'a.flac' }),
+  ]) {
+    const lo = c.seg.source_timerange.start;
+    const hi = lo + c.seg.source_timerange.duration;
+    for (let i = 0; i < c.data.length; i++) {
+      assert.ok(c.data[i][0] >= lo && c.data[i][0] <= hi, `${c.data[i][0]} within [${lo}, ${hi}]`);
+      if (i > 0) assert.ok(c.data[i][0] > c.data[i - 1][0], 'strictly increasing keyframe timestamps');
+    }
+  }
+  const direct = jianyingDraft({
+    name: 'Direct', rate: nleRate(30), width: 160, height: 90, durationFrames: 30, video: [],
+    files: [{ id: 'f1', name: 'a.wav', path: '/d/a.wav', job: { kind: 'copy', from: '/p/a.wav' }, durationFrames: 60, audio: { channels: 2, sampleRate: 48000 } }],
+    audio: [{ name: 'A1', enabled: true, clips: [{
+      id: 'c1', name: 'c1', fileId: 'f1', start: 0, end: 30, in: 15, out: 45, enabled: true,
+      volumeKeys: [
+        { when: -5, value: 0.1 },
+        { when: 0, value: 0.4 },
+        { when: 10, value: 0.6 },
+        { when: 10.000001, value: 0.8 },
+        { when: 30, value: 12 },
+        { when: 40, value: 0.2 },
+      ],
+    }] }],
+  }, { name: 'Direct', folder: '/d', root: '/' }).info.tracks[0].segments[0].common_keyframes[0].keyframe_list;
+  assert.deepEqual(direct.map((k) => [k.time_offset, k.values[0]]), [
+    [500_000, 0.4],
+    [833_333, 0.8],
+    [1_500_000, 10],
   ]);
 });

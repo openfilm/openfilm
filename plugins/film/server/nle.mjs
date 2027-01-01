@@ -540,7 +540,7 @@ export function planNleTimeline(film, opts) {
   };
 
   /** A source (footage, still, sound) as one file of the folder, however many clips use it. */
-  const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null, extracted?: string }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
+  const sourceFile = (/** @type {{ src: string, path: string, facts: SourceFacts | null, extracted?: string, bakedFrom?: unknown }} */ s, /** @type {'video' | 'still' | 'audio'} */ want, /** @type {number} */ minFrames) => {
     // Nested timelines can use the same relative spelling for different recordings.
     const localKey = s.extracted ? 'extracted\0' + s.path : s.path;
     const hit = bySource.get(localKey);
@@ -586,11 +586,15 @@ export function planNleTimeline(film, opts) {
         made = { ...mediaPath(stem, 'wav'), job: { kind: 'transcode', from: s.path, to: 'wav' } };
       } else made = original();
       const converted = made.job.kind === 'transcode';
+      const fullDraftClock = Boolean(opts.editable) && !s.bakedFrom && (
+        ['link', 'copy', 'remux'].includes(made.job.kind)
+        || (made.job.kind === 'transcode' && !made.job.segment && (made.job.to === 'h264' || made.job.to === 'wav'))
+      );
       const nativeRate = keepSources && video && facts.fps ? nleRate(facts.fps) : undefined;
       file = addFile({
         ...made,
         durationFrames: facts.duration ? Math.max(1, toFrame(facts.duration, rate)) : Math.max(1, minFrames),
-        ...(made.job.kind === 'link' && facts.duration && Number.isFinite(facts.duration) && facts.duration > 0 ? { sourceDuration: facts.duration } : {}),
+        ...((made.job.kind === 'link' || fullDraftClock) && facts.duration && Number.isFinite(facts.duration) && facts.duration > 0 ? { sourceDuration: facts.duration } : {}),
         ...(video ? { video: { w: facts.w ?? stage.w, h: facts.h ?? stage.h, alpha: Boolean(facts.alpha), still: false, fps: facts.fps } } : {}),
         ...(audio ? { audio: converted ? { channels: audio.channels, sampleRate: 48_000 } : audio } : {}),
         ...(nativeRate ? { nativeRate } : {}),
@@ -617,7 +621,7 @@ export function planNleTimeline(film, opts) {
       const end = 'end' in source ? source.end : source.at + (source.to - source.from) / source.speed;
       if (source.from + (end - source.at) * speed <= file.sourceDuration + 1e-6) clip.end = toFrame(end, rate);
       const native = file.nativeRate;
-      if (native) {
+      if (native && file.job.kind === 'link') {
         const available = mediaFrames(file, rate);
         const first = Math.max(0, Math.min(available - 1, toFrame(source.from, native)));
         const length = Math.max(1, toFrame((clip.end - clip.start) / rate.fps * speed, native));
@@ -627,9 +631,11 @@ export function planNleTimeline(film, opts) {
         }
       }
     }
-    const sourceClock = ['link', 'copy', 'remux'].includes(file.job.kind) || (file.job.kind === 'transcode' && file.job.to === 'h264');
-    if (!opts.editable || !sourceClock || source.reverse
-      || ('extracted' in source && source.extracted) || !source.facts?.duration) return;
+    const sourceClock = ['link', 'copy', 'remux'].includes(file.job.kind)
+      || (file.job.kind === 'transcode' && (file.job.to === 'h264' || (file.job.to === 'wav' && !file.job.segment)))
+      || (file.job.kind === 'render' && Boolean(file.job.fullSource));
+    const trimmedExtract = 'extracted' in source && Boolean(source.extracted) && 'bakedFrom' in source && Boolean(source.bakedFrom);
+    if (!opts.editable || !sourceClock || source.reverse || trimmedExtract || !source.facts?.duration) return;
     const us = (/** @type {number} */ frame) => Math.round(frame * 1e6 / rate.fps);
     const limit = file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : Math.min(Math.round(source.facts.duration * 1e6), us(file.durationFrames));
     if (limit < 1) return;
@@ -708,11 +714,13 @@ export function planNleTimeline(film, opts) {
         durationFrames: frames, video: { w: stage.w, h: stage.h, alpha: true, still: false },
         ...(sound ? { audio: { channels: sound.facts?.channels ?? 2, sampleRate: 48_000 } } : {}) });
       const inside = full ? Math.min(frames - 1, toFrame(p.from, rate)) : 0;
+      /** @type {NleClip} */
       const clip = { id: clipId(), name: p.id, fileId: file.id, ...span, in: inside,
         out: full ? Math.min(frames, inside + Math.max(1, Math.round(len * p.speed))) : len, enabled: !p.hidden,
         ...(full && p.speed !== 1 ? { speed: p.speed } : {}), ...link };
+      if (full) sourceTrim(clip, file, p);
       if (sound) footage.set(p.id, { clip, file, picture: p });
-      visual.push({ track: p.track, ...span, clip });
+      visual.push({ track: p.track, start: clip.start, end: clip.end, clip });
       /* the footage itself under its drawing, editable, its sound linked to it */
       if (opts.originals && keepSources && !sound && p.kind === 'video' && !p.reverse && !p.curve && p.facts && p.facts.hasVideo !== false) {
         const original = sourceFile(p, 'video', toFrame(p.from, rate) + Math.round(len * p.speed));
@@ -928,13 +936,14 @@ export function planNleTimeline(film, opts) {
       const cut = renderedSound ? { start: linked.clip.start, end: linked.clip.end, in: linked.clip.in, out: linked.clip.out }
         : trim ? { ...span, in: trim.start, out: trim.end } : sourceCut(file, s, span, speed, inFrame);
       if (!cut) continue;
+      const maxGain = opts.editable ? DRAFT_GAIN_MAX : 3.98109;
       /** @type {NleClip} */
       const clip = {
         id: clipId(), name: s.id, fileId: file.id, ...cut,
         ...(speed !== 1 ? { speed } : {}),
         enabled: s.enabled,
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
-        ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
+        ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(maxGain, Math.max(0, s.volume))) } : {}),
       };
       // Markers refer to the original recording. The encoder's segment can be rounded to sequence frames,
       // or even be a second cut of an already processed WAV (e.g. a changed voice with a fade).
@@ -944,11 +953,27 @@ export function planNleTimeline(film, opts) {
       }
       const level = Math.min(3.98109, s.volume);
       if (trim) clip.fcpxmlSourceFrames = trim.limit;
-      else sourceTrim(clip, file, s);
+      else if (renderedSound) {
+        if (linked.clip.draftSourceRange) clip.draftSourceRange = { ...linked.clip.draftSourceRange };
+      } else sourceTrim(clip, file, s);
       const frames = clip.end - clip.start;
       if (leveled && s.levels) {
         clip.levels = levelKeyframes(faded ? s.fade ?? null : null, s.levels, frames, level, rate);
-        clip.volumeKeys = levelKeyframes(null, s.levels, frames, level, rate);
+        const usOf = (/** @type {number} */ frame) => Math.round((frame * 1e6) / rate.fps);
+        const srcRange = clip.draftSourceRange ?? { start: usOf(clip.in), duration: Math.max(0, usOf(clip.out) - usOf(clip.in)) };
+        const leadSec = renderedSound
+          ? linked?.file.job.kind === 'draft-timed-footage'
+            ? (linked.file.job.start - s.from) / s.speed
+            : linked?.file.job.kind === 'render' && linked.file.job.time
+            ? (linked.file.job.time[0] + srcRange.start / 1e6 - s.from) / speed
+            : linked?.file.job.kind === 'render' && linked.file.job.fullSource
+            ? (srcRange.start / 1e6 - s.from) / speed
+            : 0
+          : !bakeSound && !slice && !s.reverse && !s.curve && !s.bakedFrom
+          ? (srcRange.start / 1e6 - s.from) / speed
+          : 0;
+        const segDurationSec = Math.max(0, (srcRange.duration / 1e6) / speed);
+        clip.volumeKeys = draftVolumeKeys(s.levels, leadSec, segDurationSec, Math.min(DRAFT_GAIN_MAX, Math.max(0, s.volume)), rate);
       } else if (faded && s.fade) clip.levels = fadeKeyframes(s.fade, frames, level, rate);
       if (faded && s.fade) clip.fadeFrames = fadeFrames(s.fade, frames, rate);
       if (paired && linked && !sourceTracks) {
@@ -964,10 +989,11 @@ export function planNleTimeline(film, opts) {
     /* a clip of another timeline: its sequence's sound as well, linked to its picture, as an editor nests a sequence */
     for (const { clip: picture, picture: p, nested } of nestedClips) {
       const volume = nested.volume ?? 1;
+      const maxNestedGain = opts.editable ? DRAFT_GAIN_MAX : 3.98109;
       /** @type {NleClip} */
       const clip = { id: clipId(), name: p.id, fileId: '', sequence: nested.key, start: picture.start, end: picture.end, in: picture.in, out: picture.out,
         enabled: picture.enabled && nested.heard !== false, ...(picture.speed ? { speed: picture.speed } : {}),
-        ...(Math.abs(volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, volume)) } : {}) };
+        ...(Math.abs(volume - 1) > 1e-6 ? { gain: round6(Math.min(maxNestedGain, Math.max(0, volume))) } : {}) };
       picture.linkGroup = `link-${picture.id}`;
       clip.linkGroup = picture.linkGroup;
       const group = sourceTracks ? `track-${p.track}` : 'footage';
@@ -1054,6 +1080,70 @@ export function levelKeyframes(fade, levels, frames, gain, rate) {
     .map((f) => ({ when: f, value: round6(gain * ramp(f) * levelAt(levels, f / rate.fps)) }));
   /* a keyframe the line goes straight through (the same level on both sides) says nothing */
   return keys.filter((k, i) => i === 0 || i === keys.length - 1 || !(k.value === keys[i - 1].value && k.value === keys[i + 1].value));
+}
+
+/** 剪映 / CapCut linear volume ceiling (1000% = 10.0). */
+const DRAFT_GAIN_MAX = 10;
+const DRAFT_CURVE_MIN_SEC = 0.004;
+const DRAFT_CURVE_MAX_DEPTH = 4;
+const DRAFT_CURVE_DB_TOL = 0.5;
+
+/**
+ * Volume keyframes (`{ when, value }`, `when` in unrounded sequence frames from the exported segment's start) for
+ * editors that store microsecond offsets (`jianying.mjs`): preserves every authored corner in `[leadSec, leadSec + durationSec]`
+ * without rounding onto integer video frames, anchors the segment's edges, and subdivides an interval only where
+ * OpenFilm's curve bends perceptibly (> 0.5 dB) away from a straight line.
+ * @param {[number, number, string?][]} levels @param {number} leadSec @param {number} durationSec
+ * @param {number} gain @param {NleRate} rate @returns {{ when: number, value: number }[]}
+ */
+export function draftVolumeKeys(levels, leadSec, durationSec, gain, rate) {
+  const clamp = (/** @type {number} */ v) => round6(Math.min(DRAFT_GAIN_MAX, Math.max(0, v)));
+  const endSec = leadSec + Math.max(0, durationSec);
+  if (!(durationSec > 0)) return [{ when: 0, value: clamp(gain * levelAt(levels, leadSec)) }];
+
+  const eps = 5e-7;
+  /** @type {number[]} */
+  const corners = [leadSec];
+  for (const [t] of levels) {
+    if (t > leadSec + eps && t < endSec - eps && t - corners[corners.length - 1] > eps) corners.push(t);
+  }
+  if (endSec - corners[corners.length - 1] > eps) corners.push(endSec);
+
+  const floor = 0.01 * Math.max(1, gain);
+  const needsSplit = (/** @type {number} */ a, /** @type {number} */ va, /** @type {number} */ b, /** @type {number} */ vb) => {
+    if (b - a < DRAFT_CURVE_MIN_SEC) return false;
+    for (const p of [0.25, 0.5, 0.75]) {
+      const vTrue = gain * levelAt(levels, a + (b - a) * p);
+      const vLin = va + (vb - va) * p;
+      const db = Math.abs(20 * Math.log10((Math.max(0, vTrue) + floor) / (Math.max(0, vLin) + floor)));
+      if (db > DRAFT_CURVE_DB_TOL) return true;
+    }
+    return false;
+  };
+
+  /** @type {{ when: number, value: number }[]} */
+  const out = [];
+  /** @param {number} a @param {number} va @param {number} b @param {number} vb @param {number} depth */
+  const emitBetween = (a, va, b, vb, depth) => {
+    if (depth < DRAFT_CURVE_MAX_DEPTH && needsSplit(a, va, b, vb)) {
+      const m = (a + b) / 2;
+      const vm = gain * levelAt(levels, m);
+      emitBetween(a, va, m, vm, depth + 1);
+      out.push({ when: (m - leadSec) * rate.fps, value: clamp(vm) });
+      emitBetween(m, vm, b, vb, depth + 1);
+    }
+  };
+
+  for (let i = 0; i < corners.length; i++) {
+    const t = corners[i];
+    const vt = gain * levelAt(levels, t);
+    out.push({ when: (t - leadSec) * rate.fps, value: clamp(vt) });
+    if (i + 1 < corners.length) {
+      const next = corners[i + 1];
+      emitBetween(t, vt, next, gain * levelAt(levels, next), 0);
+    }
+  }
+  return out;
 }
 
 /* ── xmeml ──────────────────────────────────────────────────────────────── */

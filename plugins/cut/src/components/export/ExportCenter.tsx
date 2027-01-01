@@ -37,7 +37,7 @@ import { missingExportFaces, type ExportTextFace, type ProjectFont } from '../..
 import { familyRenders } from '../../lib/use-fonts';
 import { applyRangeDelivery, missingExportMedia, type MissingMediaClip, EXPORT_RANGE_MAX, parseExportTime, readExportRange, readExportRanges, requestDurationMs, type ExportRangeDraft, type RangeDelivery } from '../../lib/export-range';
 import { capCutDraftHints, DEFAULT_NLE_MEDIA, NLE_APPS, nleLabel, readSavedNle } from '../../lib/nle-settings';
-import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, patchVideoExport, readVideoExport, videoExportElsewhere, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
+import { DEFAULT_VIDEO_EXPORT, legacySocialVideo, NLE_FPS, nleSourceFpsOf, patchVideoExport, readVideoExport, videoExportElsewhere, videoExportFps, videoExportPreset, type VideoExportSettings } from '../../lib/video-export-preset';
 import { captionSourceMessage, subtitleFile, videoSidecar } from '../../lib/video-sidecar';
 import { cleanMoments, filmFrameUrl, loadSharedMoments, momentAt, MOMENTS_MAX, momentSeconds, saveMoments } from '../../lib/export-moments';
 import capcutIcon from '../../assets/editors/capcut.png';
@@ -239,8 +239,6 @@ const GIF_WIDTHS = [320, 480, 640, 800, 1080];
 const GIF_FPS = [10, 12, 15, 20, 24];
 const VIDEO_CODECS: ExportVideoCodec[] = ['h264', 'hevc', 'prores422hq', 'prores4444', 'hevc_alpha', 'vp9', 'png'];
 const ALPHA_SCALES = [0.5, 1, 2];
-/** The rates editors take; a source at another NTSC rate (23.976, 59.94) comes as the "source" choice. */
-const NLE_FPS = [23.976, 24, 25, 29.97, 30, 50, 59.94, 60];
 /** How a draft and an XML write their pages (exports.mjs), the default first. */
 const NLE_ALPHA: Record<'draft' | 'xml', readonly NleAlpha[]> = { draft: ['auto', 'png', 'prores'], xml: ['prores4444', 'png'] };
 const NLE_ALPHA_NAME: Record<Exclude<NleAlpha, 'auto'>, string> = { png: 'PNG', prores: 'ProRes', prores4444: 'ProRes 4444' };
@@ -509,7 +507,7 @@ export function ExportCenter(props: ExportCenterProps) {
     let live = true;
     void probeFps(props.projectId, footageSrc).then((fps) => {
       if (!live || fps == null) return;
-      setNleSourceFps(NLE_FPS.find((f) => Math.abs(f - fps) < 0.05) ?? null);
+      setNleSourceFps(nleSourceFpsOf(fps));
     }).catch(() => {});
     return () => { live = false; };
   }, [open, footageSrc, props.projectId]);
