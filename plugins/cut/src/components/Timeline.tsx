@@ -1929,8 +1929,10 @@ export const Timeline = React.memo(function Timeline({
     return at;
   }, [activeSkim, clearSkim]);
   const skimPointer = React.useCallback((e: React.PointerEvent) => {
+    /* A modifier held does not let the preview go: the keys that act on it (⌘B, ⇧⌘B) are pressed with one, often with
+       the mouse still on its way, and the cut must be where the preview shows. A zoom on its way does (⌘-scroll). */
     if (!onSkimPreview || !skimming || !playable || playing || mode !== 'select' || e.pointerType !== 'mouse'
-      || e.buttons || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || inHandRef.current
+      || e.buttons || inHandRef.current || zoomingRef.current
       || (e.target as Element).closest('[data-trim], [data-fade-handle], [data-volume-line], [data-marker], [data-clip-marker], [data-keyframe]')
       || document.querySelector('[role="dialog"], [role="menu"], [data-popover-panel]')) {
       clearSkim();
@@ -1945,6 +1947,8 @@ export const Timeline = React.memo(function Timeline({
       skimRaf.current = 0;
       const ms = skimMs.current;
       if (ms == null) return;
+      /* a zoom began in this same frame: the line would be drawn at the scale before it */
+      if (zoomingRef.current) { clearSkim(); return; }
       if (skimLine.current) {
         skimLine.current.style.display = '';
         skimLine.current.style.transform = `translate3d(${coverInset + ms * pxPerMs - (scrollRef.current?.scrollLeft ?? 0)}px,0,0)`;
@@ -5846,7 +5850,9 @@ export const Timeline = React.memo(function Timeline({
         <div aria-hidden className="pointer-events-none absolute z-[34] overflow-hidden"
           style={{ left: headW, right: 0, top: TOOLBAR_H, bottom: H_SCROLL_H }}>
           <div ref={skimLine} data-timeline-skimmer="" className="absolute inset-y-0 w-px bg-[var(--accent)]" style={{ display: 'none' }}>
-            <span ref={skimLabel} className="absolute left-1 top-0 rounded bg-[var(--bg-raised)] px-1 py-0.5 font-mono text-[10px] tabular-nums text-[var(--accent)]" />
+            {/* over the ruler with the refer key held, the moment a click would refer is drawn there: its time is read, not this one */}
+            <span ref={skimLabel} className="absolute left-1 top-0 rounded bg-[var(--bg-raised)] px-1 py-0.5 font-mono text-[10px] tabular-nums text-[var(--accent)]"
+              style={rulerHoverMs != null ? { visibility: 'hidden' } : undefined} />
           </div>
         </div>
       ) : null}
