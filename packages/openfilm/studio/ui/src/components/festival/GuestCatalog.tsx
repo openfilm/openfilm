@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, X } from 'lucide-react';
+import { useActivities } from '@/lib/activities';
 import { useOwner } from './festival-client';
 import { entryName, getEvent } from './catalog';
 import { changeGuestPage, listedOffer, showFestival, useFestival, useGuestResultsFor } from './campaign';
@@ -9,6 +10,11 @@ import { festivalLabels } from './i18n/labels';
 import { FestivalHub } from './FestivalHub';
 import { FestivalDetail } from './FestivalDetail';
 import styles from './GuestCatalog.module.css';
+
+function GuestHub({ resultsFor }: { resultsFor: string }) {
+  const all = useActivities();
+  return <FestivalHub all={all} fromHome resultsFor={resultsFor} />;
+}
 
 export default function GuestCatalog({page, en}: {page:string; en:boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -32,6 +38,6 @@ export default function GuestCatalog({page, en}: {page:string; en:boolean}) {
       {!home && <><ChevronRight size={13}/><span>{entryName(getEvent(page,en))}</span></>}
       <button aria-label={labels.close} onClick={() => changeGuestPage(null)}><X size={19}/></button>
     </div>
-    {home ? <div className={styles.index}><FestivalHub all={[]} resultsFor={resultsFor ?? 'film'} /></div> : <FestivalDetail id={page} key={page}/>}
+    {home ? <div className={styles.index}><GuestHub resultsFor={resultsFor ?? 'film'} /></div> : <FestivalDetail id={page} key={page}/>}
   </dialog>, document.body);
 }

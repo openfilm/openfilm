@@ -37,6 +37,39 @@ const shell = `
   window.calls = [];
 `;
 
+test('guests see every festival card and can open public community events from All', async t => {
+  const script = await bundleFestival(shell, {
+    './FestivalDetail': 'export const FestivalDetail=()=>null;',
+    './FestivalPerks': 'export const useGiftOpened=()=>false;',
+    '@/lib/activities': `
+      export const useActivities = () => ['on', 'judging', 'over', 'ny27-film'].map(id => ({
+        id, title:{en:id}, text:{}, reward:{}, running:id==='on'||id==='ny27-film', state:id==='ny27-film'?'on':id,
+      }));
+      export const inLanguage = words => words.en || '', activityPicture = null, withoutPicture = null;
+      export const openActivity = (id, fromHome) => { window.opened = {id, fromHome}; };
+    `,
+  });
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({offline:true});
+  page.setDefaultTimeout(5000);
+  await page.clock.setFixedTime(new Date('2027-01-03T12:00:00+08:00'));
+  await page.addScriptTag({content:script});
+  await page.evaluate(() => {
+    window.owner = null;
+    window.view(null);
+    window.navigate('hub');
+  });
+  const hub = page.locator('dialog [data-festival-phase="open"]');
+  await hub.waitFor();
+  assert.equal(await hub.locator('[data-event]').count(), 14);
+  assert.deepEqual(await hub.locator('[data-activity-open]').evaluateAll(cards => cards.map(card => card.dataset.activityOpen)), ['on', 'judging', 'over']);
+  await hub.locator('[data-activity-open="on"]').click();
+  await page.locator('dialog').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(() => window.opened), {id:'on', fromHome:true});
+  assert.deepEqual(await page.evaluate(() => window.calls), []);
+});
+
 test('festival contribution, cutoff, closed referrals and guest result navigation', async () => {
   const script = await bundleFestival(shell, {
     './FestivalDetail': 'export const FestivalDetail=()=>null;',

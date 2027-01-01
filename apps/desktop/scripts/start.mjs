@@ -61,12 +61,14 @@ if (before.length) {
 }
 
 if (!process.argv.includes('--no-build')) {
+  // Bundle the live catalog for Dev. Only Vite needs this default; the service controls what's open.
+  const env = { ...process.env, VITE_OPENFILM_FESTIVAL_2027: process.env.VITE_OPENFILM_FESTIVAL_2027 ?? process.env.OPENFILM_FESTIVAL_2027 ?? '1' };
   const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
-  execFileSync(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop, stdio: 'inherit' });
+  execFileSync(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop, env, stdio: 'inherit' });
   /* the editor Studio serves (studio/ui/dist), built from the source here, with its own vite */
   const studio = resolve(desktop, '../../packages/openfilm');
   const studioVite = join(dirname(createRequire(join(studio, 'package.json')).resolve('vite/package.json')), 'bin', 'vite.js');
-  execFileSync(process.execPath, [studioVite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: studio, stdio: 'inherit' });
+  execFileSync(process.execPath, [studioVite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: studio, env, stdio: 'inherit' });
 }
 
 const electron = require('electron');

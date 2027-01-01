@@ -10,7 +10,7 @@ import { beijingDate, beijingMidnight, boundaries, DAY, phaseAt, type Phase } fr
 export const demoMode = import.meta.env.VITE_OPENFILM_FESTIVAL_PREVIEW === '1';
 const built = demoMode || import.meta.env.VITE_OPENFILM_FESTIVAL_2027 === '1';
 export const festivalPrefix = 'ny27-';
-// The signed-out catalog is limited to public festival content. The Community stays behind its account gate.
+// Visitors can browse public events. Signing in to participate returns them to the same page.
 let guestPage: string | null = null;
 let guestResultsFor: string | undefined;
 const readers = new Set<() => void>();

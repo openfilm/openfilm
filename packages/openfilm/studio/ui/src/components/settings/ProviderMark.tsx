@@ -1,5 +1,15 @@
-import { MARKS } from '@/lib/provider-marks';
+import { BrandLogo } from '@/components/BrandLogo';
+import { MARKS, type ProviderDrawing } from '@/lib/provider-marks';
 import { providerIcon } from '@/lib/providers';
+
+export function ProviderGlyph({ mark, size }: { mark: ProviderDrawing; size: number }) {
+  if (mark === 'BrandLogo') return <BrandLogo size={size} />;
+  return (
+    <svg width={size} height={size} viewBox={mark.viewBox} fill="currentColor" fillRule="evenodd" className="block">
+      {mark.parts ? mark.parts.map((part) => <path key={part.d} d={part.d} fillOpacity={part.opacity} />) : <path d={mark.d} />}
+    </svg>
+  );
+}
 
 /**
  * A provider's or an agent's mark (lib/provider-marks.ts); else a service's own icon, its plugin's, drawn in the text's
@@ -12,9 +22,7 @@ export function ProviderMark({ id, size = 18 }: { id: string; size?: number }) {
   return (
     <span className="inline-flex shrink-0 items-center justify-center text-[var(--text)]" style={{ width: size, height: size }} aria-hidden>
       {mark ? (
-        <svg width={size} height={size} viewBox={mark.viewBox} fill="currentColor" fillRule="evenodd" className="block">
-          {mark.parts ? mark.parts.map((part) => <path key={part.d} d={part.d} fillOpacity={part.opacity} />) : <path d={mark.d} />}
-        </svg>
+        <ProviderGlyph mark={mark} size={size} />
       ) : masked ? (
         <span data-service-icon="" className="block" style={{ width: size, height: size, backgroundColor: 'currentColor', mask: masked, WebkitMask: masked }} />
       ) : id ? (

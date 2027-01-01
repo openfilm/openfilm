@@ -24,7 +24,7 @@ const shell = `
 // Import the desktop's actual chooseFestivalChat. A never-ready bridge prevents it
 // from starting Studio or the chat runtime; every preference change is observable.
 const stubs = {
-  './bridge': 'export const ready = new Promise(()=>{}), ownWindow = false, firstWindow = () => {}, host = window.bridge = { festivalStatus:async()=>({enabled:true,freeChat:true,sale:true,startsAt:Date.parse("2026-12-30T00:00:00+08:00"),now:Date.now()}) };',
+  './bridge': 'export const ready = new Promise(()=>{}), ownWindow = false, firstWindow = () => {}, guideSeen = () => {}, host = window.bridge = { festivalStatus:async()=>({enabled:true,freeChat:true,sale:true,startsAt:Date.parse("2026-12-30T00:00:00+08:00"),now:Date.now()}) };',
   '@/lib/host': 'export {host as studioHost} from "./bridge";',
   'openfilm/studio-ui/App.tsx': 'export const App=null;',
   'openfilm/studio-ui/components/chat-home/ConversationTools.tsx': 'export const ConversationTools=null;',

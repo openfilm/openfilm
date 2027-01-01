@@ -10,7 +10,7 @@ import { MenuSelect, type MenuGroup } from '../MenuSelect';
 import { PoolSummary } from './Awards';
 import { tierNames } from './i18n/awards';
 import { calendar, calendarEn, timeline } from './i18n/calendar';
-import { listedOffer, festivalPrefix, previewPhase, showFestival, useFestival } from './campaign';
+import { changeGuestPage, listedOffer, festivalPrefix, previewPhase, showFestival, useFestival } from './campaign';
 import { categoryLabel, entryName, firstEditionsLast, getEvent, localizedEvents, outsideFestival, type FestivalEvent } from './catalog';
 import { cardCaption, FestivalCover } from './FestivalCover';
 import { BrandLogo } from '../BrandLogo';
@@ -129,7 +129,10 @@ function CommunityCard({ item, fromHome, en }: { item: Activity; fromHome: boole
   const note = item.winners?.length ? item.winners.map(w => w.name).join(t.separator)
     : inLanguage(item.reward, language) || inLanguage(item.text, language);
   return <button type="button" className={styles.liveCard} data-activity-open={item.id}
-    onClick={() => openActivity(item.id, fromHome)}>
+    onClick={() => {
+      changeGuestPage(null);
+      openActivity(item.id, fromHome);
+    }}>
     {item.picture && <span className={styles.picture}>
       <img alt="" loading="lazy" src={activityPicture(item)} onError={withoutPicture} />
     </span>}
@@ -218,12 +221,12 @@ export function FestivalHub({ all, fromHome = false, children, resultsFor }: {
     </section>;
   });
 
-  // The native archive follows the app locale. This edition has an English fallback for other languages.
-  const history = !children || language === 'zh-CN' || language === 'en' ? children : (['judging', 'over'] as const).map(state => {
+  // Home and the guest catalog have no separate archive. Include past events under All here too.
+  const history = children && (language === 'zh-CN' || language === 'en') ? children : (['judging', 'over'] as const).map(state => {
     const items = all?.filter(item => outsideFestival(item) && item.state === state);
     return items?.length ? <section key={state} data-activities={state}>
-      <h3>{state === 'judging' ? 'Judging' : 'Past events'}</h3>
-      <div className={styles.community}>{items.map(item => <CommunityCard key={item.id} item={item} fromHome={fromHome} en />)}</div>
+      <h3>{state === 'judging' ? t.inReview : t.pastEvents}</h3>
+      <div className={styles.community}>{items.map(item => <CommunityCard key={item.id} item={item} fromHome={fromHome} en={en} />)}</div>
     </section> : null;
   });
   return <div className={styles.hub} lang={en ? 'en' : 'zh-CN'} data-festival-phase={phase} data-filter={filter}>
