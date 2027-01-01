@@ -1,12 +1,54 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate as tick } from 'node:timers/promises';
-import { browserLimit, canOverlapRecording, drawingGate, pageQueues, phoneFeedback, phoneLimit, phoneSample, runPhone, sourceBudget } from './windows-schedule.mjs';
+import { browserLimit, canOverlapRecording, drawingGate, pageQueues, phoneFeedback, phoneLimit, phoneSample, runPhone, sourceBudget, surfaceWorkerLimit } from './windows-schedule.mjs';
 
 const GiB = 2 ** 30;
 const gpu = { total: 8151, free: 6000, compute: 20, memory: 22, encoder: 20, decoder: 20 };
 const plenty = { gpu, cores: 24, load: 0.35, available: 16 * GiB };
 const ssd = { fast: true, limit: 3 };
+
+test('WebCodecs auto sizing uses duration, independent parts and GPU headroom', () => {
+  assert.equal(surfaceWorkerLimit(180, 60, 3, plenty), 1);
+  assert.equal(surfaceWorkerLimit(120, 30000 / 1001, 2, plenty), 2);
+  assert.equal(surfaceWorkerLimit(600, 30, 4, plenty), 2);
+  assert.equal(surfaceWorkerLimit(900, 30, 1, plenty), 1);
+  assert.equal(surfaceWorkerLimit(900, 30, 2, plenty), 2);
+  assert.equal(surfaceWorkerLimit(900, 30, 3, plenty), 3);
+  assert.equal(surfaceWorkerLimit(900, 30, 4, plenty), 2, 'three workers would still need two rounds');
+  assert.equal(surfaceWorkerLimit(1800, 30, 6, plenty), 3);
+  assert.equal(surfaceWorkerLimit(1800, 30, 6, undefined), 2);
+  const limit = fields => surfaceWorkerLimit(1800, 30, 6, { ...plenty, gpu: { ...gpu, ...fields } });
+  for (const fields of [{ encoder: 80 }, { decoder: 99 }, { compute: 92 }, { memory: 85 }, { free: 1024 }])
+    assert.equal(limit(fields), 1);
+  for (const fields of [{ encoder: 60 }, { decoder: 70 }, { compute: undefined }, { memory: undefined }, { free: 3000 }])
+    assert.equal(limit(fields), 2);
+});
+
+test('WebCodecs drawing waits at segment boundaries when the video engines saturate', async () => {
+  for (const engine of ['encoder', 'decoder', 'memory']) {
+    let load = plenty;
+    const gate = drawingGate(2, new AbortController().signal, { read: () => load, close() {} }, true);
+    await gate.take();
+    // Losing a renderer and admitting its replacement must not add a lane.
+    gate.resize(1);
+    gate.resize(2);
+    await gate.take();
+    load = { ...plenty, gpu: { ...gpu, [engine]: 99 } };
+    gate.release();
+    let entered = false;
+    const next = gate.take().then(() => { entered = true; });
+    await tick();
+    assert.equal(entered, false);
+    gate.release();
+    await next;
+    load = plenty;
+    await gate.take();
+    gate.release();
+    gate.release();
+    assert.equal(gate.close(), 1);
+  }
+});
 
 test('late recordings only overlap when every Windows browser has an independent opening window', () => {
   const chunks = Array.from({ length: 15 }, (_, i) => ({ a: i * 210, b: (i + 1) * 210 }));

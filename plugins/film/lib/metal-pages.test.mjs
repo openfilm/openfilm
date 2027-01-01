@@ -176,9 +176,43 @@ test('a script gets at the page around its own by `top`, not by what it calls so
     'class Box { get top() { return this.y; } }', 'const shader = `uniform vec3 low, top; void main() { gl_FragColor = vec4(mix(low, top, h), 1.); }`']) assert.equal(reachesTop(text), false, text);
 });
 
+test('inline SVG geometry shares one capture across parts, but SVG with its own clock or resources cannot be held', async t => {
+  const { open } = await scene(t);
+  const svg = content => '<svg width="160" height="90"><g fill="white">' + content + '</g></svg>';
+  const shapes = '<rect width="16" height="9"/><circle cx="40" cy="20" r="8"/><path d="M80 0h10v10Z"/>';
+  const captures = t.mock.method(FilmPage.prototype, 'capture');
+  const tab = await open(page('', svg(shapes)));
+  const first = await tab.draw(0, 4, true);
+  assert.ok(first?.overlay);
+  assert.deepEqual(await tab.draw(4, 8, true), first);
+  assert.equal(captures.mock.callCount(), 1);
+  await tab.close();
+
+  // A delayed SMIL animation can look still for the entire sampled interval.
+  for (const child of [
+    '<set attributeName="fill" to="red" begin="10s"/>',
+    '<animate attributeName="opacity" values="0;1" dur="1s" begin="10s"/>',
+    '<animateTransform attributeName="transform" type="rotate" from="0" to="90" dur="1s"/>',
+    '<use href="#shape"/>', '<foreignObject/>', '<text>label</text>',
+  ]) {
+    const moving = await open(page('', svg(shapes + child)));
+    assert.ok(moving, child);
+    assert.equal(await moving.draw(0, 8, true), null, child);
+    const before = captures.mock.callCount();
+    assert.ok(await moving.draw(0, 3), child);
+    assert.equal(captures.mock.callCount() - before, 3, child);
+    await moving.close();
+  }
+});
+
 test('CSSOM, RAF, scrolling, canvas and CSS animation use the actual painted clock even when the ends match', async t => {
   const { open, browser, site, entry } = await scene(t);
+  const svg = '<svg width="40" height="40"><rect width="40" height="40" fill="white"/></svg>';
   const frames = [
+    page('const r=document.querySelector("rect"); const p=t>.1&&t<.4?1:0; r.style.opacity=p ? .45 : 1;'
+      + 'r.setAttribute("transform",p?"translate(5.5 3.75) scale(.68)":"translate(0)")', svg),
+    page('document.querySelector("rect").setAttribute("fill",t>.1&&t<.4?"red":"white")', svg),
+    page('', '<style>rect{animation:flash 1s steps(1) both}@keyframes flash{0%,40%,100%{fill:white}10%{fill:red}}</style>' + svg),
     page('document.styleSheets[0].cssRules[1].style.opacity=t>.1&&t<.4?0:1'),
     page('requestAnimationFrame(()=>document.body.style.opacity=t>.1&&t<.4?0:1)'),
     page('document.querySelector("main").scrollTop=t>.1&&t<.4?50:0',

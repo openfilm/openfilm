@@ -2018,6 +2018,16 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     const pagePlan = process.platform === 'darwin' || process.platform === 'win32'
       ? { film, grid: second, pixels: size.w * size.h, workers, overFootage: process.platform === 'win32' } : undefined;
     const states = alone ? await pageStates(alone, f0, f1, rate.fps, end, pagePlan) : new Int32Array(f1 - f0);
+    const planRuns = () => composeRuns(film, states, f0, f1, rate.fps, end,
+      { grid: second, least: second, pixels: size.w * size.h, workers });
+    // A changing overlay can already cost more than drawing the complete
+    // picture. On Windows the grid is fixed. Calibration can reject footage
+    // but cannot make another grid cheaper or introduce a new usable layer.
+    if (process.platform === 'win32' && !nativeHlg && alone && film.layers.some(l => l.kind === 'page')
+        && !planRuns().some(r => r.composed)) {
+      await close();
+      return null;
+    }
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
     let warm = false;
@@ -2073,7 +2083,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     drawn = null;
     /* checked as the page plays each file; composed as the frames the render's browser draws show it */
     for (const l of film.layers) if (l.look && l.shown) { l.played = l.look; l.look = l.shown; }
-    const runs = composeRuns(film, states, f0, f1, rate.fps, end, { grid: second, least: second, pixels: size.w * size.h, workers });
+    const runs = planRuns();
     if (!runs.some((r) => r.composed)) { await close(); return null; }
     return { film, states, runs, picture, close, checks, drawnPictures: () => made.size };
   } catch (e) {

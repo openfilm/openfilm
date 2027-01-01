@@ -108,7 +108,7 @@ async function checkPackets(file, { size: { w, h }, rate: { num, den }, count, s
 /**
  * Validate a remuxed WebCodecs segment before publishing or joining it.
  * References are lossless screenshots indexed on the local frame clock.
- * @param {string} file @param {Surface & {reference:Map<number,Buffer>}} options
+ * @param {string} file @param {Surface & {reference:Map<number,Buffer>, recapture?:(frame:number)=>Promise<Buffer>}} options
  * @returns {Promise<string>} AVC configuration hash to compare across segments.
  */
 export async function checkSurface(file, options) {
@@ -123,7 +123,6 @@ export async function checkSurface(file, options) {
         png.readUInt32BE(16) !== w || png.readUInt32BE(20) !== h) throw new Error('Invalid surface PNG reference');
     return png;
   });
-  const hash = await checkPackets(file, options, reference);
   const step = den === 1 ? 1000 : den;
   // Select on the original MP4 clock before giving both streams the same
   // consecutive PTS. Extra keyframes are fine, missing samples are not.
@@ -131,10 +130,17 @@ export async function checkSurface(file, options) {
   const graph = "[0:v]select='" + select + "',settb=1/1,setpts=N[encoded];" +
     '[1:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p,settb=1/1,setpts=N[ref];' +
     '[encoded][ref]ssim=stats_file=-:shortest=1:repeatlast=0[out]';
-  const stats = await run('ffmpeg', ['-nostdin', '-xerror', '-filter_complex_threads', '2',
-    '-skip_frame', 'nokey', '-threads:v', '2', '-i', file, '-f', 'image2pipe', '-c:v', 'png', '-threads:v', '1',
-    '-i', 'pipe:0', '-filter_complex', graph, '-map', '[out]', '-f', 'null', '-'], signal, pictures);
-  const lines = stats.trim().split(/\r?\n/);
+  // Both checks read the same completed part independently. Even on a
+  // failure, wait for both children to release the file before a retry.
+  const [packets, comparison] = await Promise.allSettled([
+    checkPackets(file, options, reference),
+    run('ffmpeg', ['-nostdin', '-xerror', '-filter_complex_threads', '2',
+      '-skip_frame', 'nokey', '-threads:v', '2', '-i', file, '-f', 'image2pipe', '-c:v', 'png', '-threads:v', '1',
+      '-i', 'pipe:0', '-filter_complex', graph, '-map', '[out]', '-f', 'null', '-'], signal, pictures),
+  ]);
+  if (packets.status === 'rejected') throw packets.reason;
+  if (comparison.status === 'rejected') throw comparison.reason;
+  const lines = comparison.value.trim().split(/\r?\n/);
   if (lines.length !== keys.length) throw new Error('Incomplete surface comparison');
   for (const [i, line] of lines.entries()) {
     const m = /^n:(\d+) Y:(\S+) U:(\S+) V:(\S+) All:(\S+)/.exec(line);
@@ -142,9 +148,19 @@ export async function checkSurface(file, options) {
     const scores = m.slice(2).map(Number);
     const [y, u, v, all] = scores;
     if (!scores.every(Number.isFinite) || y < .990 || u < .97 || v < .97 || all < .985) {
+      // A shared compositor can still show the previous video at a cut.
+      // Require two independently sought, byte-identical DOM pictures before
+      // replacing a stale reference. Recheck every packet and picture once.
+      if (options.recapture && scores.every(Number.isFinite)) {
+        const frame = keys[i];
+        const fresh = await options.recapture(frame);
+        if (!fresh.equals(pictures[i]) && fresh.equals(await options.recapture(frame))) {
+          return checkSurface(file, { ...options, reference: new Map(reference).set(frame, fresh), recapture: undefined });
+        }
+      }
       throw new Error('Surface image mismatch at frame ' + keys[i]);
     }
   }
   signal?.throwIfAborted();
-  return hash;
+  return packets.value;
 }

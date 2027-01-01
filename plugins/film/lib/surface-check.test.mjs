@@ -42,6 +42,19 @@ for (const [num, den] of [[30, 1], [30000, 1001]]) {
       assert.equal(await check({ reference: new Map([[4, white]]) }), hash);
       await assert.rejects(check({ reference: new Map([[1, black]]) }), /packet at frame 1/);
       await assert.rejects(check({ reference: new Map([[0, black], [4, black]]) }), /mismatch at frame 4/);
+      const stale = new Map([[0, black], [4, black]]);
+      const reads = [];
+      const recapture = async frame => { reads.push(frame); return white; };
+      assert.equal(await check({ reference: stale, recapture }), hash);
+      assert.deepEqual(reads, [4, 4]);
+      assert.equal(stale.get(4), black);
+      // Disagreeing new pictures, another bad reference or invalid packet
+      // metadata must all fail the segment, with no further attempts.
+      const changing = [white, black];
+      await assert.rejects(check({ reference: stale, recapture: async () => changing.shift() }), /mismatch at frame 4/);
+      await assert.rejects(check({ reference: new Map([[4, black], [6, white]]), recapture }), /mismatch at frame 6/);
+      await assert.rejects(check({ reference: stale, recapture, count: 9 }), /AVC stream/);
+      assert.deepEqual(reads, [4, 4, 4, 4]);
       await assert.rejects(check({ count: 9 }), /AVC stream/);
       await assert.rejects(check({ rate: { num: 24, den: 1 } }), /AVC stream/);
       await assert.rejects(check({ reference: new Map([[8, black]]) }), /PNG reference/);
