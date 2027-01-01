@@ -37,6 +37,8 @@
  *                                change of one is told its pages as `{ type: 'export', job }` (the film library's event)
  *   projects/<p>/community[/…]   the film as it would be shared with the Community (GET), its render for that (POST
  *                                render: a video into the project's folder) and sharing it (POST share → { job })
+ *   films/new                    GET ?since=<ms> → { films }: those of every project changed since, newest first
+ *                                index=1 → { changes } with only IDs and times; repeated id selects a batch (new-films.mjs)
  *   community/bound              GET ?owner=&name= → { project }: the project here a film of the Community is, or null
  *   community/edit               POST: a listed film changed in its words alone, no project (startFilmEdit) → { job }
  *   projects/<p>/cover/frame     POST { ms }: the project's cover made of the film at that moment
@@ -73,6 +75,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { cutoutRequest, stopTracking } from './server/cutout.mjs';
+import { filmChanges, newFilms } from './server/new-films.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
 import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
@@ -651,6 +654,14 @@ export default (studio) => {
         if (shared?.name === name && (!shared.owner || !owner || shared.owner === owner)) return { project: { id: project.id, name: project.name, ...(shared.at ? { at: shared.at } : {}) } };
       }
       return { project: null };
+    },
+    /* the films changed after `since` (ms) (server/new-films.mjs) */
+    'GET /films/new': async ({ url }) => {
+      const since = Number(url.searchParams.get('since') ?? NaN);
+      if (!Number.isFinite(since) || since < 0) throw new studio.HttpError(400, 'since: a time, in milliseconds');
+      const listed = await listProjects({ listedOnly: true });
+      if (url.searchParams.get('index') === '1') return { changes: await filmChanges(since, listed) };
+      return { films: await newFilms(since, listed, url.searchParams.getAll('id')) };
     },
     /* Only a verified local export or a submission that kept the listed video. */
     'GET /community/preview': async ({ url }) => {

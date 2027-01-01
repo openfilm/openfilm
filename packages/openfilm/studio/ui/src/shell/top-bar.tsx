@@ -16,6 +16,8 @@
 import { KeepsakeSlot } from '@/components/KeepsakeNotice';
 import { keepsakeScope, useKeepsakeScope, watchKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
+import { useAttends } from '@/lib/new-films-store';
+import { attendedProject } from '@/lib/new-films';
 import { FrontContext, pageFront } from '@/lib/page-front';
 import { createPortal } from 'react-dom';
 import { CircleHelp, Maximize2, Minimize2, MonitorDown, Settings, SquareArrowDownLeft } from 'lucide-react';
@@ -454,6 +456,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     : frame.projectsOpen ? 'projects' : chatsOf ? 'chats' : section ?? (home ? 'home' : null);
   // A new chat fills the window. Keep the corner controls and any pending badge on the transparent bar.
   const chatStartShown = !page && startingChat;
+  useAttends(studioHost?.social ? attendedProject(windowProject, { covered: home || page !== null, chatStartShown, editorHidden: !!frame.editorHidden }) : null);
   const { setProjectsOpen, setLoaded } = frame;
   /* a page over the editor makes it inert (shell/ProjectFrame): its workbench's keys are not the page's */
   /* this header's own say (another going away takes nothing from it) */
