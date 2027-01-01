@@ -1387,7 +1387,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     localReferencesText(attachmentsInText(composerFiles.files, followUpRefs)));
   const starting = sameRun && (sameRun.state.preparingInput || liveOptions === undefined);
   // Keep File objects here only until delivery. The shell keeps a serializable draft across page reloads.
-  const queuedDrafts = React.useRef(new Map<string, { draft: ComposerDraft; files: DesktopAttachment[] }>());
+  const queuedDrafts = React.useRef(new Map<string, { turn: LocalAgentTurn; conversation: string; draft: ComposerDraft; files: DesktopAttachment[] }>());
   const hasQueue = React.useSyncExternalStore(liveStore.subscribe, () =>
     Boolean(active && localTurn?.turn.queuedDrafts.size));
 
@@ -1460,8 +1460,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       let outcome = 'failed';
       if (data && !turn.interrupted) {
         if (input.draft) {
-          queuedDrafts.current.set(id, { draft: input.draft, files });
-          void waitForRunningLocalTurn(turn.turnId).then(() => queuedDrafts.current.delete(id));
+          queuedDrafts.current.set(id, { turn, conversation, draft: input.draft, files });
+          void waitForRunningLocalTurn(turn.turnId).then(() => giveBackQueued(turn));
         }
         turn.onDelivery.set(id, () => { queuedDrafts.current.delete(id); data.sent(); data.said(); });
         outcome = await steerLocalAgentTurn({
@@ -1472,6 +1472,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       }
       turn.patch({ preparingInput: false });
       if (!turn.interrupted && (outcome === 'injected' || outcome === 'queued' || outcome === 'handled')) return;
+      const kept = queuedDrafts.current.get(id);
       queuedDrafts.current.delete(id);
       if (outcome === 'promptRequired') {
         turn.onDelivery.delete(id);
@@ -1484,6 +1485,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         }
       }
       turn.input(id, label, outcome === 'unknown' ? 'unknown' : 'unsent');
+      if (kept && outcome !== 'unknown') putBack(conversation, [kept.draft], kept.files);
       const saved = loadLocalAgentTurns(projectKey, conversation).find(x => x.turn.id === turn.turnId);
       if (saved && !isActive(saved.turn)) {
         primeStoredTranscript(turn.turnId, turn.items);
@@ -1499,6 +1501,35 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     submitWithQuotes(quoteDrafts);
   }
 
+  /** Messages written before, back in their conversation's composer ahead of anything typed since, whether or not it is the one shown. */
+  function putBack(conversation: string, before: ComposerDraft[], attachments: DesktopAttachment[]): void {
+    const files = composerFiles.restore(attachments);
+    const next = drafts.rows.get(conversation);
+    const all = next ? [...before, next] : before;
+    const value = all.length === 1 ? all[0]! : {
+      text: all.map(d => d.text).filter(Boolean).join('\n'),
+      references: all.flatMap(d => d.references), quotes: all.flatMap(d => d.quotes),
+      studio: new Map(all.flatMap(d => [...d.studio])), files: all.flatMap(d => d.files), skills: all.flatMap(d => d.skills),
+    };
+    if (shownSession.current !== conversation || !composerRef.current) {
+      drafts.restore(conversation, value, files);
+      return;
+    }
+    const text = loadComposer(value, files);
+    composerRef.current.setText(text, value.references);
+    composerRef.current.focus();
+    setFollowUpError(null);
+  }
+
+  /** A reply that was stopped, or failed, takes nothing more: what was queued behind it goes back to the composer, whole. */
+  function giveBackQueued(turn: LocalAgentTurn): void {
+    /* one with no row yet is still being handed over: sendMessage says what became of it */
+    const left = [...queuedDrafts.current].filter(([id, queued]) => queued.turn === turn && turn.inputStateOf(id) !== null);
+    for (const [id] of left) queuedDrafts.current.delete(id);
+    const unsent = left.filter(([id]) => turn.inputStateOf(id) === 'unsent').map(([, queued]) => queued);
+    if (unsent.length) putBack(unsent[0]!.conversation, unsent.map(queued => queued.draft), unsent.flatMap(queued => queued.files));
+  }
+
   async function recallQueued(turn: LocalAgentTurn, id = latestQueuedInput(turn)?.messageId) {
     if (!id || turn.state.preparingInput || pendingDrops.current.size || latestDraft.current.trim() || quoteDrafts.length) return;
     const original = queuedDrafts.current.get(id);
@@ -1510,22 +1541,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       // Restore only after the queue confirms removal. The agent may already have taken the message.
       if (!await recallLocalAgentInput(turn, id)) return;
       queuedDrafts.current.delete(id);
-      const files = composerFiles.restore(original?.files ?? saved?.attachments ?? []);
-      // Keep anything typed while waiting, even if the person switched chats.
-      const next = drafts.rows.get(sessionId);
-      const value = next ? {
-        text: [draft.text, next.text].filter(Boolean).join('\n'),
-        references: [...draft.references, ...next.references], quotes: [...draft.quotes, ...next.quotes],
-        studio: new Map([...draft.studio, ...next.studio]), files: [...draft.files, ...next.files], skills: [...draft.skills, ...next.skills],
-      } : draft;
-      if (shownSession.current !== sessionId || !composerRef.current) {
-        drafts.restore(sessionId, value, files);
-        return;
-      }
-      const text = loadComposer(value, files);
-      composerRef.current.setText(text, value.references);
-      composerRef.current.focus();
-      setFollowUpError(null);
+      putBack(sessionId, [draft], original?.files ?? saved?.attachments ?? []);
     } finally {
       turn.patch({ preparingInput: false });
     }

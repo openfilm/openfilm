@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileVideo, ImagePlus, Repeat2 } from 'lucide-react';
 import { currentOwner, request, explain } from './festival-client';
-import { canContinue, forgetFiles, keepFile, keptFile, sendFile, type Sent } from './festival-upload';
+import { acceptsMedia, canContinue, forgetFiles, keepFile, keptFile, sendFile, type Sent } from './festival-upload';
 import { watchKeepsakeScope } from '@/lib/keepsakes';
 import s from './ContestMedia.module.css';
 import { demoMode } from './campaign';
@@ -22,11 +22,12 @@ export function MediaPicker({en,label,kind,saved,file,sent = 0,disabled,select}:
     return () => URL.revokeObjectURL(src);
   }, [file]);
   const existing = saved?.startsWith('private:');
-  const size = proof ? 'JPG / PNG / WebP · ≤ 10 MB' : 'MP4 · H.264 · < 100 MB';
+  const size = proof ? 'JPG / PNG / WebP · ≤ 10 MB' : 'MP4 · H.264 · ≤ 4 GB';
+  const fileSize = file && (file.size >= 1024 ** 3 ? (file.size / 1024 ** 3).toFixed(2) + ' GB'
+    : (file.size / 1e6).toFixed(2) + ' MB');
   function choose(next?:File) {
     if (!next) return;
-    if (!next.size || next.size > (proof ? 10_000_000 : 99_999_999) ||
-      !(proof ? /\.(jpe?g|png|webp)$/i : /\.mp4$/i).test(next.name)) {
+    if (!acceptsMedia(next, proof)) {
       fail(explain({code:proof ? 'invalid_proof' : 'invalid_media'},en));
       return;
     }
@@ -41,7 +42,7 @@ export function MediaPicker({en,label,kind,saved,file,sent = 0,disabled,select}:
       onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); if (!disabled) choose(e.dataTransfer.files[0]); }}>
       {proof ? <ImagePlus size={21}/> : <FileVideo size={21}/>}
       <span><strong>{file?.name || (existing ? (en ? 'Keep current file' : '沿用已提交的文件') : label)}</strong>
-        <small>{file ? (file.size/1e6).toFixed(2) + ' MB' + (sent ? ' · ' + (en ? sent + '% sent' : '已上传 ' + sent + '%') : '') : size}</small></span>
+        <small>{file ? fileSize + (sent ? ' · ' + (en ? sent + '% sent' : '已上传 ' + sent + '%') : '') : size}</small></span>
       {file || existing ? <Repeat2 size={17} aria-label={en ? 'Replace' : '更换'}/> : <span>{en ? 'Choose file' : '选择文件'}</span>}
     </button>
     {file && url && (proof ? <img alt={label} src={url}/> : <video controls playsInline preload="metadata" src={url}/>)}

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { filmTags, shownParts, tagParts, tagsIn, TAGS_MOST, withoutTags, withTags } from './film-tags.ts';
+import { entryTags, filmTags, shownParts, tagParts, tagsIn, TAGS_MOST, withoutTags, withTags } from './film-tags.ts';
 
 test('a # and its word is a tag, in any script, where people write one', () => {
   assert.deepEqual(tagsIn('你不是一个人在长大。#火影忍者 #鸣人 #动漫'), ['火影忍者', '鸣人', '动漫']);
@@ -44,4 +44,13 @@ test('a translation leads to the tags of the original', () => {
   assert.deepEqual(shownParts('Growing up. #Naruto #anime', '长大。#火影忍者 #动漫').filter((part) => part.tag), [{ text: '#Naruto', tag: '火影忍者' }, { text: '#anime', tag: '动漫' }]);
   assert.deepEqual(shownParts('Growing up. #Naruto', '长大。#火影忍者 #动漫').filter((part) => part.tag), []);
   assert.deepEqual(shownParts('A #one', 'A #One').at(-1), { text: '#one', tag: 'One' });
+});
+
+test('an activity tag survives rewriting the description and a full list of personal tags', () => {
+  const written = tagsIn('#One #Two #Three #Four #Five #Six #Seven #Eight');
+  assert.deepEqual(entryTags([], 'citywalk'), ['citywalk']);
+  assert.deepEqual(entryTags(written, 'citywalk'), ['citywalk', ...written.slice(0, TAGS_MOST - 1)]);
+  assert.equal(entryTags(written, 'six'), written);
+  assert.equal(entryTags(written, null), written);
+  assert.equal(written.length, TAGS_MOST);
 });

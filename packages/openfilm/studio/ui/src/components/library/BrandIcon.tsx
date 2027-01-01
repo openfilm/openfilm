@@ -6,6 +6,7 @@
  * (lib/maker-logos) on a white tile; only a company OpenFilm has neither for is its initial, on a quiet grey.
  */
 import type { CSSProperties } from 'react';
+import { ProviderGlyph } from '@/components/settings/ProviderMark';
 import { logoOf } from '@/lib/maker-logos';
 import { MARKS } from '@/lib/provider-marks';
 import { providerIcon } from '@/lib/providers';
@@ -85,9 +86,7 @@ export function BrandIcon({ id, name, size = 48, round = false, logo }: {
           {colored.paths.map((part) => <path key={part.fill} d={part.d} fill={part.fill} />)}
         </svg>
       ) : mark ? (
-        <svg width={ink} height={ink} viewBox={mark.viewBox} fill="currentColor" fillRule="evenodd" className="block">
-          {mark.parts ? mark.parts.map((part) => <path key={part.d} d={part.d} fillOpacity={part.opacity} />) : <path d={mark.d} />}
-        </svg>
+        <ProviderGlyph mark={mark} size={ink} />
       ) : picture ? (
         <img src={picture.src} alt="" draggable={false} className="block select-none"
           style={picture.fill ? { width: '100%', height: '100%', objectFit: 'cover' } : { width: drawn, height: drawn, objectFit: 'contain' }} />

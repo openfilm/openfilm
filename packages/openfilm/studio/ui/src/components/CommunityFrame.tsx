@@ -1,8 +1,15 @@
 /** Each community category has its own tools and a breadcrumb in the desktop title bar. */
 import * as React from 'react';
-import { BookOpen, ChevronDown, ChevronRight, LayoutDashboard, Menu, Upload, X } from 'lucide-react';
-import { ARTICLE_ICON, AssetsIcon, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from './feature-kinds';
-import { useT } from '@/i18n';
+import { BookOpen, ChevronDown, ChevronRight, FolderClosed, LayoutDashboard, Menu, UserRound, Wrench, Upload, X } from 'lucide-react';
+import { ARTICLE_ICON, AssetsIcon, CONNECTOR_ICON, FILM_ICON, PLUGIN_ICON, SKILL_ICON } from './feature-kinds';
+import { useLanguage, useT } from '@/i18n';
+import { useWorkText } from '@/i18n/my-works';
+import type { Material } from '@/i18n/materials';
+import { typeLabel } from '@/i18n/subjects';
+import { placed, useAssetOrder } from '@/lib/asset-order';
+import { MATERIALS, SUBJECTS } from '@/lib/asset-sections';
+import { openWorkLibrary, shareSubjectOfType } from './library/my-work-sources';
+import { publishMaterial } from './library-page/material-cells';
 import { askPublishKind } from '@/lib/community-share';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { InSidePage, SidePageActions, SidePageBar, SidePageMenuButton, SidePageSearch, useSidePageActions } from './SidePage';
@@ -59,32 +66,39 @@ export function CommunityFrame({ home, onHome, fromHome, crumbs, trailing, dialo
   );
 }
 
-/**
- * What Publish offers, the same wherever it is (the Community's bar, the creator studio): the five kinds of work, each
- * its mark and its name alone: what the Community shows on its first page (a film, an article), then what is worked with
- * and goes to the Library's stores (skills, assets with their sorts beside them, plugins), then the guide and the
- * creator studio. An article is written on its own page (library/ArticleWritePage), so it is named and marked as
- * one, not as a post; a film is offered while a plugin makes one of a project.
- */
+/** Use the same destinations as My submissions, with each asset's own picker. */
 export function usePublishItems(studio = true): CommunityMenuItem[] {
   const t = useT();
   const mark = { size: 17, strokeWidth: 1.7, 'aria-hidden': true } as const;
   /* a film is offered while a plugin makes one of a project (the film library: studio/parts `community.film`) */
   const filmShare = usePart('community.film');
-  /* assets by the sorts a person can publish (pictures and videos, stickers, music, sounds: what the Community takes from
-     anyone; a template's, a text's, an effect's, a transition's or a filter's pages are not taken from people yet, and
-     offering them led to a pack of media) */
-  const assetKind = (kind: string) => ({ id: `pack:${kind}`, label: kind === 'media' ? t('communityHome.mediaKind') : t(`assetDrawer.cat_${kind}`), onPick: () => askPublishKind('pack', kind) });
+  const word = useWorkText();
+  const lang = useLanguage();
+  const order = useAssetOrder();
+  const material = (kind: Material) => { openWorkLibrary(kind); publishMaterial(kind); };
   return [
+    { id: 'pack:media', label: word('filePack'), icon: <FolderClosed {...mark} />, onPick: () => askPublishKind('pack', 'media') },
+    {
+      id: 'subject', label: word('subject'), icon: <UserRound {...mark} />, onPick: () => shareSubjectOfType(''),
+      submenu: placed(SUBJECTS, order.subjects).map(kind => ({
+        id: 'subject:' + kind, label: kind === 'brand' ? t('libraryKinds.brand') : typeLabel(kind, t, lang), onPick: () => shareSubjectOfType(kind),
+      })),
+    },
+    {
+      id: 'material', label: word('material'), icon: <AssetsIcon size={mark.size} />, onPick: () => openWorkLibrary('template'),
+      submenu: placed(MATERIALS, order.materials).map(kind => ({ id: 'material:' + kind, label: t(`libraryKinds.${kind}`), onPick: () => material(kind) })),
+    },
+    { rule: true } as const,
+    {
+      id: 'tools', label: word('tools'), icon: <Wrench {...mark} />, onPick: () => askPublishKind('code'),
+      submenu: [
+        { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <SKILL_ICON {...mark} />, onPick: () => askPublishKind('code', 'skill') },
+        { id: 'connector', label: t('works.kind_connector'), icon: <CONNECTOR_ICON {...mark} />, onPick: () => openWorkLibrary('connector') },
+        { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <PLUGIN_ICON {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
+      ],
+    },
     ...(filmShare ? [{ id: 'film', label: t('works.choose_film'), icon: <FILM_ICON {...mark} />, onPick: () => askPublishKind('film') }] : []),
     { id: 'tutorial', label: t('works.choose_lesson'), icon: <ARTICLE_ICON {...mark} />, onPick: () => askPublishKind('tutorial') },
-    { rule: true } as const,
-    { id: 'skill', label: t('assetDrawer.tab_skills'), icon: <SKILL_ICON {...mark} />, onPick: () => askPublishKind('code', 'skill') },
-    {
-      id: 'pack', label: t('communityHome.creatorKind_assets'), icon: <AssetsIcon size={mark.size} />, onPick: () => askPublishKind('pack'),
-      submenu: [...['media', 'sticker'].map(assetKind), { rule: true }, ...['music', 'sound'].map(assetKind)],
-    },
-    { id: 'plugin', label: t('assetDrawer.tab_plugins'), icon: <PLUGIN_ICON {...mark} />, onPick: () => askPublishKind('code', 'plugin') },
     { rule: true } as const,
     { id: 'guide', label: t('studio.guide'), icon: <BookOpen {...mark} />, onPick: () => showPluginsLine('studio', 'guide') },
     ...(studio ? [{ id: 'studio', label: t('studio.title'), icon: <LayoutDashboard {...mark} />, onPick: () => showPluginsLine('studio') }] : []),

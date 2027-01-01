@@ -14,6 +14,8 @@
  * Reads no Electron module (the tab's WebContents is given), so the door's tests can stand a page in for it.
  */
 
+import { signingIn } from './browser-signin.mjs';
+
 /** The isolated world the app's script runs in: none of the page's, nor Electron's own (999). */
 export const WORLD = 1077;
 /** the longest side of a screenshot, in its pixels (the page's own pixels when it is smaller) */
@@ -442,9 +444,14 @@ export function driverOf(contents) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idle = null;
   const dbg = contents.debugger;
+  function checkPage() {
+    if (contents.isDestroyed()) throw new DriverError('tabGone', 'The tab is gone.');
+    if (signingIn.has(contents)) throw new DriverError('notReady', 'Leave sign-in to the person.');
+  }
 
   /** The DevTools protocol on the page, attached the first time and let go once the agent leaves it a while. */
   async function cdp(/** @type {string} */ method, /** @type {any} */ params = {}) {
+    checkPage();
     if (!dbg.isAttached()) {
       attaching ??= (async () => {
         try { dbg.attach('1.3'); } catch (error) { if (!dbg.isAttached()) throw error; }
@@ -452,6 +459,7 @@ export function driverOf(contents) {
         await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
       })().finally(() => { attaching = null; });
       await attaching;
+      checkPage();
     }
     if (idle) clearTimeout(idle);
     idle = setTimeout(() => { try { if (dbg.isAttached()) dbg.detach(); } catch { /* gone */ } }, 120_000);
@@ -461,7 +469,7 @@ export function driverOf(contents) {
 
   /** One of the isolated world's functions, with its arguments. */
   async function page(/** @type {string} */ fn, /** @type {any} */ args = {}) {
-    if (contents.isDestroyed()) throw new DriverError('tabGone', 'The tab is gone.');
+    checkPage();
     /* a page that goes somewhere else meanwhile may never answer */
     let timer;
     const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new DriverError('timeout', 'The page did not answer (it may be loading). Wait for it, then try again.')), PAGE_MS); });
@@ -547,6 +555,7 @@ export function driverOf(contents) {
      */
     async screenshot({ hidden = false } = {}) {
       const size = await page('view');
+      checkPage();
       const image = await contents.capturePage(undefined, { stayHidden: hidden, stayAwake: true });
       if (!image || image.isEmpty()) throw new DriverError('notReady', 'The page has not been drawn yet. Wait for it to load, then try again.');
       const width = Math.max(1, Number(size?.width) || image.getSize().width);

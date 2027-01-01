@@ -1374,6 +1374,64 @@ test('Windows page PNG checks reject APNG and a first buffer without image data,
   }
 });
 
+test('Windows SVG over video waits for both layers on entry and after unsupported changes', {
+  skip: process.platform !== 'win32' || !hasFfmpeg || !!process.env.PLAYWRIGHT_LEGACY_SCREENSHOT, timeout: 30_000,
+}, async () => {
+  const dir = footage('of-video-svg-overlay-');
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [{ id: 'mark', src: 'mark.html', time: [0, 2] }] },
+    { clips: [{ id: 'video', src: 'b.mp4', time: [0, 1] }] },
+  ] }));
+  writeFileSync(join(dir, 'mark.html'), `<!doctype html><style>body{margin:0}</style>
+    <svg width="320" height="180"><g><path d="M5 8H60L36 54Z" fill="white" stroke="#ed3040" stroke-width="2.5"/></g></svg>
+    <script>window.film={width:320,height:180,duration:2,frame(t){
+      const g=document.querySelector("g");
+      g.setAttribute("transform","translate("+(6.5+t*95)+" 15.25) scale("+(.65+t/2)+")");
+      g.setAttribute("opacity",1-t/3);
+      g.style.filter=t===.3?"blur(2px)":"none";
+    }}</script>`);
+  // Force the source hint even through a live filter change. The original
+  // full-wait PNG must match on both sides of it, including backwards seeks.
+  const times = [.1, .2, .3, .4, .5, .6, .4, .2, .1, 1, 1.1, 1.2, .7, .8];
+  const waits = await compareCaptures(dir, times, () => ({ svgOverlay: true }));
+  // The cut to SVG alone needs both waits. Bringing video back additionally
+  // shows its element for two frames before seeking the requested picture.
+  assert.deepEqual(waits, [2, 1, 2, 2, 1, 1, 1, 1, 1, 2, 1, 1, 4, 1]);
+});
+
+test('Windows SVG capture preserves fractional moves, scale and opacity on every tick and reverse seek', {
+  skip: process.platform !== 'win32' || !!process.env.PLAYWRIGHT_LEGACY_SCREENSHOT, timeout: 60_000,
+}, async () => {
+  const shape = '<svg width="320" height="180"><g><path fill="#1dc" d="M3 2h60L23 47Z"/><circle cx="36.25" cy="18" r="13.5" fill="#f54"/></g></svg>';
+  const times = [0, .02, .125, .25, .501, .75, .875, .99, .51, .125, 0];
+  for (const [css, frame] of [
+    ['', 'const g=document.querySelector("g"); g.setAttribute("transform","translate("+t*210+" 12.5) scale("+(1-t*.6)+")"); g.style.opacity=t;'],
+    ['g{animation:slide 1s linear both}@keyframes slide{from{opacity:0;transform:translateX(1.5px) scale(.4)}to{opacity:1;transform:translateX(171px) scale(2)}}', ''],
+  ]) {
+    const dir = mkdtempSync(join(tmpdir(), 'of-svg-motion-'));
+    writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'card.html', time: [0, 1] }] }] }));
+    writeFileSync(join(dir, 'card.html'), '<!doctype html><style>body{margin:0;background:#234}' + css + '</style>' + shape
+      + '<script>window.film={width:320,height:180,duration:1,frame(t){' + frame + '}}</script>');
+    const waits = await compareCaptures(dir, times);
+    assert.deepEqual(waits, times.map((_, i) => i ? 1 : 2));
+  }
+});
+
+test('Windows SVG capture waits for independent clocks, filters and authored animation callbacks', {
+  skip: process.platform !== 'win32' || !!process.env.PLAYWRIGHT_LEGACY_SCREENSHOT, timeout: 30_000,
+}, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-svg-clocks-'));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'p', src: 'card.html', time: [0, 1] }] }] }));
+  writeFileSync(join(dir, 'card.html'), '<svg width="320" height="180"><rect width="90" height="50" fill="red"/></svg>'
+    + '<script>window.film={width:320,height:180,duration:1,frame(t){'
+    + 'const r=document.querySelector("rect");r.setAttribute("x",t*100);r.style.filter=t===.2?"blur(2px)":"none";'
+    + 'r.style.translate=t===.3?"0 0 12px":"none";r.style.scale=t===.5?"1 1 2":"none";'
+    + 'r.innerHTML=t===.4?\'<set attributeName="fill" to="blue" begin="10s"/>\':"";'
+    + 'if(t>=.6)requestAnimationFrame(()=>r.setAttribute("fill","blue"))}}</script>');
+  const times = [0, .1, .2, .21, .22, .3, .31, .32, .4, .41, .42, .5, .51, .52, .6, .7];
+  assert.deepEqual(await compareCaptures(dir, times), [2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2, 1, 2, 2]);
+});
+
 async function compareCaptures(dir, times, options = () => ({})) {
   const s = await open(dir);
   try {

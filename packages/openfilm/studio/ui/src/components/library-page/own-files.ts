@@ -285,8 +285,8 @@ function sayBrought(landed: readonly string[], missed: readonly NotIn[], came: r
  * how far that is is said meanwhile. Each comes for itself: one that can not does not keep the rest out. Answers where
  * the files are.
  */
-async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (told: Bringing) => Promise<string[]> }): Promise<{ linked: readonly string[]; kept: readonly string[] }> {
-  const missed: NotIn[] = [];
+async function bringIn(folders: { paths: readonly string[]; into: string }, files: { names: readonly string[]; bring: (told: Bringing) => Promise<string[]> }, skipped: readonly string[] = []): Promise<{ linked: readonly string[]; kept: readonly string[] }> {
+  const missed: NotIn[] = skipped.map(name => ({ name, error: '' }));
   const came: CameIn[] = [];
   const miss = (one: NotIn) => { missed.push(one); };
   const there = new Set<string>();
@@ -317,8 +317,8 @@ export async function chooseFiles(folder: boolean, into: string): Promise<readon
   return [...linked, ...kept];
 }
 /** What was dropped on the page: folders pointed at, files kept. Answers where the files are. */
-export async function dropIn(files: File[], folders: File[], into: string): Promise<readonly string[]> {
+export async function dropIn(files: File[], folders: File[], into: string, skipped: readonly string[] = []): Promise<readonly string[]> {
   const paths = folders.map((folder) => studioHost?.folders?.pathOf(folder) ?? '').filter(Boolean);
-  return (await bringIn({ paths, into: spaceRoot() }, { names: files.map((file) => file.name), bring: (told) => importIntoSaved(files, into, () => {}, '', keepAs(into), told) })).kept;
+  return (await bringIn({ paths, into: spaceRoot() }, { names: files.map((file) => file.name), bring: (told) => importIntoSaved(files, into, () => {}, '', keepAs(into), told) }, skipped)).kept;
 }
 export { parentOf, nameIn };

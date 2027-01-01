@@ -92,6 +92,13 @@ test('what is asked for is asked of the tab named, else of the one in front', ()
   assert.deepEqual(call('state'), { active: null, tabs: [] });
 });
 
+test('opening an account page outside the Library leaves the challenge in its own session', () => {
+  const { call, outside } = rig();
+  call('open', { address: 'https://accounts.google.com/signin?continue=private' });
+  call('do', { what: 'outside' });
+  assert.deepEqual(outside, ['https://myaccount.google.com/']);
+});
+
 test('it goes where the page says; gone on elsewhere it is nowhere, and not heard', () => {
   const { call, sites, asked, placed } = rig();
   call('open', { address: 'https://site.example/' });

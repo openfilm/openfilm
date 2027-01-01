@@ -28,7 +28,7 @@ import { HttpError } from 'openfilm/kernel/server/http';
 import { inside } from 'openfilm/kernel/server/files';
 import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
-  LANGUAGES, MIB, README, RESUME_WITHIN_MS, publicationHome, remixOrigin, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, jobDone, newJob, pictureOf, placesIn, put, sha256Of, sha256OfFile, signInFirst, takePlacesOut, text, unlessCancelled, withoutPlaces, wrong,
+  FILM_RENDER_MAX_BYTES, LANGUAGES, MIB, README, RESUME_WITHIN_MS, publicationHome, remixOrigin, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, jobDone, newJob, pictureOf, placesIn, put, sha256Of, sha256OfFile, signInFirst, takePlacesOut, text, unlessCancelled, withoutPlaces, wrong,
 } from 'openfilm/kernel/server/community-share';
 
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
@@ -145,7 +145,7 @@ const PART = /^[a-z][a-z0-9-]{0,39}$/;
  * render, each besides its render, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1
  * GB"; 2026-12-19: both up to 4 GB).
  */
-export const FILM_LIMITS = { files: 1500, bytes: 4096 * MIB, fileBytes: 4096 * MIB, renderBytes: 4096 * MIB };
+export const FILM_LIMITS = { files: 1500, bytes: 4096 * MIB, fileBytes: 4096 * MIB, renderBytes: FILM_RENDER_MAX_BYTES };
 /**
  * Whether a file has its render's name: `<folder>.mp4` beside film.html, as `openfilm film render` and Publish write
  * it. It is its render only when the film does not play it (filmParts `render`, `clash`).
@@ -897,7 +897,12 @@ async function restoreUpload(transfer) {
   }
   const saved = join(home, 'receipt.json');
   await deliver(transfer, body, local, check, existsSync(saved) ? JSON.parse(await readFile(saved, 'utf8')) : null);
-  return true;
+  // Recover the exact file that went out, including any compression or location removal.
+  const name = body.render;
+  if (typeof name !== 'string' || !Array.isArray(body.files)) return null;
+  const sha256 = body.files.find((/** @type {{ path: string, sha256: string }} */ item) => item?.path === name)?.sha256;
+  const file = local.get(sha256)?.abs;
+  return file ? { name, sha256, snapshot: { file, sha256 } } : null;
 }
 
 /** @typedef {(root:string, check:(base:string)=>Promise<void>)=>Promise<void>} Preview */
@@ -990,11 +995,12 @@ export async function startFilmShare(source, raw, how) {
   /* the files made to be sent in place of the project's own: kept with the share's copy of it, else gone with the share */
   const copies = home ? join(home, 'sent') : join(tmpdir(), `openfilm-share-${id}`);
   const transfer = { key, job, send, signal, home };
-  const finish = async (/** @type {{ name: string, sha256: string } | null} */ movie = null) => {
+  const finish = async (/** @type {{ name: string, sha256: string, snapshot?: {file:string, sha256:string} } | null} */ movie) => {
     const owner = /^films\/([^/]+)\//.exec(String(job.submission?.film?.id ?? ''))?.[1];
     const project = (await readFile(join(source, PROJECT_ID), 'utf8').catch(() => '')).trim();
-    /* what is played of it here while it is in review, as long as the project's own export is still that file */
-    if (movie && project) await rememberPreview(key, job.submission, { project, ...movie }).catch(() => {});
+    if (movie && (project || movie.snapshot)) {
+      await rememberPreview(key, job.submission, { project, name: movie.name, sha256: movie.sha256 }, movie.snapshot).catch(() => {});
+    }
     if (!videoOnly && existsSync(source)) await keepShared(source, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
     jobDone(job);
     forgetIndex();
@@ -1012,13 +1018,17 @@ export async function startFilmShare(source, raw, how) {
        compared with its listing below as the rest is; begun as Publish opened, so seldom waited on here */
     /** @type {import('./remix-check.mjs').FilmLoads | null} */
     let loads = null;
+    let keepRender = false;
     if (preview && home) {
       job.doing = 'checking';
       await saved;
       await mkdir(home, { recursive: true, mode: 0o700 });
-      if (await restoreUpload({ ...transfer, home })) return finish();
+      const restored = await restoreUpload({ ...transfer, home });
+      if (restored !== false) return finish(restored);
       const frozen = join(home, 'snapshot.json');
       if (existsSync(frozen)) {
+        // A previous run may already have rendered into this snapshot.
+        keepRender = true;
         // An interrupted render may have left a partially written MP4. Never credit it as current.
         const previous = JSON.parse(await readFile(frozen, 'utf8'));
         if (previous.rendering) {
@@ -1084,6 +1094,7 @@ export async function startFilmShare(source, raw, how) {
       Object.assign(job, { doing: 'rendering', rendering: 0 });
       if (home) await writeAtomic(join(home, 'snapshot.json'), JSON.stringify({ files: loads?.files, rendering: true }), { mode: 0o600 });
       await render((share) => { if (job.state === 'preparing') job.rendering = share; }, signal, root);
+      keepRender = Boolean(home);
       goOn(signal);
       if (home) await writeAtomic(join(home, 'snapshot.json'), JSON.stringify({ files: loads?.files }), { mode: 0o600 });
       delete job.rendering;
@@ -1198,8 +1209,10 @@ export async function startFilmShare(source, raw, how) {
     goOn(signal);
     if (home) await saveUpload(home, body, local);
     await deliver(transfer, body, local, checkUpload);
-    const sha256 = originalSha ?? renderSha;
-    await finish(rendered && sha256 ? { name: rendered.name, sha256 } : null);
+    await finish(rendered && renderSha ? {
+      name: rendered.name, sha256: originalSha ?? renderSha,
+      ...(keepRender ? { snapshot: { file: rendered.file, sha256: renderSha } } : {}),
+    } : null);
   })().catch((e) => failed(job, e)).finally(async () => {
     if (!home) await rm(copies, { recursive: true, force: true }).catch(() => {});
     if (home && (job.state === 'done' || job.state === 'cancelled' || !existsSync(join(home, 'upload.json')))) {

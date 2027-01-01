@@ -11,6 +11,7 @@ test('only public pages cross into the personal browser, and a Google challenge 
     assert.equal(profileAddress(url), null, url);
   }
   assert.equal(profileAddress('https://accounts.google.com/signin?state=private'), 'https://myaccount.google.com/');
+  assert.equal(profileAddress('https://accounts.youtube.com/ServiceLogin?continue=private'), 'https://myaccount.google.com/');
   const video = 'https://www.youtube.com/watch?v=123&t=45';
   assert.equal(profileAddress(video), video);
   assert.equal(profileAddress('https://accounts.google.com.example.org/'), 'https://accounts.google.com.example.org/');

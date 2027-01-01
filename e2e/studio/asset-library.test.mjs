@@ -99,6 +99,24 @@ test('the library drawer keeps Files global, reveals chat files in Project, and 
     await drawer.getByText('Brand.svg', { exact: true }).waitFor();
     assert.equal(await drawer.locator('[data-media-path^="assets/"], [data-media-path^="saved/OpenFilm Packs/"]').count(), 0);
     assert.equal(await filesTab.getAttribute('aria-pressed'), 'true');
+    const brand = drawer.locator('[data-media-path$="/Brand.svg"]');
+    await brand.click();
+    await page.keyboard.down('Space');
+    const preview = drawer.locator('[data-asset-viewer$="/Brand.svg"]');
+    await preview.waitFor();
+    await page.keyboard.down('Space');
+    await page.keyboard.up('Space');
+    assert.equal(await preview.isVisible(), true);
+    const side = preview.locator('[data-viewer-bar] button[aria-expanded]');
+    assert.equal(await side.getAttribute('aria-label'), 'Expand right sidebar');
+    await side.click();
+    await drawer.locator('[data-file-inspector]').waitFor();
+    await drawer.locator('[data-file-inspector]').getByRole('button', { name: 'Collapse right sidebar' }).click();
+    await drawer.locator('[data-file-inspector]').waitFor({ state: 'detached' });
+    await preview.focus();
+    await page.keyboard.press('Space');
+    await preview.waitFor({ state: 'detached' });
+    assert.equal(await brand.evaluate(el => el === document.activeElement), true);
     await navigation.click();
     await allFiles.waitFor();
     for (const id of ['recent', 'starred', 'projects', 'cat:media', 'packs']) {

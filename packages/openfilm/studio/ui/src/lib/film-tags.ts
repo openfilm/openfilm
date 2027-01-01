@@ -44,6 +44,13 @@ export function tagsIn(text: string): string[] {
   return tags;
 }
 
+// An activity entry keeps its tag even when the author replaces the whole description.
+// Reserve a slot before applying the Community limit. Leave the author's words untouched.
+export function entryTags(tags: string[], entry: string | null): string[] {
+  if (!entry || hasTag(tags, entry)) return tags;
+  return [entry, ...tags.slice(0, TAGS_MOST - 1)];
+}
+
 /** The text without the tags it begins and ends with: what is said in it. One in the middle of a sentence is a word of it. */
 export function withoutTags(text: string): string {
   const parts = tagParts(text), idle = (part: TagPart | undefined) => Boolean(part && (part.tag || !part.text.trim()));

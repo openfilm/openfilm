@@ -9,6 +9,8 @@ import { createBrowserDoor, pageContent } from './browser-door.mjs';
 import { PAGE, driverOf as realDriver, parseKey } from './browser-drive.mjs';
 import { DOOR, wait as waitForPage } from '../../../plugins/browser/actions.mjs';
 
+const SIGN_IN_PAGE = 'https://accounts.google.com/signin?state=private-state';
+
 /** A browser of projects and tabs, each tab's page a plain object its driver reads. */
 function standIn() {
   const projects = new Map();
@@ -21,7 +23,7 @@ function standIn() {
       const p = projects.get(projectId) ?? { tabs: [], active: null };
       return { projectId, active: p.active, tabs: p.tabs.map((t) => ({ id: t.id, title: t.page.title, loading: false, crashed: false,
         address: { text: t.page.address, host: t.page.address ? new URL(t.page.address).hostname : '', state: t.page.address ? 'secure' : 'none' },
-        failed: null, back: t.history.length > 1, forward: false, driver: t.driver ?? null, held: Boolean(t.held) })) };
+        failed: null, back: t.history.length > 1, forward: false, driver: t.driver ?? null, held: Boolean(t.held), signingIn: t.page.address === SIGN_IN_PAGE })) };
     },
     open(projectId, text = null) {
       const p = projectOf(projectId);
@@ -38,6 +40,11 @@ function standIn() {
     go(projectId, tabId, text) {
       const tab = tabOf(projectId, tabId);
       const address = /^https?:/.test(text) ? text : `https://${text}/`;
+      if (address === SIGN_IN_PAGE) {
+        if (tab.control.signal.aborted) tab.control = new AbortController();
+        tab.control.abort();
+      }
+      else if (tab.page.address === SIGN_IN_PAGE && !tab.held) tab.control = new AbortController();
       Object.assign(tab.page, { address, title: `Title of ${new URL(address).hostname}`, text: `Hello from ${address}` });
       tab.history.push(address);
       return tab.id;
@@ -386,6 +393,58 @@ test('a tab the person took over is theirs; with the browser off, nothing is', a
   } finally { await off.done(); }
 });
 
+test('sign-in is private even in tab lists, failures, waits and optional feedback', async () => {
+  const t = await setUp();
+  try {
+    const { call } = await t.connect('film-a');
+    const opened = await call('open_tab', { url: SIGN_IN_PAGE, observe: true });
+    const tab = t.browser.state('film-a').active;
+    assert.match(failureWords(opened, 'held'), /sign-in/);
+    const list = await call('tabs');
+    assert.match(words(list), /sign-in/);
+    const missing = await call('read_page', { tab: 'gone' });
+    assert.match(failureWords(missing, 'tabGone'), /sign-in/);
+    for (const response of [opened, list, missing]) assert.doesNotMatch(words(response), /accounts\.google|private-state|ref=e2/);
+    for (const [name, args] of [
+      ['get_page_text', {}], ['read_page', {}], ['find', { query: 'Next' }], ['screenshot', {}],
+      ['wait_for_load', {}], ['wait_for_load', { query: 'Next' }], ['click', { ref: 'e2' }],
+      ['navigate', { url: 'example.com' }], ['select_tab', { tab }], ['close_tab', { tab }],
+    ]) {
+      const result = await call(name, args);
+      assert.match(failureWords(result, 'held'), /sign-in/, name);
+      assert.doesNotMatch(words(result), /accounts\.google|private-state|ref=e2/);
+    }
+    assert.deepEqual(t.seen.driven, []);
+    assert.deepEqual(t.seen.read, []);
+    assert.deepEqual(t.seen.clicked, []);
+    t.browser.go('film-a', tab, 'example.com');
+    assert.match(words(await call('get_page_text')), /Hello from https:\/\/example.com/);
+    assert.match(failureWords(await call('navigate', { url: SIGN_IN_PAGE, observe: true }), 'held'), /sign-in/);
+  } finally { await t.done(); }
+});
+
+test('entering sign-in discards in-flight results even if the tab returns before the driver does', async () => {
+  for (const stage of ['screenshot', 'find', 'outline', 'text']) {
+    const t = await setUp({ driver: { [stage]: async () => {
+      const id = t.browser.state('film-a').active;
+      t.browser.go('film-a', id, SIGN_IN_PAGE);
+      t.browser.go('film-a', id, 'example.com');
+      return { text: 'private text', data: 'private pixels', count: 1 };
+    } } });
+    if (stage !== 'outline') t.browser.open('film-a', 'example.com');
+    if (stage === 'text') t.browser.hold('film-a', t.browser.state('film-a').active);
+    try {
+      const { call } = await t.connect('film-a');
+      const result = stage === 'outline' ? await call('open_tab', { url: 'example.com', observe: true })
+        : stage === 'find' ? await call('wait_for_load', { query: 'Next' })
+          : await call(stage === 'text' ? 'get_page_text' : 'screenshot');
+      assert.doesNotMatch(JSON.stringify(result), /private|accounts\.google/);
+      if (stage === 'outline') assert.match(words(result), /Opened a tab[\s\S]*Page unavailable/);
+      else assert.match(failureWords(result, 'stopped'), /stopped/);
+    } finally { await t.done(); }
+  }
+});
+
 test('keys as agents write them; pasting is the person\'s', () => {
   assert.deepEqual(parseKey('Enter'), { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r', modifiers: 0, commands: [] });
   assert.deepEqual(parseKey('cmd+a', { mac: true }), { key: 'a', code: 'KeyA', keyCode: 65, modifiers: 4, commands: ['selectAll'] });
@@ -600,7 +659,7 @@ test('drag uses both scaled endpoints, rejects an invalid target and releases th
     assert.deepEqual(moves, [[2, 20, 198, 398]]);
   } finally { await t.done(); }
   const sent = [];
-  const d = realDriver({ debugger: {
+  const d = realDriver({ isDestroyed: () => false, debugger: {
     isAttached: () => true, detach: () => {},
     sendCommand: async (_method, params) => sent.push(params),
   } });

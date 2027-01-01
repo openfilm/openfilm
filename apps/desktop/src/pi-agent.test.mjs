@@ -165,6 +165,45 @@ test('removing an OpenFilm credential stops Pi and prevents a pending launch wit
   } finally { live.close(); late.close(); }
 });
 
+test('a resumed turn and the next prompt keep the same history when effort changes', { timeout: 30_000 }, async () => {
+  const paused = Promise.withResolvers();
+  const svc = await service({ hold: { at: 2, started: paused.resolve }, calls: [{ name: 'read', args: { path: 'brief.txt' } }] });
+  const cwd = mkdtempSync(join(tmpdir(), 'of-pi-history-'));
+  const home = mkdtempSync(join(tmpdir(), 'of-pi-history-home-'));
+  writeFileSync(join(cwd, 'brief.txt'), 'First take');
+  const offer = agentOffer({ default: 'test', data: [{ id: 'test', efforts: ['high', 'max'], default_effort: 'max' }] }, svc.url);
+  const opts = { agent: 'openfilm', cwd, harness: { home, ...offer, env: { OPENFILM_ACCOUNT_KEY: 'ofk-test-account' } } };
+  let agent = new AgentSession(opts);
+  try {
+    const { sessionId } = await agent.start();
+    const pending = agent.prompt([{ type: 'text', text: 'Check the brief' }], { turnId: 'first' });
+    await paused.promise;
+    await agent.cancel();
+    assert.equal(await pending, 'cancelled');
+    agent.close();
+    await agent.ended();
+    agent = new AgentSession({ ...opts, resume: sessionId });
+    assert.equal((await agent.start()).resumed, true);
+    await agent.setConfigOption('effort', 'high');
+    assert.equal(await agent.prompt([], { turnId: 'first', recover: true }), 'end_turn');
+    assert.equal(await agent.prompt([{ type: 'text', text: 'Next' }], { turnId: 'next' }), 'end_turn');
+    assert.equal(svc.bodies.length, 4);
+    const [, interrupted, resumed, next] = svc.bodies;
+    assert.equal(interrupted.reasoning.effort, 'max');
+    assert.equal(resumed.reasoning.effort, 'high');
+    assert.deepEqual(resumed.tools, interrupted.tools);
+    assert.deepEqual(resumed.messages, interrupted.messages);
+    assert.deepEqual(next.tools, resumed.tools);
+    assert.deepEqual(next.messages.slice(0, resumed.messages.length), resumed.messages);
+  } finally {
+    agent.close();
+    svc.close();
+    await agent.ended();
+    rmSync(cwd, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
 test('a paused Pi turn resumes with the selected model and retries disconnects without replaying tools', { timeout: 30_000 }, async () => {
   let firstStarted;
   const began = new Promise((resolve) => { firstStarted = resolve; });
@@ -605,6 +644,28 @@ async function cutTurn(options) {
     return { ...first, again: async () => ({ ended: await session.prompt([{ type: 'text', text: 'go on' }]), asked: svc.asked.length }), close: () => { session.close(); svc.close(); } };
   } catch (e) { session.close(); svc.close(); throw e; }
 }
+
+test('a successful command with repeated errors is shortened once before storage and replay', { timeout: 30_000 }, async () => {
+  const message = 'Error: invalid sample';
+  const command = commandTool === 'powershell'
+    ? `1..100 | ForEach-Object { Write-Output '${message}' }`
+    : `for i in {1..100}; do echo '${message}'; done`;
+  const turn = await cutTurn({ calls: [{ name: commandTool, args: { command } }, { name: commandTool, args: { command: 'echo done' } }] });
+  try {
+    assert.equal(turn.ended, 'end_turn');
+    const result = turn.bodies[1].messages.at(-1);
+    assert.equal(result.role, 'tool');
+    assert.match(result.content, /98 of 100 identical errors/);
+    assert.equal(result.content.split(message).length - 1, 2);
+    assert.deepEqual(turn.bodies[2].messages.slice(0, turn.bodies[1].messages.length), turn.bodies[1].messages);
+    const dir = join(turn.cwd, '.openfilm', 'chat', 'agent');
+    const file = readdirSync(dir).find(name => name.endsWith('.jsonl'));
+    const saved = readFileSync(join(dir, file), 'utf8').trim().split('\n').map(line => JSON.parse(line).message)
+      .find(m => m?.role === 'toolResult');
+    assert.equal(saved.isError, false);
+    assert.equal(saved.content[0].text, result.content);
+  } finally { turn.close(); }
+});
 
 test('Pi brings the goal back after substantial new context, once and only on the existing tool loop', { timeout: 60_000 }, async () => {
   const calls = [40_000, 41_000, 72_000, 73_000].map(prompt_tokens => ({

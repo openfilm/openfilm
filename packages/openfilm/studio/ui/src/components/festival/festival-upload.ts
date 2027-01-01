@@ -15,12 +15,19 @@ export type Line = {
   progress: () => void;
 };
 
+// Use the same four-gigabyte boundary as a Community film. Process pictures keep their own decimal limit.
+export const filmBytes = 4 * 1024 ** 3;
+export function acceptsMedia(file: Pick<File, 'name' | 'size'>, proof: boolean) {
+  return file.size > 0 && file.size <= (proof ? 10_000_000 : filmBytes) &&
+    (proof ? /\.(jpe?g|png|webp)$/i : /\.mp4$/i).test(file.name);
+}
+
 export const largest = 3 * 1024 * 1024, smallest = largest / 16;
 /** The server gives up unused files after six hours at the earliest, so a finished one is not relied on for longer. */
 const finishedLasts = 4 * 3_600_000;
 const waits = [1, 2, 4, 8, 15, 30, 30, 30].map(seconds => seconds * 1000);
 /** One part's limit, and the last one's: the server checks and stores the whole film before it answers that. */
-const partLimit = 120_000, lastLimit = 290_000;
+const partLimit = 120_000, lastLimit = 15 * 60_000;
 
 const files = new Map<string, Slot>();
 const at = (owner: string, event: string, kind: string) => JSON.stringify([owner, event, kind]);
@@ -56,7 +63,7 @@ export async function sendFile(slot: Slot, { send, stopped, pause, progress }: L
   const { file } = slot;
   if (slot.ref && Date.now() - slot.at! < finishedLasts) return slot.ref;
   if (slot.ref) restart(slot);
-  let failed = 0, restarts = 0;
+  let failed = 0, restarts = 0, finalWait = 0;
   while (true) {
     if (stopped()) throw { code: 'stopped' };
     // The last answer can be lost with the whole file held: its end is asked for once more.
@@ -69,7 +76,7 @@ export async function sendFile(slot: Slot, { send, stopped, pause, progress }: L
       const result = await send({ upload, offset: String(offset), total: String(file.size), data }, last ? lastLimit : partLimit);
       if (upload !== slot.upload) continue;
       if (!Number.isSafeInteger(result.next) || result.next < 0 || result.next > file.size) throw { code: 'network' };
-      if (result.next > slot.next) failed = 0;
+      if (result.next > slot.next) failed = finalWait = 0;
       slot.next = result.next;
       if (result.ref?.startsWith('private:')) {
         slot.next = file.size;
@@ -87,6 +94,7 @@ export async function sendFile(slot: Slot, { send, stopped, pause, progress }: L
       if (failure.code === 'upload_retry' && restarts < 2) {
         // The server no longer has the beginning: a new version of it went out, or the pause was too long.
         restarts++;
+        failed = finalWait = 0;
         restart(slot);
         progress();
         continue;
@@ -95,9 +103,14 @@ export async function sendFile(slot: Slot, { send, stopped, pause, progress }: L
       if (!passing(failure)) throw failure;
       const asked = (failure.retryAfter ?? 0) * 1000;
       if (asked > 60_000) throw failure;
-      if (failed >= waits.length) throw { code: 'upload_paused' };
+      // A gateway may time out while the server is still checking and storing a large film.
+      // A retry can be smaller than the original last part. Keep using the same upload and offset.
+      const finishing = failure.code === 'upload_busy' && file.size - offset <= largest;
+      if (finishing ? finalWait >= lastLimit : failed >= waits.length) throw { code: 'upload_paused' };
       if (failure.code !== 'upload_busy' && failure.status !== 429) slot.part = Math.max(smallest, slot.part / 2);
-      await pause(Math.max(asked, waits[failed++]!));
+      const delay = Math.max(asked, waits[Math.min(failed++, waits.length - 1)]!);
+      if (finishing) finalWait += delay;
+      await pause(delay);
     }
   }
 }

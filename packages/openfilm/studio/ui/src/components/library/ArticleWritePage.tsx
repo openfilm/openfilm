@@ -145,7 +145,7 @@ export function readDrafts(): KeptDraft[] {
 function keepPostDraft(id: string, draft: ArticleDraft) {
   try { localStorage.setItem(DRAFTS_AT, JSON.stringify([{ id, at: Date.now(), draft }, ...readDrafts().filter((d) => d.id !== id)].slice(0, 20))); } catch { /* full or off */ }
 }
-function dropPostDraft(id: string) {
+export function dropPostDraft(id: string) {
   try { localStorage.setItem(DRAFTS_AT, JSON.stringify(readDrafts().filter((d) => d.id !== id))); } catch { /* off */ }
 }
 

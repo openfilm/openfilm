@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mediaFormats } from '../components/library/media-pack-files.ts';
 import { en } from '../i18n/en.ts';
 import { es } from '../i18n/es.ts';
 import { ja } from '../i18n/ja.ts';
@@ -33,6 +34,15 @@ test('every path the UI looks up by name is a phrase in English', () => {
     }
   }
   assert.deepEqual(missing, []);
+});
+
+test('media pack filters, the format guide and counts have labels in every language', () => {
+  for (const type of ['all', ...mediaFormats.map(format => format.type)] as const) {
+    const key = `filter_${type}` as const;
+    for (const [language, words] of Object.entries({ en, zhCN, ja, ko, es })) {
+      assert.ok(words.media[key]?.trim(), `${language}: media.${key}`);
+    }
+  }
 });
 
 /* a share's problem is looked up by its code through a table (CommunityShare's PROBLEM, FILM_PROBLEM and REFUSALS), which

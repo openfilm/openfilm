@@ -13,6 +13,7 @@
  * Reading and writing film.html are `openfilm/studio`'s `project(id).film` (`read`, `write`).
  */
 import { keepsakeScope, offerKeepsakes, watchKeepsakeScope } from 'openfilm/studio';
+import { privateScreening } from './lib/festival-screening.ts';
 import { listenForKeepsakes } from './lib/keepsake-live.ts';
 export { filmProgress, receipt as filmReceipt, finishedJobs } from './lib/keepsake-live.ts';
 import React from 'react';
@@ -292,6 +293,7 @@ export function activate({ plugin }: { plugin: string }): void {
       if (left.length) await film.write(left.map((clip) => ({ op: 'remove' as const, clip })), null);
     },
     'project.create': () => { const subtitleStyle = readLastSubtitleStyle(); return subtitleStyle ? { subtitleStyle } : {}; },
+    'festival.screening': privateScreening,
     'community.film': communityFilm,
   });
 }

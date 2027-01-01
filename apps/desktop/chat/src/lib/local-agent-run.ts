@@ -348,6 +348,12 @@ export class LocalAgentTurn {
     this.emit();
   }
 
+  /** How a message written while this ran stands: null when it has no row here yet. */
+  inputStateOf(id: string): 'steer' | 'followUp' | 'unsent' | 'unknown' | 'sent' | null {
+    const row = this.items.find((item) => item.id === `input:${id}`);
+    return row ? row.inputState ?? 'sent' : null;
+  }
+
   /** Pending inputs can arrive ahead of the rest of an answer. Delivery is the conversation boundary. */
   input(id: string, text: string, inputState?: TranscriptItem['inputState'], draft?: unknown): void {
     const rowId = `input:${id}`;

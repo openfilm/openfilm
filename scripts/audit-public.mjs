@@ -60,6 +60,7 @@ const ALLOWED = [
   { file: 'apps/desktop/src/main.mjs', check: 'cjk', match: /^\s*('zh-CN'|ja|ko): \{ (?:message|title): /, why: "the agent's permission question and the choice of a Blender in each language: the main process has no dictionary" },
   { file: 'apps/desktop/src/creator-browser.mjs', check: 'cjk', match: /^\s*const messages = \['/, why: "what a site's sign-in page says once its code was scanned, by which that is known" },
   { file: 'plugins/browser/ui.js', check: 'cjk', match: /^\s*(?:(?:'zh-CN'|ja|ko): \{ )?\w+: '/, why: "the built-in browser's words in each language: its page module carries its own table (WORDS)" },
+  { file: 'packages/openfilm/studio/ui/src/components/festival/screening-player.mjs', check: 'cjk', match: /\bword\('/, why: "a private screening's page goes out as one file without the app's dictionary: its player carries its words in Chinese and English" },
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
   { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },

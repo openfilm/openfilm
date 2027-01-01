@@ -4,7 +4,7 @@ import fs, { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hiddenItemsOf, libraryCategoriesOf, packNamesOf, prefsOf, writePrefs } from './prefs.mjs';
+import { hiddenItemsOf, libraryCategoriesOf, packNamesOf, prefsOf, readPrefs, writePrefs } from './prefs.mjs';
 
 test('the version whose notes were last shown: a version, else none', () => {
   assert.equal(prefsOf(null).seenVersion, null, 'a new install has none');
@@ -140,7 +140,7 @@ test('a preferences write whose read fails once does not rebuild from defaults o
   }
 });
 
-test('changing a preference preserves a truncated file for recovery', (t) => {
+test('changing a preference goes on after a truncated file, which is kept for recovery', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'of-damaged-prefs-'));
   const was = process.env.OPENFILM_HOME;
   process.env.OPENFILM_HOME = home;
@@ -151,6 +151,9 @@ test('changing a preference preserves a truncated file for recovery', (t) => {
   const at = join(home, 'prefs.json');
   const damaged = '{"theme":"dark","proxies":';
   writeFileSync(at, damaged);
-  assert.throws(() => writePrefs({ autoVersions: true }), SyntaxError);
-  assert.equal(readFileSync(at, 'utf8'), damaged);
+  writePrefs({ autoVersions: true });
+  assert.equal(readPrefs().autoVersions, true);
+  const aside = fs.readdirSync(home).filter((name) => name.startsWith('prefs.json.damaged-'));
+  assert.equal(aside.length, 1);
+  assert.equal(readFileSync(join(home, aside[0]), 'utf8'), damaged);
 });

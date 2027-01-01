@@ -7,6 +7,8 @@ import { createPortal } from 'react-dom';
 import { Import, Plus, Rss, Trophy, Upload, Users } from 'lucide-react';
 import { ARTICLE_ICON, FILM_ICON } from './feature-kinds';
 import { PluginsPane, QuickSearch } from './library/LazyPluginsPane';
+import { workFilterForFocus } from './library/my-works';
+import { usePackText } from '@/i18n/media-packs';
 import { socialWords } from '@/i18n/social';
 import { useLanguage, useT } from '@/i18n';
 import { festivalPrefix, listedOffer, useFestival } from './festival/campaign';
@@ -27,6 +29,7 @@ const ICON = { size: 16, strokeWidth: 1.7, 'aria-hidden': true } as const;
 export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: string | null; /** an editor's Open */ onShowWorkbench?: (plugin: Plugin) => void }) {
   const festivalState = useFestival();
   const t = useT();
+  const packText = usePackText();
   const placeState = usePluginsWindow();
   const { open, line, page, query: asked, sub, fromHome } = placeState;
   // A repeated sidebar click also produces a new navigation state.
@@ -109,12 +112,12 @@ export function PluginsWindow({ projectId, onShowWorkbench }: { projectId: strin
   const studioWay = line.startsWith('write:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('studio.works'), onPick: () => showPluginsLine('publish') }, { label: t('works.choose_lesson') }]
     : line.startsWith('film-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, ...(line.startsWith('film-publish:@') ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }, { label: t('filmPublish.editTitle') }] : [{ label: t('publishGuide.publish_film') }])]
     : line.startsWith('code-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titleCode') }]
-    : line.startsWith('pack-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: t('publish.titlePack') }]
+    : line.startsWith('pack-publish:') ? [{ label: t('studio.title'), onPick: () => showPluginsLine('studio') }, { label: sub === 'media' || sub?.startsWith('packs/') ? packText('contribute') : t('publish.titlePack') }]
     : line === 'studio' || line === 'publish' ? [
     { label: t('studio.title'), onPick: () => showPluginsLine('studio') },
-    ...(line === 'publish' ? [{ label: t('studio.works'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' || sub === 'collections' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }]
+    ...(line === 'publish' ? [{ label: packText('mine'), onPick: () => showPluginsLine('publish') }] : sub === 'comments' || sub === 'followers' || sub === 'collections' ? [{ label: t(`studio.${sub}`), onPick: () => showPluginsLine('studio', sub) }]
       : sub?.startsWith('guide') ? [{ label: t('studio.guide'), onPick: () => showPluginsLine('studio', 'guide') }] : []),
-    ...(line === 'publish' && sub ? [{ label: workTitle ?? t('desktopNavigation.libDetails'), onPick: () => showPluginsLine('publish', sub) }] : []),
+    ...(line === 'publish' && sub && !workFilterForFocus(sub) ? [{ label: workTitle ?? t('desktopNavigation.libDetails'), onPick: () => showPluginsLine('publish', sub) }] : []),
   ] : [];
   const root = own ?? t(line === 'tools' ? 'desktopNavigation.libToolsHead' : 'desktopNavigation.create');
   const standalone = line === 'studio' || line === 'publish';

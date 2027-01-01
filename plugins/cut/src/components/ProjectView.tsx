@@ -50,7 +50,7 @@ import { TemplatePicker } from './TemplatePicker';
 import { organizeTracks } from '../lib/organize-tracks';
 import { useAgentWorking } from '../lib/agent-working';
 import {
-  ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H,
+  ContextMenu, DEFAULT_INSPECTOR, DOCK_GAP, isTextField, isTypingTarget, MIN_DOCK_H, MIN_INSPECTOR, MIN_STAGE_H, projectTakesKey,
   MIN_VIEWER, PANE_BAR, PANE_BTN_ON, PANE_TOGGLE, PANE_TOGGLE_ICON, Tooltip, TOP_BTN, type ContextMenuEntry,
 } from 'openfilm/studio/ui';
 import { attrsOf, isShot, motionKeyframes, pasteAttrs, type AttrGroup, type CopiedAttrs } from '../lib/clip-attrs';
@@ -5614,8 +5614,7 @@ export function ProjectView({ projectId, conversation = null, onProject }: {
       return;
     }
     if (cmd === 'play-pause') {
-      /* the library's panes are Studio's own: Space plays there too (its "+" just pressed is not pressed again), but
-         not in its search field */
+      if (!inFront || !projectTakesKey(event, viewer)) return;
       if (el?.closest?.('[data-studio-library]') ? isTextField(el) : isTypingTarget(el)) return;
       if (event.repeat) { event.preventDefault(); return; }
       if (el?.closest('[role="dialog"]')) return;

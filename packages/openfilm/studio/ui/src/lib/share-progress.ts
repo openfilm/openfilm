@@ -75,16 +75,17 @@ export function onShares(fn: () => void): () => void {
 
 /* what is done once a share is, by its job (its draft cleared, the film's name kept): whoever sees it done first runs it,
    once, its page or the sidebar */
-const whenDone = new Map<string, () => void>();
+type WhenDone = (submission: ShareJob['submission']) => void;
+const whenDone = new Map<string, WhenDone>();
 
 /** `fn` run once the share `id` is done, by whichever part of this window sees it so first. */
-export function onShareDone(id: string, fn: () => void): void { whenDone.set(id, fn); }
+export function onShareDone(id: string, fn: WhenDone): void { whenDone.set(id, fn); }
 
 /** The share `id` seen done: what was to be done then, done (once). */
-export function shareDone(id: string): void {
+export function shareDone(id: string, submission?: ShareJob['submission']): void {
   const fn = whenDone.get(id);
   whenDone.delete(id);
-  try { fn?.(); } catch { /* its page's bookkeeping: the share itself is done */ }
+  try { fn?.(submission); } catch { /* its page's bookkeeping: the share itself is done */ }
 }
 
 /** The share `id` cancelled or failed for good: nothing is done for it. */

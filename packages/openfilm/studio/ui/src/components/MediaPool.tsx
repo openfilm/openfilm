@@ -1332,7 +1332,7 @@ export function MediaPool({
         if ((e.key === 'Enter' || e.key === ' ') && browser?.onOpen && plain && only?.type === 'file') {
           e.preventDefault();
           e.stopPropagation();
-          browser.onOpen(only.file);
+          if (!e.repeat && !e.nativeEvent.isComposing) browser.onOpen(only.file);
           return;
         }
         if (e.key === 'Enter' && onAdd && plain && only?.type === 'file' && canAdd(only.file)) {

@@ -21,7 +21,7 @@
  * properties (its `data-props`, lib/component-props) is a component: every clip taken from it offers them.
  */
 import { existsSync, createReadStream, realpathSync } from 'node:fs';
-import { copyFile, cp, lstat, mkdir, readFile, readdir, readlink, stat, writeFile } from 'node:fs/promises';
+import { copyFile, cp, lstat, mkdir, mkdtemp, readFile, readdir, readlink, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, posix, sep } from 'node:path';
 import { clipKind } from '../../src/media-kind.mjs';
 import { chosenFolder, inAssetFolder, savedRoot } from '../../src/locations.mjs';
@@ -32,6 +32,7 @@ import { bringIn, byPath, cleanName, importFile, inProject, inside, kindOf, list
 import { BUILT_IN, builtInRoot, fetchLibrary, libraryIndex } from './library.mjs';
 import { fromPlugins } from './plugin-hooks.mjs';
 import { activeFileSpace, requireSpace } from './file-spaces.mjs';
+import { removeFile, whenFree } from './atomic.mjs';
 import { ensureConfiguredSaved } from './saved-location.mjs';
 
 /** `text` without the runs at its ends of the characters `edge` takes, one pass each way (an end-anchored regex such as `-+$` scans every run again: quadratic on a long one) */
@@ -252,9 +253,9 @@ export async function bundlePoster(/** @type {unknown} */ path) {
 }
 
 /** A name that is free in folder `dir`: `name`, else `name 2`, `name 3`… */
-function freeName(/** @type {string} */ dir, /** @type {string} */ name) {
+function freeName(/** @type {string} */ dir, /** @type {string} */ name, ext = '') {
   for (let n = 1; ; n++) {
-    const candidate = n === 1 ? name : `${name} ${n}`;
+    const candidate = (n === 1 ? name : `${name} ${n}`) + ext;
     if (!existsSync(join(dir, candidate))) return candidate;
   }
 }
@@ -363,35 +364,71 @@ export async function copyFromLibrary(from, into, as) {
   return dest;
 }
 
+const PACK_ON_ITS_WAY = '.openfilm-pack-';
+/** The folders of packs whose copying was cut short (the app closed, the power gone), a day later. @param {string} parent */
+async function sweepPacks(parent) {
+  for (const entry of await readdir(parent, { withFileTypes: true }).catch(() => [])) {
+    if (!entry.isDirectory() || !entry.name.startsWith(PACK_ON_ITS_WAY)) continue;
+    const at = join(parent, entry.name);
+    const info = await stat(at).catch(() => null);
+    if (info && Date.now() - info.mtimeMs > 24 * 3_600_000) await rm(at, { recursive: true, force: true }).catch(() => {});
+  }
+}
+
+/** A name somebody else gave, as every system takes it: Windows opens no folder ending in a dot or named as a device. */
+function anywhere(/** @type {string} */ name) {
+  const clean = cleanName(name).replace(/[. ]+$/, '');
+  return /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(clean) ? `_${clean}` : clean;
+}
+
 /**
  * A pack of the Community's media (footage, pictures, recordings) kept as a folder of the person's own: a new folder at
  * the top of the active file space, named after the pack, with each of its files fetched and copied in under its name
- * (in `lang`, else English), as files the person put there. Returns the folder's place in the library. Throws when
- * there is no such pack, it has no media, or a file cannot be fetched (the folder keeps what came before it).
+ * (in `lang`, else English). Each section gets its own subfolder. Make the folder visible only once all its files
+ * have arrived so a retry after a failed download does not leave half a pack in the library.
  * @param {unknown} packId @param {unknown} lang
  */
 export async function savePack(packId, lang) {
   const index = /** @type {Pick<import('./community-library.mjs').Catalog, 'items' | 'packs'>} */ (libraryIndex());
   const pack = index.packs.find((p) => p.id === packId);
-  if (!pack) throw new SavedError('There is no such pack.', 404);
+  if (!pack || pack.retired) throw new SavedError('There is no such pack.', 404);
   const said = (/** @type {Record<string, string>} */ words) => (typeof lang === 'string' && words[lang]) || words.en || Object.values(words)[0] || '';
   const files = (pack.items ?? []).map((id) => index.items.find((it) => it.id === id)).filter((it) => it?.kind === 'file');
   if (!files.length) throw new SavedError('That pack has no media to keep in a folder.', 409);
   const lib = await libraryRoot();
   const space = await activeFileSpace(lib);
   await requireSpace(lib, space.dir);
-  const name = posix.join(space.dir, freeName(join(lib, space.dir), cleanName(said(pack.name)) || 'Media'));
-  const dir = join(lib, name);
-  await mkdir(dir);
-  for (const item of files) {
-    if (!item) continue;
-    const at = await fetchLibrary(item.id);
-    if (!at) throw new SavedError('A file of that pack could not be fetched: check the connection and try again.', 502);
-    const ext = posix.extname(item.id);
-    const file = freeName(dir, `${cleanName(said(item.name)) || 'Media'}${ext}`);
-    await copyFile(at, join(dir, file));
-    await rememberCredit(`${name}/${file}`, item, pack);
+  const parent = join(lib, space.dir);
+  await sweepPacks(parent);
+  const dir = await mkdtemp(join(parent, PACK_ON_ITS_WAY));
+  const copies = [];
+  let name;
+  try {
+    const sections = new Map();
+    for (const section of pack.sections ?? []) {
+      const folder = freeName(dir, anywhere(said(section.name)) || section.id);
+      await mkdir(join(dir, folder));
+      for (const id of section.items) sections.set(id, folder);
+    }
+    for (const item of files) {
+      if (!item) continue;
+      const at = await fetchLibrary(item.id);
+      if (!at) throw new SavedError('A file of that pack could not be fetched: check the connection and try again.', 502);
+      const folder = sections.get(item.id) ?? '';
+      const file = freeName(join(dir, folder), anywhere(said(item.name)) || 'Media', posix.extname(item.id));
+      const path = posix.join(folder, file);
+      await copyFile(at, join(dir, path));
+      copies.push({ item, path });
+    }
+    name = posix.join(space.dir, freeName(parent, anywhere(said(pack.name)) || 'Media'));
+    /* on Windows a scanner may still be reading what was just written */
+    const to = join(lib, name);
+    await whenFree(() => rename(dir, to));
+  } catch (error) {
+    await removeFile(dir, { recursive: true, force: true }).catch(() => {});
+    throw error;
   }
+  for (const { item, path } of copies) await rememberCredit(`${name}/${path}`, item, pack);
   return name;
 }
 

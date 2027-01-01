@@ -16,6 +16,13 @@ test('a folder imports audio at any depth, skipping hidden files and reporting u
   }
 });
 
+test('local audio imports recognize the same formats as the library even without a MIME type', () => {
+  const files = ['mp3', 'm4a', 'WAV', 'aac', 'flac', 'ogg', 'opus', 'aif', 'aiff', 'caf', 'qta', 'OGA', 'aifc', 'weba'].map(ext => entry('音效.' + ext));
+  for (const kind of ['sound', 'music'] as const) {
+    assert.deepEqual(materialFiles([...files, entry('wav'), entry('clip.mp4')], BRINGS[kind]!.fits), { good: files, left: ['wav', 'clip.mp4'] });
+  }
+});
+
 test('each material kind keeps its own formats and text has no file import', () => {
   for (const [kind, name] of Object.entries({ sticker: 'a.webp', filter: 'b.CUBE', template: 't.htm', effect: 'e.html', transition: 'p.HTML' })) {
     const file = entry(name, 'Set/sub/' + name);

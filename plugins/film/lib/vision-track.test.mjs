@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { videoEffects } from './vision-config.mjs';
 import { analysisVariant, previewPlan } from './vision-preview.mjs';
-import { frameAt, totalFrames, trackSpec, trackIndex, validTrack } from './vision-track.mjs';
+import { frameAt, totalFrames, trackSpec, trackIndex, trackPaths, validTrack } from './vision-track.mjs';
 import { intervals } from './track-cutout.mjs';
 
 const spec = { src: 'assets/clip.webm', from: 3, to: 8, fps: 24,
@@ -47,6 +47,19 @@ test('track IDs survive CSS, select the same subject on playback and separate an
   assert.equal(plan.settings.track, id);
   assert.notEqual(analysisVariant(s), analysisVariant({ ...s, track: 't' + 'b'.repeat(64) }));
   assert.notEqual(analysisVariant(s), analysisVariant({ ...s, mode: 1 }));
+});
+
+test('export copies resolve masks and video paths from their own timeline', () => {
+  const timeline = 'https://example.test/projects/one/timelines/Side%20edit/';
+  const src = 'assets/100% #1.webm';
+  const original = trackPaths(timeline + '__film/vision-track.mjs');
+  assert.equal(original.cutouts.href, timeline + 'cutouts/');
+  assert.equal(original.source(src), src);
+  for (const job of ['nle-1', 'clip-2', 'layer-3', 'source-4']) {
+    const copy = trackPaths(timeline + '.openfilm/cache/export/' + job + '/__film/vision-track.mjs');
+    assert.equal(copy.cutouts.href, original.cutouts.href);
+    assert.equal(copy.source(src), '../../../../' + src);
+  }
 });
 
 test('mask index reads only the requested frame and refuses corrupt offsets', async () => {

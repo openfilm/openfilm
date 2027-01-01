@@ -35,7 +35,8 @@ import { previewScheme, previewResponse } from './chat-file.mjs';
 import { createWriteStream, mkdirSync, readFileSync, writeFile, writeFileSync } from 'node:fs';
 import { mkdir, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, iconSize, manifestIcons, pageIcons, withBookmarkIcon, isLocalHost, navigation, permission, permissionKeys, plainUserAgent, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteNameIn, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
+import { TILE_ICON, bookmarkIcon, bookmarkable, downloadName, googleSignIn, iconSize, manifestIcons, pageIcons, withBookmarkIcon, isLocalHost, navigation, permission, permissionKeys, popupGate, readAnswers, readBookmarks, request, riskyDownload, shownAddress, siteNameIn, siteOf, typedAddress, withBookmark } from './browser-policy.mjs';
+import { browserIdentity, signingIn } from './browser-signin.mjs';
 import { keepWords } from 'openfilm/kernel/i18n/page-keep';
 import { videoAddress } from 'openfilm/kernel/page-finds';
 import { BROWSER_WORDS } from './i18n/browser.mjs';
@@ -353,6 +354,8 @@ export function createBrowser(o) {
   /* ── the session: made once, with the first tab ── */
   /** @type {import('electron').Session | null} */
   let ses = null;
+  /** @type {ReturnType<typeof browserIdentity>} */
+  let setIdentity;
   function theSession() {
     if (ses) return ses;
     ses = session.fromPartition(PARTITION);
@@ -360,7 +363,7 @@ export function createBrowser(o) {
       const file = previews.get(new URL(request.url).hostname);
       return file ? previewResponse(file, request, o.language()) : new Response(null, { status: 404 });
     });
-    ses.setUserAgent(plainUserAgent(ses.getUserAgent()));
+    setIdentity = browserIdentity(ses);
     ses.setPermissionRequestHandler((contents, name, callback, details) => {
       decide(contents, name, details).then(callback, (error) => { log(`browser: ${name} not decided (${error instanceof Error ? error.message : error})\n`); callback(false); });
     });
@@ -566,7 +569,7 @@ export function createBrowser(o) {
   let looking = null;
   /** Whether a page of the web is one the app looks at by itself: never one of this computer or its network. @param {string} address */
   const ofTheWeb = (address) => {
-    if (navigation(address) !== 'load' || request({ url: address, type: 'mainFrame', own: o.ownOrigins() }) === 'block') return false;
+    if (googleSignIn(address) || navigation(address) !== 'load' || request({ url: address, type: 'mainFrame', own: o.ownOrigins() }) === 'block') return false;
     try { return !isLocalHost(new URL(address).hostname); } catch { return false; }
   };
   /**
@@ -687,8 +690,30 @@ export function createBrowser(o) {
   }
 
   /* ── a tab ── */
+  /** Keep sign-in manual until another document commits. Never release an
+   * explicit takeover when leaving a sign-in page.
+   * @param {Tab} tab @param {boolean} on */
+  function manualSignIn(tab, on) {
+    const page = tab.view.webContents;
+    if (signingIn.has(page) === on) return;
+    if (on) {
+      signingIn.add(page);
+      tab.control.abort();
+      if (tab.driver) { clearTimeout(tab.driver.timer); tab.driver = null; }
+      try { if (page.debugger.isAttached()) page.debugger.detach(); } catch { /* The previous renderer is gone. */ }
+    } else {
+      signingIn.delete(page);
+      tab.title = page.getTitle();
+    }
+    tab.control = new AbortController();
+    if (on || tab.held) tab.control.abort();
+  }
+
   /** The button on the picture under the pointer: on a page that is there, while it is the person who has it. */
-  const watch = (/** @type {Tab} */ tab) => { if (o.library && tab.ready && !tab.view.webContents.isDestroyed()) void tab.keep.watch(!tab.driver); };
+  const watch = (/** @type {Tab} */ tab) => {
+    const page = tab.view.webContents;
+    if (o.library && tab.ready && !page.isDestroyed() && !signingIn.has(page)) void tab.keep.watch(!tab.driver);
+  };
   function makeTab(/** @type {string} */ projectId) {
     const view = new WebContentsView({ webPreferences: guarded() });
     view.setVisible(false);
@@ -742,16 +767,31 @@ export function createBrowser(o) {
     page.on('did-start-loading', () => { tab.loading = true; changed(); });
     page.on('did-stop-loading', () => {
       tab.loading = false;
-      if (!tab.ready && !tab.failed && bookmarkable(page.getURL())) { tab.ready = true; watch(tab); }
+      // A redirect, a download or a cancellation can change the final URL.
+      // Setting the UA mid-redirect can make Chromium reload the previous page.
+      const url = page.getURL();
+      setIdentity(page, url);
+      if (tab.typed && googleSignIn(tab.typed) && !page.isLoadingMainFrame()) tab.typed = null;
+      manualSignIn(tab, googleSignIn(url));
+      if (!tab.ready && !tab.failed && bookmarkable(url)) { tab.ready = true; watch(tab); }
       changed();
     });
     page.on('did-start-navigation', (details) => {
       if (!details.isMainFrame || details.isSameDocument) return;
+      if (googleSignIn(details.url)) manualSignIn(tab, true);
+      setIdentity(page, details.url);
       tab.failed = null;
       show();
       changed();
     });
-    page.on('did-navigate', () => { tab.typed = null; tab.failed = null; tab.crashed = false; tab.ready = false; tab.icon = null; tab.named = []; tab.refusedHere.clear(); show(); changed(); });
+    page.on('did-redirect-navigation', ({ isMainFrame, url }) => {
+      if (isMainFrame && googleSignIn(url)) { manualSignIn(tab, true); changed(); }
+    });
+    page.on('did-navigate', (_event, url) => {
+      manualSignIn(tab, googleSignIn(url));
+      tab.typed = null; tab.failed = null; tab.crashed = false; tab.ready = false;
+      tab.icon = null; tab.named = []; tab.refusedHere.clear(); show(); changed();
+    });
     /* the site's icon for its tab, the latest the page names (one asked for before it is let go) */
     let iconAsked = 0;
     page.on('page-favicon-updated', (_event, favicons) => {
@@ -793,6 +833,18 @@ export function createBrowser(o) {
     });
     page.on('before-input-event', (event, input) => {
       if (input.type === 'keyDown' && tab.input?.signal.aborted) tab.input = null;
+      if (input.type === 'keyDown' && input.key === 'Tab' && input.control && !input.meta && !input.alt && tab.shown) {
+        const tabs = projects.get(projectId)?.tabs ?? [];
+        const index = tabs.indexOf(tab);
+        if (index < 0) return;
+        event.preventDefault();
+        if (tabs.length === 1) return;
+        const next = tabs[(index + (input.shift ? -1 : 1) + tabs.length) % tabs.length];
+        api.select(projectId, next.id);
+        if (next.shown) next.view.webContents.focus();
+        else o.focusAddress?.(projectId, windowOf(projectId));
+        return;
+      }
       if (input.type !== 'keyDown' || !(mac ? input.meta : input.control) || input.alt) return;
       const act = /** @type {Record<string, (() => void) | undefined>} */ ({
         l: () => o.focusAddress?.(projectId, windowOf(projectId)),
@@ -835,7 +887,7 @@ export function createBrowser(o) {
     /** @type {import('electron').MenuItemConstructorOptions[]} */
     const items = [];
     const page = tab.view.webContents, w = keepWords(o.language()), zoom = page.getZoomFactor() || 1;
-    if (!o.library || !tab.ready) return items;
+    if (!o.library || !tab.ready || signingIn.has(page)) return items;
     const late = new Promise((/** @type {(value: null) => void} */ done) => { setTimeout(done, KEEP_MENU_MS, null).unref(); });
     const [seen, to] = await Promise.all([Promise.race([tab.keep.at(x / zoom, y / zoom), late]), Promise.race([tab.keep.places(), late])]);
     if (seen && to?.places.length) {
@@ -901,6 +953,7 @@ export function createBrowser(o) {
       return;
     }
     tab.typed = address;
+    if (googleSignIn(address)) manualSignIn(tab, true);
     tab.failed = null;
     tab.crashed = false;
     void page.loadURL(address).catch(() => { /* said by did-fail-load */ });
@@ -940,6 +993,31 @@ export function createBrowser(o) {
   }
 
   const api = {
+    /** Toolbar actions belong to the tab the person was looking at when the
+     * menu opened. Don't replace a different page after a tab switch.
+     * @param {string} projectId @param {string|null} id */
+    menu(projectId, id) {
+      const win = windowOf(projectId);
+      const tab = tabOf(projectId, null);
+      if (!win || win.isDestroyed() || !shownSomewhere(projectId) || !tab || tab.id !== id) return false;
+      const page = tab.view.webContents;
+      const current = () => !win.isDestroyed() && windowOf(projectId) === win && shownSomewhere(projectId)
+        && tabOf(projectId, null) === tab && !page.isDestroyed();
+      const address = !tab.typed && !tab.failed && !tab.crashed && !signingIn.has(page) && !page.isDestroyed()
+        ? profileAddress(page.getURL()) : null;
+      const w = words();
+      Menu.buildFromTemplate([
+        { label: w.newTab, id: 'new-tab', enabled: (projects.get(projectId)?.tabs.length ?? 0) < MOST_TABS,
+          click: () => { if (current() && api.open(projectId)) o.focusAddress?.(projectId, win); } },
+        { label: w.copyAddress, id: 'copy-address', enabled: !!address,
+          click: () => { if (address && current() && !signingIn.has(page) && page.getURL() === address) clipboard.writeText(address); } },
+        { type: 'separator' },
+        { label: w.signIn, id: 'google-sign-in', click: () => {
+          if (current()) api.go(projectId, id, 'https://accounts.google.com/');
+        } },
+      ]).popup({ window: win });
+      return true;
+    },
     /** Only the user in an OS menu can send a public page to a browser profile.
      * Neither the renderer nor the agent API chooses the executable or passes a URL.
      * @param {string} projectId @param {string|null} id @param {unknown} destination */
@@ -947,9 +1025,7 @@ export function createBrowser(o) {
       const win = windowOf(projectId);
       if (!win || win.isDestroyed() || !shownSomewhere(projectId)) return false;
       const tab = tabOf(projectId, null);
-      const address = destination === 'google' ? 'https://www.google.com/'
-        : destination === 'youtube' ? 'https://www.youtube.com/'
-        : destination === 'page' && tab && id === tab.id && !tab.typed && !tab.failed && !tab.crashed && !tab.view.webContents.isDestroyed()
+      const address = destination === 'page' && tab && id === tab.id && !tab.typed && !tab.failed && !tab.crashed && !tab.view.webContents.isDestroyed()
           ? profileAddress(tab.view.webContents.getURL()) : null;
       if (!address) return false;
       const w = words();
@@ -993,17 +1069,22 @@ export function createBrowser(o) {
           const preview = url.startsWith(`${previewScheme.scheme}:`) && previews.get(new URL(url).hostname);
           const current = preview ? { text: preview.path, host: '', state: /** @type {const} */ ('local') } : shownAddress(url);
           const at = current.text;
+          // Protect pending sign-ins immediately. Identify the site in the
+          // toolbar only after the account document has actually committed.
+          const accountPage = !gone && !tab.typed && !tab.failed && !tab.crashed && googleSignIn(url);
+          const manual = signingIn.has(page) || googleSignIn(address);
           return {
             id: tab.id, title: tab.title, icon: tab.icon, loading: tab.loading, crashed: tab.crashed,
+            signingIn: manual, accountPage,
             /* the page it shows may be bookmarked (a web page's), and is */
-            bookmarkable: !tab.failed && bookmarkable(at), bookmarked: bookmarks.some((b) => b.url === at),
+            bookmarkable: !manual && !tab.failed && bookmarkable(at), bookmarked: bookmarks.some((b) => b.url === at),
             address: address === url ? current : shownAddress(address),
             canOpenWith: !gone && !tab.failed && !tab.crashed && !tab.typed && !!profileAddress(url),
             /* an address refused has no host to show: what was asked for, as text */
             failed: tab.failed ? { code: tab.failed.code, text: tab.failed.text, address: shownAddress(tab.failed.address).text || tab.failed.address.slice(0, 300) } : null,
             back: !gone && page.navigationHistory.canGoBack(), forward: !gone && page.navigationHistory.canGoForward(),
             /* something of the page it shows can be kept in the Library, and whether it is asked what, or on its way */
-            keepable: Boolean(o.library) && !gone && !tab.failed && !tab.crashed && bookmarkable(at), keeping: tab.keeping,
+            keepable: Boolean(o.library) && !manual && !gone && !tab.failed && !tab.crashed && bookmarkable(at), keeping: tab.keeping,
             /* the agent driving it now (its name, as the person knows it), and whether the person took it over */
             driver: tab.driver?.name ?? null, held: tab.held,
           };
@@ -1055,7 +1136,7 @@ export function createBrowser(o) {
     bookmark(projectId, tabId, on) {
       const tab = tabOf(projectId, tabId);
       const url = tab && !tab.view.webContents.isDestroyed() ? shownAddress(tab.view.webContents.getURL()).text : '';
-      if (!tab || !bookmarkable(url)) return;
+      if (!tab || signingIn.has(tab.view.webContents) || !bookmarkable(url)) return;
       bookmarks = withBookmark(bookmarks, { url, title: tab.title || shownAddress(url).host || url, icon: tab.icon }, on);
       keepBookmarks();
       for (const id of projects.keys()) tell(id);
@@ -1159,7 +1240,7 @@ export function createBrowser(o) {
     /** An agent acted on a tab: it says so for a while (its workbench shows who). */
     drivenBy(/** @type {string} */ projectId, /** @type {string} */ tabId, /** @type {string} */ name) {
       const tab = tabOf(projectId, tabId);
-      if (!tab) return;
+      if (!tab || signingIn.has(tab.view.webContents)) return;
       const was = tab.driver?.name;
       if (tab.driver) clearTimeout(tab.driver.timer);
       tab.driver = { name: String(name).slice(0, 60), timer: setTimeout(() => { tab.driver = null; watch(tab); tell(projectId); }, DRIVEN_MS) };
@@ -1172,7 +1253,7 @@ export function createBrowser(o) {
     /** The person takes a tab over from the agent (`held`: the agent's actions on it refused), or hands it back. */
     takeOver(/** @type {string} */ projectId, /** @type {string} */ tabId, held = true) {
       const tab = tabOf(projectId, tabId);
-      if (!tab) return;
+      if (!tab || signingIn.has(tab.view.webContents)) return;
       tab.held = held;
       if (held) {
         tab.control.abort();
@@ -1187,7 +1268,7 @@ export function createBrowser(o) {
      */
     keep(projectId, tabId) {
       const tab = tabOf(projectId, tabId);
-      if (!o.library || !tab?.shown || tab.view.webContents.isDestroyed()) return;
+      if (!o.library || !tab?.shown || tab.view.webContents.isDestroyed() || signingIn.has(tab.view.webContents)) return;
       if (tab.keep.open()) { void tab.keep.away(); return; }
       if (Date.now() - tab.asked < PUT_AWAY_MS) return;
       tab.view.webContents.focus();

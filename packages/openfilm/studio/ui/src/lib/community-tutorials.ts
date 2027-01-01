@@ -6,9 +6,9 @@
  * Community as a `tutorial`, so their entries are `tutorial:<owner>/<name>` and the API says tutorials.
  */
 import * as React from 'react';
-import { wordIn } from './community-words';
-import { communityLive, onCommunityChange, useCommunityIndexEra } from './community-live';
-import { heardTotals, withExtra } from './community-feed';
+import { wordIn } from './community-words.ts';
+import { communityLive, onCommunityChange, useCommunityIndexEra } from './community-live.ts';
+import { heardTotals, withExtra } from './community-feed.ts';
 
 /** The boards a post goes in, in the order the Posts page offers them (the Community's COMMUNITY_ARTICLE_TYPES). */
 export const ARTICLE_TYPES = ['showcase', 'tutorial', 'question', 'discussion', 'collab', 'making-of', 'lessons', 'review'] as const;
@@ -35,6 +35,7 @@ export interface CommunityTutorial {
   look?: import('./film-pages').PictureLook;
   /** false for a post of words only (no cover); an older Studio says nothing, and every one had a cover then */
   cover?: boolean;
+  coverSha256?: string;
   /** its cover is one of OpenFilm's drawn ones (lib/article-covers), not a picture of its own */
   coverDrawn?: boolean;
 }
@@ -60,7 +61,8 @@ export interface TutorialRequest {
 
 /** Studio said no: its words, and its status (404: the article is not listed, or no longer). */
 export class ArticleReadError extends Error {
-  constructor(message: string, readonly status: number) { super(message); }
+  readonly status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -119,6 +121,8 @@ function readKept(owner: string, name: string, lang?: string): Promise<Community
   return read;
 }
 
+/* Bypass covers and placeholders cached before Studio checked the downloads. Only v makes a cover immutable. */
+const COVER_REV = 2;
 export const tutorialsApi = {
   list: () => call<{ tutorials: CommunityTutorial[]; more?: { posts?: number; head?: number } }>('community/tutorials').then((r) => { heardTotals('posts', r.more); return r.tutorials; }),
   /** an article: as kept when read in the last half minute (one read ahead, the pointer resting on its card), else read now */
@@ -126,7 +130,10 @@ export const tutorialsApi = {
   /** an article as last read here (this run or one before), to show while it is read again; null: never read */
   kept: (owner: string, name: string, lang?: string): CommunityTutorialRead | null => keptArticles.get(articleKey(owner, name, lang))?.value ?? null,
   /** its cover as Studio keeps it: by its version when known, so it is fetched once and kept for good (else read again now and then) */
-  cover: (t: { owner: string; name: string; version?: number | undefined }) => `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover${t.version ? `?v=${t.version}` : ''}`,
+  cover: (t: { owner: string; name: string; version?: number | undefined; coverSha256?: string }) => {
+    const version = t.coverSha256 ?? t.version;
+    return `/api/community/tutorials/${encodeURIComponent(t.owner)}/${encodeURIComponent(t.name)}/cover?${version ? `v=${encodeURIComponent(version)}&` : ''}rev=${COVER_REV}`;
+  },
   /** any picture, kept here as a JPEG until the tutorial is shared: → its id, and where to see it */
   keepPicture: (file: Blob) => call<{ id: string; bytes: number }>('community/tutorial-pictures', { method: 'PUT', body: file, headers: { 'content-type': 'application/octet-stream' } })
     .then((r) => ({ id: r.id, url: `/api/community/tutorial-pictures/${r.id}` })),
@@ -289,7 +296,15 @@ const PINS_KEY = 'openfilm.community.pins';
 
 /* the articles as last read, shared by every page that shows them (as kept from the last run, till read); read again as
    one opens or the window comes back, at most every ARTICLES_FRESH_MS */
-let listed: CommunityTutorial[] | null = (() => { const kept = keptRead<unknown>(POSTS_KEY); return Array.isArray(kept) ? kept as CommunityTutorial[] : null; })();
+let listed: CommunityTutorial[] | null = (() => {
+  const kept = keptRead<CommunityTutorial[] | { rev: number; posts: CommunityTutorial[] }>(POSTS_KEY);
+  const posts = Array.isArray(kept) ? kept : kept?.posts;
+  if (!Array.isArray(posts)) return null;
+  if (Array.isArray(kept) || kept?.rev !== COVER_REV) {
+    for (const post of posts) if (post?.look) delete post.look;
+  }
+  return posts;
+})();
 let readAt = 0;
 let reading: Promise<void> | null = null;
 let failed = false;
@@ -298,7 +313,7 @@ const hearers = new Set<() => void>();
 const ARTICLES_FRESH_MS = 20_000;
 function readArticles(force = false) {
   if (reading || (!force && listed && Date.now() - readAt < ARTICLES_FRESH_MS)) return;
-  reading = tutorialsApi.list().then((list) => { listed = list; failed = false; keepRead(POSTS_KEY, list); }, () => { failed = true; listed ??= null; })
+  reading = tutorialsApi.list().then((list) => { listed = list; failed = false; keepRead(POSTS_KEY, { rev: COVER_REV, posts: list }); }, () => { failed = true; listed ??= null; })
     .finally(() => { reading = null; readAt = Date.now(); for (const hear of hearers) hear(); });
 }
 
@@ -371,7 +386,8 @@ export function useArticle(sub: string | null | undefined): CommunityTutorial | 
 
 /** Translating failed: its words, and `no-translator` when no agent or service is there to do it (Settings › Services). */
 export class TranslateError extends Error {
-  constructor(message: string, readonly code: string | null) { super(message); }
+  readonly code: string | null;
+  constructor(message: string, code: string | null) { super(message); this.code = code; }
 }
 
 /**

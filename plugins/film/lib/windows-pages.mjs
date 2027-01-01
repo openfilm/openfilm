@@ -2,16 +2,114 @@
 // A closed timeline of still HTML pages has a small set of presentation
 // events. Send one JPEG per event. Repeat decoded pictures inside ffmpeg,
 // after the delivery color conversion, on the exact rational frame grid.
-import { fileOf } from 'openfilm/kernel/media-links';
-import { readFilmFile, kindOf, srcHref } from './film-doc.mjs';
+import { readFileSync, statSync } from 'node:fs';
+import { fileOf, readableFile } from 'openfilm/kernel/media-links';
+import { clipEnd, readFilmFile, kindOf, srcHref } from './film-doc.mjs';
 import { pageBehavior } from './metal-timeline.mjs';
 import { inspect, EMPTY_PAGE_FRAME } from './metal-pages.mjs';
 import { HOST_FLAG, watchPagePlanning } from './host.mjs';
 
+const activeTimeline = /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:base|script|link|svg|object|canvas)\b|@(?:keyframes|import)|\b(?:animation|transition)[-\w]*\s*:|(?:url|image-set|paint)\s*\(/i;
+
+/** Check each distinct document before allowing a browser without display
+ * pacing. The surrounding timeline and run-time packet checks are separate.
+ * @param {string} root @param {string} entry @param {string} src @param {boolean} layered */
+function clockedSvg(root, entry, src, layered) {
+  const file = fileOf(root, entry, src);
+  if (!readableFile(root, file)) return false;
+  const info = statSync(file);
+  if (!info.isFile() || info.size > 128 * 1024) return false;
+  const html = readFileSync(file, 'utf8');
+  const elements = [...html.matchAll(/<([a-z][\w:-]*)/gi)].map(m => m[1].toLowerCase());
+  if (elements.filter(tag => tag === 'svg').length !== 1
+    || elements.some(tag => !/^(?:html|head|body|meta|title|style|script|svg|g|path|rect|circle|ellipse|line|polyline|polygon|desc)$/.test(tag))
+    || /\b(?:on[a-z]+|src|href|http-equiv)\s*=|@import|\b(?:url|image-set|paint)\s*\(|\b(?:filter|mask|transition)[-\w]*\s*:/i.test(html)) return false;
+  const tags = [...html.matchAll(/<\/?script\b[^>]*>/gi)];
+  if (tags.length !== 2 || tags[0][0] !== '<script>' || tags[1][0] !== '</script>') return false;
+  const body = html.slice(tags[0].index + tags[0][0].length, tags[1].index);
+  if (EMPTY_PAGE_FRAME.test(body)) return /@keyframes\b/i.test(html);
+  // Leave author loops, asynchronous drawing and arbitrary script calls at
+  // normal cadence. Only synchronous attribute updates need this path.
+  if (!/^\s*window\.film\s*=\s*\{\s*(?:(?:width|height|duration)\s*:\s*[\d.]+\s*,\s*)*frame\s*\(\s*\w+\s*\)\s*\{[^{}]*\}\s*,?\s*\}\s*;?\s*$/.test(body)
+    || !/\.setAttribute\s*\(/.test(body)
+    || /\.setAttribute\s*\((?!\s*["'](?:transform|opacity|x|y)["']\s*,)/.test(body)) return false;
+  const code = body.replace(/"[^"\\]*"|'[^'\\]*'/g, '');
+  // A layer must not control another document or sample its animation clock.
+  if (layered && /\b(?:parent|top|frames|contentWindow|contentDocument|timeline|currentTime|innerHTML|outerHTML)\b/.test(code)) return false;
+  return !/["'\\$[\]\x60]|\b(?:Date|performance|async|await|new|requestAnimationFrame|setTimeout|setInterval)\b/.test(code)
+    && [...code.matchAll(/\b(\w+)\s*\(/g)].every(([, name]) =>
+      /^(?:frame|getElementById|querySelector|setAttribute|sin|cos|abs|min|max|round|floor|ceil|pow|sqrt|String)$/.test(name));
+}
+
+/** The ordinary screenshot path is limited to a single page. WebCodecs
+ * can also draw several clocked pages above consecutive MP4 clips.
+ * @param {{root:string,entry:string}} snapshot @param {string} timeline
+ * @param {boolean} [overVideo] @param {boolean} [allowLayers] */
+export function svgCapturePage({ root, entry }, timeline, overVideo = false, allowLayers = true) {
+  if (activeTimeline.test(timeline)) return false;
+  try {
+    const { doc, problems } = readFilmFile(timeline);
+    if (!doc || problems.length || doc.tracks.length < (overVideo ? 2 : 1)) return false;
+    const single = doc.tracks.length === (overVideo ? 2 : 1) && doc.tracks.every(t => t.clips.length === 1);
+    if (!single && (!overVideo || !allowLayers)) return false;
+    const pages = [], videos = [], files = new Set(), sources = new Set();
+    for (const track of doc.tracks) {
+      if (track.hidden || track.captions || !track.clips.length) return false;
+      const video = overVideo && kindOf(track.clips[0]) === 'video';
+      // All overlays must be above the footage. Different video tracks
+      // may carry successive shots, never two backgrounds at the same time.
+      if (video ? !pages.length : videos.length) return false;
+      for (const clip of track.clips) {
+        const src = srcHref(clip.src);
+        if (clip.disabled || clip.overrides?.length || kindOf(clip) !== (video ? 'video' : 'page')
+          || /^(?:[a-z][\w+.-]*:|\/\/)/i.test(src)) return false;
+        if (overVideo && (clip.style || clip.class || clip.box || clip.speed || clip.speedCurve || clip.reverse
+          || (clip.attrs && (single || !video || Object.keys(clip.attrs).some(k => k !== 'data-openfilm-frame-cut')))
+          || (video && !/\.mp4$/i.test(clip.src)))) return false;
+        const at = clip.at ?? 0;
+        const end = clip.time?.length === 2 ? clipEnd(clip, clip.time[1] - clip.time[0]) : at;
+        if (!single && !(end > at)) return false;
+        if (video) {
+          videos.push({ at, end });
+          sources.add(src);
+        } else {
+          pages.push({ at, end });
+          files.add(src);
+        }
+      }
+    }
+    if ((overVideo && !videos.length) || files.size > 128 || sources.size > 32) return false;
+    if (single) {
+      if (!clockedSvg(root, entry, srcHref(doc.tracks[0].clips[0].src), false)) return false;
+      const [page] = pages, [video] = videos;
+      const sharedSeconds = video && !video.at && !page.at && page.end === video.end ? video.end : 0;
+      return { single, sharedSeconds, cuts: [] };
+    }
+    // Source in-points can differ. Only the timeline positions must join.
+    videos.sort((a, b) => a.at - b.at);
+    let end = 0;
+    for (const shot of videos) {
+      if (shot.at !== end) return false;
+      end = shot.end;
+    }
+    // Count overlapping overlays only once, as in preferSurface.
+    let covered = 0, until = 0;
+    for (const page of pages.sort((a, b) => a.at - b.at)) {
+      if (page.end > end) return false;
+      if (page.end <= until) continue;
+      covered += page.end - Math.max(page.at, until);
+      until = page.end;
+    }
+    if (covered < end / 2) return false;
+    for (const src of files) if (!clockedSvg(root, entry, src, true)) return false;
+    return { single, sharedSeconds: end, cuts: videos.slice(1).map(c => c.at) };
+  } catch { return false; }
+}
+
 /** Eligibility hint only. Inspect the live document again at both ends of each event.
  * @param {string} root @param {string} entry @param {string} timeline @param {AbortSignal} [signal] */
 export async function pageSourceType(root, entry, timeline, signal) {
-  if (/\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:base|script|link|svg|object|canvas)\b|@(?:keyframes|import)|\b(?:animation|transition)[-\w]*\s*:|(?:url|image-set|paint)\s*\(/i.test(timeline)) return false;
+  if (activeTimeline.test(timeline)) return false;
   try {
     const { doc, problems } = readFilmFile(timeline);
     if (!doc || problems.length || doc.tracks.some(t => t.captions)) return false;

@@ -41,11 +41,12 @@ import { handsOver } from './metal-live.mjs';
 import { pageFilm, planMetal, sampleMetal } from './metal-timeline.mjs';
 import { observePage } from './metal-pages.mjs';
 import { prepareWindowsFilters } from './windows-filters.mjs';
-import { pageSourceType, captureEvents, eventFilter } from './windows-pages.mjs';
+import { pageSourceType, captureEvents, eventFilter, svgCapturePage } from './windows-pages.mjs';
 import { captureTiles } from './windows-atlas.mjs';
 import { encodeSurface, surfaceConfig, SurfaceError } from './surface-encoder.mjs';
+import { surfaceCalibration } from './surface-calibration.mjs';
 import { gradeDelivery, gradeShot, GradeDeliveryError } from './grade-delivery.mjs';
-import { preferSurface, surfaceDevice } from './surface-video.mjs';
+import { backgroundLimit, fitsBackgroundCuts, surfaceCandidate, surfaceWindow, svgSurfaceCandidate, preferSurface, surfaceDevice } from './surface-video.mjs';
 import { checkedSurfaceHash, checkedCompositeHash, checkMp4Delivery } from './surface-check.mjs';
 import { patchGraph, planMotion } from './windows-motion.mjs';
 import { metalPages } from './metal-pages.mjs';
@@ -54,7 +55,7 @@ import { CompositeError, cudaDelivery, encodeCuda } from './cuda-compositor.mjs'
 import { main10Eligible, main10Session } from './hdr-compositor.mjs';
 import { createWindowsIndex } from './windows-pictures.mjs';
 import { fitsPair, nv12Readers, runReadPairs, uhdReaders, watchReadBudget } from './windows-readers.mjs';
-import { browserLimit, canOverlapRecording, drawingGate, pageQueues, phoneFeedback, phoneSample, runPhone, sourceBudget, verifiedMain10 } from './windows-schedule.mjs';
+import { browserLimit, canOverlapRecording, drawingGate, pageQueues, phoneFeedback, phoneSample, runPhone, sourceBudget, surfaceWorkerLimit, verifiedMain10 } from './windows-schedule.mjs';
 
 /**
  * A render's format that keeps the frames as the browser drew them: its PNGs, one a frame, stored as they come
@@ -216,6 +217,14 @@ export function appleBrowserWindow(total, fps, video, seconds) {
 
 export async function render(args, opts = {}) {
   if (opts.hdr != null && opts.hdr !== 'hlg') throw new UsageError('Expected --hdr hlg');
+  // Keep elapsed time and preparation progress continuous across browser retries.
+  const started = Date.now();
+  let lastPrepared = -1;
+  const prepared = (/** @type {number} */ k) => {
+    const step = Math.round(k * 100);
+    if (step > lastPrepared) { lastPrepared = step; opts.onPrepare?.(step / 100); }
+  };
+  const pass = (surface, paceVideo = false) => renderPass(args, opts, surface, { started, prepared, paceVideo });
   if (opts.encoderMode === 'apple-only') {
     // Enforce the contract again at the worker boundary, including resumed jobs.
     // No WebCodecs, grade-only encoder, quality swap or second bitrate pass.
@@ -226,7 +235,8 @@ export async function render(args, opts = {}) {
         || opts.keepsChange || opts.hardware === false || opts.alpha || opts.hdr) {
       throw new UsageError('Apple hardware only requires a hardware-only H.264 or HEVC VideoToolbox format.');
     }
-    return auditedAppleRender(() => renderPass(args, { ...opts, workers: opts.workers ?? 1 }, false));
+    opts = { ...opts, workers: opts.workers ?? 1 };
+    return auditedAppleRender(() => pass(false));
   }
   const mode = process.env.OPENFILM_GPU_FRAMES;
   const request = opts.gpuFrames ?? (mode === '0' ? false : mode === '1' ? true : 'auto');
@@ -234,10 +244,20 @@ export async function render(args, opts = {}) {
       opts.hardware === false || process.platform !== 'win32')) {
     throw new UsageError('HLG requires the native Windows GPU compositor and NVIDIA hardware encoding');
   }
-  if (!request) return renderPass(args, opts, false);
+  if (!request) return pass(false);
   // A different AVC configuration can't safely replace just one part. Close
   // every worker before retrying on the original path, with fresh documents.
-  try { return await renderPass(args, opts, request); }
+  try {
+    return await pass(request).catch(async error => {
+      if (!(error instanceof PacedVideoRequired) || opts.signal?.aborted) throw error;
+      // A frozen edit is opened from its resolved directory, even when the
+      // original command named film.html or a folder inside the project.
+      args = [error.dir];
+      opts = { ...opts, timeline: error.timeline };
+      const result = await pass(request, true);
+      return { ...result, drawing: { ...result.drawing, surfacePacingFallbacks: 1 } };
+    });
+  }
   catch (error) {
     if (opts.hdr === 'hlg') throw error;
     if (error instanceof CompositeError && !opts.signal?.aborted) {
@@ -247,41 +267,43 @@ export async function render(args, opts = {}) {
     }
     if (error instanceof GradeDeliveryError && !opts.signal?.aborted) {
       console.error('openfilm: direct grade unavailable, retrying the standard grade');
-      const result = await renderPass(args, opts, false);
+      const result = await pass(false);
       return { ...result, drawing: { ...result.drawing, gradeFallbacks: 1 } };
     }
     if (!(error instanceof SurfaceError) || opts.signal?.aborted) throw error;
     console.error('openfilm: ' + error.message + ', retrying with ordinary browser capture');
-    const result = await renderPass(args, opts, false);
+    const result = await pass(false);
     return { ...result, drawing: { ...result.drawing, surfaceFallbacks: 1 } };
   }
 }
 
+// Chromium's frame pacing is fixed at launch. Retry the same frozen edit
+// with normal presentation callbacks before falling back from WebCodecs.
+class PacedVideoRequired extends Error {
+  constructor({ dir, frozenTimeline }, cause) {
+    super('video requires display pacing', { cause });
+    this.dir = dir;
+    this.timeline = frozenTimeline;
+  }
+}
+
 /** One go at it, and another in the headless browser when the app's own is lost on the way. */
-async function renderPass(args, opts, requestSurface) {
+async function renderPass(args, opts, requestSurface, progress) {
   /* a page's own encoder, asked for by name, is tried in the browser it is known in */
   const app = requestSurface === true ? null : appBrowser(opts);
-  try { return await renderPicture(args, opts, requestSurface, app); }
+  try { return await renderPicture(args, opts, requestSurface, app, progress); }
   catch (error) {
     const why = app?.failed;
     if (!why || opts.signal?.aborted || (opts.encoderMode === 'apple-only' && failureOf(error) === 'encoder')) throw error;
     console.error(`openfilm: ${why.message}, drawing the complete picture in the headless browser`);
     await app.close();
-    const result = await renderPicture(args, opts, requestSurface, null);
+    const result = await renderPicture(args, opts, requestSurface, null, progress);
     return { ...result, drawing: { ...result.drawing, appBrowserLost: why.message } };
   } finally { await app?.close(); }
 }
 
 /** @param {ReturnType<typeof appBrowser>} app the app's own browser, where there is one */
-async function renderPicture(args, opts, requestSurface, app) {
-  const started = Date.now();
-  /* how far the work before the first frame has got, 0 to 1, for a host to show (Studio's export) */
-  // Bound UI updates even for thousands of clips. A fallback never moves preparation backwards.
-  let lastPrepared = -1;
-  const prepared = (/** @type {number} */ k) => {
-    const step = Math.round(k * 100);
-    if (step > lastPrepared) { lastPrepared = step; opts.onPrepare?.(step / 100); }
-  };
+async function renderPicture(args, opts, requestSurface, app, { started, prepared, paceVideo }) {
   prepared(0);
   const { film: target, at, range } = parseTarget(args);
   if (range && opts.ranges) throw new UsageError('choose a range or ranges, not both');
@@ -390,7 +412,7 @@ async function renderPicture(args, opts, requestSurface, app) {
   // A silent output still needs the length of an audio clip with no explicit end.
   const pictureOnly = Boolean(opts.silent);
   // Both entry points plan, warm devices and draw from the same edit.
-  let windowsGPU = false, effects = false, warmMP4 = false, pageObserver;
+  let windowsGPU = false, effects = false, warmMP4 = false, svgCapture = false, unpacedSurface = false, pageObserver;
   const launchArgs = [];
   const ungraded = [];
   const startGrades = (grades, root, signal) => gradedCopies(grades, root, {
@@ -450,6 +472,32 @@ async function renderPicture(args, opts, requestSurface, app) {
     }
     if (footage && (pages || warmMP4 || lut)) void warmWindowsStorage();
     if (!opts.fine && !opts.keepsChange && !opts.alpha && pageFilm(text)) pageObserver = observePage;
+    // The Windows export owns this headless browser. Avoid display pacing
+    // between GPU readbacks without changing Studio or a borrowed browser.
+    const allowLayers = footage && windowsGPU && requestSurface && !paceVideo && !range && !opts.ranges
+      && !opts.partSeconds && opts.hardware !== false && (!opts.format || !!opts.format.ceiling)
+      && !opts['4k'] && (opts.scale ?? 1) === 1 && (!opts.out || extname(opts.out).toLowerCase() === '.mp4');
+    svgCapture = snapshot && canWarm && samples === 1 && !selectionRanges.length && !opts.keepsChange
+      && !opts.holdStill && !opts.draftVideo && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT
+      && (pageObserver === observePage || (pages && footage && !effects && !opts.hdr))
+      && svgCapturePage(snapshot, text, footage, allowLayers);
+    // A packet reader supplies VideoFrames without a display callback. Only
+    // speculate for clocked overlays, then verify the device and every
+    // packet window before drawing. Ordinary video still needs display pacing.
+    if (svgCapture && allowLayers) {
+      const { sharedSeconds, cuts } = svgCapture;
+      unpacedSurface = svgSurfaceCandidate(sharedSeconds, fps, requestSurface, opts.workers);
+      if (unpacedSurface && cuts.length) {
+        const frames = Math.round(sharedSeconds * fps);
+        const parts = opts.workers ? chunksOf(0, frames, fps, surfaceWindow(frames, fps, opts.workers)) : [{ a: 0, b: frames }];
+        unpacedSurface = fitsBackgroundCuts(cuts, parts, fps, sharedSeconds, opts.workers && stage
+          ? backgroundLimit({ width: stage.w, height: stage.h }) : Infinity);
+      }
+    }
+    if ((svgCapture && !footage) || unpacedSurface) launchArgs.push('--disable-frame-rate-limit');
+    // With several animated iframes, Chromium can otherwise deliver each
+    // canvas paint on a display tick even with the frame limit removed.
+    if (unpacedSurface && !svgCapture.single) launchArgs.push('--run-all-compositor-stages-before-draw');
     return { pageObserver };
   };
   const defaultMP4 = defaultAppleMP4(opts, samples);
@@ -789,28 +837,45 @@ async function renderPicture(args, opts, requestSurface, app) {
     && grades.every(g => !g.treat && g.luts.length && graded.has(gradeKey(g.file, g.luts, false, g.range))));
   // VideoToolbox's stream through WebCodecs never passes the checks of this route: each Mac export of pages drew its
   // first parts for nothing and began again.
-  const hopeless = process.platform === 'darwin' && requestSurface === 'auto';
+  // Reject a short automatic job before asking Chromium to initialize an
+  // encoder it cannot use. An explicit surface request still runs the probe.
+  const hopeless = requestSurface === 'auto'
+    && (process.platform === 'darwin' || !surfaceCandidate(total, fps, displaySources.size));
   let surface = surfaceConfig({ encoder, format, size, rate, enabled: requestSurface && !hopeless && !app?.draws
     && !metal && !eventPages && canCompose && !selection && !holdStill && !pool && !software
     && readyGrades && !opts.keepsChange && !opts.fine && !opts.clipView && !opts.draftVideo
     && opts.hardware !== false && opts.metal !== false && !opts.partSeconds && !site.usedExternal() && nativeRaster && scale === 1
     && size.w === meta.width && size.h === meta.height && extname(out).toLowerCase() === '.mp4'
     && entry === main && /<iframe\b/i.test(source?.timeline ?? '') && total >= second });
-  const device = surface && await encoderWait(surfaceDevice(probe.film.page, surface, encoder, renderer),
-    { signal: opts.signal, timeoutMs: 2500 }).catch(() => null);
-  if (!device) surface = null;
+  // Packet-backed SVG jobs can index and prepare their media while Chromium
+  // initializes AVC. The choice of device still precedes checkpoint selection.
+  // Take a non-blocking load sample during that same probe. Its lifetime is
+  // bounded by the probe, including early returns and cancelled preparations.
+  const autoWindows = process.platform === 'win32' && !pool && opts.workers == null;
+  const surfaceMonitor = surface && autoWindows && total >= 2 * FRAMES_PER_WORKER
+    && encoder === 'h264_nvenc' && /NVIDIA/i.test(renderer)
+    ? watchReadBudget(opts.signal ?? new AbortController().signal) : null;
+  let surfaceLoad;
+  const deviceCheck = surface && encoderWait(surfaceDevice(probe.film.page, surface, encoder, renderer),
+    { signal: opts.signal, timeoutMs: 2500 }).catch(() => null).finally(() => {
+      try { surfaceLoad = surfaceMonitor?.read(); } finally { surfaceMonitor?.close(); }
+    });
+  let device = unpacedSurface ? null : await deviceCheck;
+  if (!unpacedSurface && !device) surface = null;
   if (surface && requestSurface === 'auto') {
     const signal = AbortSignal.any([AbortSignal.timeout(4000), ...(opts.signal ? [opts.signal] : [])]);
     const supported = await encoderWait(preferSurface({ film: probe.film, root, entry,
       a: f0, b: f1, fps, plain: displaySources, index: windowsIndex, signal }), { signal }).catch(() => false);
     if (!supported) surface = null;
   }
-  // Only drawing browsers need the alternate encoder. Keep the already
-  // measured film and all its caches. Never mix two AVC backends on resume.
-  const d3d12 = Boolean(surface && device === 'd3d12');
-  if (d3d12) launchArgs.push('--enable-features=D3D12VideoEncodeAccelerator');
   // A backdrop or blend depends on the actual pixels behind the DOM layer.
   const separateBackground = surface && !/(?:mix-blend-mode|backdrop-filter)\s*:|@(?:keyframes|import)|<(?:link|script)\b/i.test(source.timeline);
+  if (unpacedSurface && (!separateBackground || !plain.size)) {
+    if (metal) await windowsStage?.close();
+    await probe.close();
+    opts.signal?.throwIfAborted();
+    throw new PacedVideoRequired(probe);
+  }
   const tryCompose = !surface && !metal && !pagesOnly && canCompose;
   const tryStraight = !surface && !metal && canRead && (plain.size > 0 || grades.length > 0);
   let cameraFile = null;
@@ -857,7 +922,8 @@ async function renderPicture(args, opts, requestSurface, app) {
       && !probe.film.problems.length && !probe.film.externalRequests.size
       && source?.timeline && /<iframe\b/i.test(source.timeline)) calibration = probe.film;
   const appWindows = await appRoom ?? Infinity;
-  if (!metal && (!reuseProbe || d3d12) && !draftProbe && !calibration && (tryCompose || !tryStraight)) await probe.film.close();
+  if (!unpacedSurface && !metal && (!reuseProbe || (surface && device === 'd3d12'))
+      && !draftProbe && !calibration && (tryCompose || !tryStraight)) await probe.film.close();
   let cameraCopies = new Map();
   if (tryCompose && opts.seekable !== false && process.platform === 'darwin') {
     try {
@@ -879,7 +945,8 @@ async function renderPicture(args, opts, requestSurface, app) {
   /** @type {{ from: number, to: number, reason: string }[]} */
   const unsupported = [];
   const filmText = timeline === undefined ? '' : hash(Buffer.from(timeline));
-  const planned = plannedFor(outDir(dir, 'render'), opts.resumeAs ?? out, filmText) ?? browserCount(f1 - f0);
+  const resumePlan = plannedFor(outDir(dir, 'render'), opts.resumeAs ?? out, filmText);
+  const planned = resumePlan ?? browserCount(f1 - f0);
   // Measure during planning only. Missing or ambiguous GPU telemetry leaves a single native reader.
   let nativeLoad;
   const nativeSizing = tryCompose && process.platform === 'win32' && requestSurface && nativeRaster && encoder.endsWith('_nvenc')
@@ -913,6 +980,12 @@ async function renderPicture(args, opts, requestSurface, app) {
     const page = tryCompose ? await FilmPage.open(browser, site.url, entry, { pageFacts }) : probe.film;
     try {
       const film = await layersOf(page, root, entry, gradedSource, source?.timeline, source?.renderRanges, opts.signal);
+      // straightPlan requires footage at the top. A page on its own track
+      // covering every sampled frame rules that out before decoder calibration.
+      const top = film?.layers[0];
+      if (process.platform === 'win32' && top?.kind === 'page' && top.at <= f0 / fps
+        && top.end > Math.min((f1 - 1) / fps, end - 1e-4) && film.layers[1]?.track !== top.track
+        && film.layers.every(l => l.at < f1 / fps && l.end > f0 / fps)) return null;
       // A full-stage cut above the edit can hide it. Only skip calibration if no plain video can do so.
       if (film && process.platform === 'darwin' && !(opts.partSeconds > 1) && !film.captions.tracks.length) {
         const edit = film.layers.find(l => !l.footage && blocksEveryRun(l, f0, f1, fps, end, second));
@@ -1037,8 +1110,15 @@ async function renderPicture(args, opts, requestSurface, app) {
     }
   } else {
     // Amortize verification across a worker's part without giving one worker the whole film.
-    const window = surface ? Math.max(1, Math.min(10, Math.floor(total / (second * planned)))) : opts.partSeconds;
+    const window = surface ? surfaceWindow(total, fps, planned) : opts.partSeconds;
     chunks = chunksOf(f0, f1, fps, window);
+    // A resumed job or automatic worker count can split a video differently
+    // from the launch hint. Check the final partition before the first draw.
+    if (unpacedSurface && !fitsBackgroundCuts(svgCapture.cuts, chunks, fps, end, backgroundLimit(surface))) {
+      await probe.close();
+      opts.signal?.throwIfAborted();
+      throw new PacedVideoRequired(probe);
+    }
   }
   /* the browsers draw the rest: as many as those frames are worth. (Named apart from keeps-change's drawnFrames, which
      the check below calls: a count of this name hid it, and every master drawn by the tabs went to the processor's
@@ -1065,7 +1145,10 @@ async function renderPicture(args, opts, requestSurface, app) {
     const storage = sourceBudget(plain);
     workers = storage.limit === 1 ? 1 : Math.min(workers, browserLimit(workers, storage, gpuLoad, each));
   }
-  const autoDraw = process.platform === 'win32' && !pool && !metal && opts.workers == null && workers > 1
+  // These limits and their calibration read NVIDIA's own counters. Other chips say nothing of their load: they keep the
+  // ordinary schedule, which follows the memory.
+  const autoSurface = autoWindows && !!surface && encoder === 'h264_nvenc';
+  const autoDraw = autoWindows && !metal && workers > 1
     && isFilm && !alpha && !opts.fine && !opts.keepsChange && !selection && !opts.partSeconds && samples === 1
     && !plans.size && !composedPlans.size && hardware && framesToDraw >= 480;
   /* Auto follows the memory while it draws (encodeAll). `most`: as many browsers as the rest of the computer takes */
@@ -1117,7 +1200,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     // Sample in parallel with compulsory preparation. Never delay a short
     // render or ask a pooled/manual worker to change its size.
     const samplingAt = performance.now();
-    const sizing = autoDraw && framesToDraw >= 1200 && slots >= 10 && size.w * size.h <= 2560 * 1440
+    const sizing = autoDraw && !autoSurface && framesToDraw >= 1200 && slots >= 10 && size.w * size.h <= 2560 * 1440
       && encoder.endsWith('_nvenc') && /NVIDIA/i.test(renderer)
       ? watchReadBudget(opts.signal ?? new AbortController().signal) : null;
     try {
@@ -1163,6 +1246,44 @@ async function renderPicture(args, opts, requestSurface, app) {
     }
   }
   if (follows && process.platform === 'win32' && !drawStorage) most = browserLimit(most, sourceBudget(files), undefined, each);
+  if (unpacedSurface) {
+    device = await deviceCheck;
+    if (!device) {
+      await probe.close();
+      opts.signal?.throwIfAborted();
+      throw new PacedVideoRequired(probe);
+    }
+    await probe.film.close();
+  }
+  // Keep planned, the segment boundaries and resume identity unchanged.
+  // Limit both the initial painters and any later memory-driven growth.
+  let tuning, surfaceStart = 0, surfaceMs = 0, resized = false, recorded = false;
+  if (autoSurface) {
+    const sample = surfaceLoad && performance.now() - surfaceLoad.at < 3500 ? surfaceLoad : undefined;
+    const initial = surfaceWorkerLimit(framesToDraw, fps, slots, sample);
+    // A fast device can amortize startup on shorter films. Keep the same
+    // hardware, memory and segment limits even when testing a wider group.
+    const upper = Math.min(workers, surfaceWorkerLimit(framesToDraw, fps, slots, sample, { pair: 2, third: 12 }));
+    const gpu = sample?.gpu;
+    const quiet = !!gpu && gpu.encoder < 50 && gpu.decoder < 50 && (gpu.compute ?? 0) < 60 && (gpu.memory ?? 0) < 60;
+    if (upper > 1 && quiet && renderer && renderer !== 'none' && !software && !paceVideo
+        && !resumePlan && opts.startWith == null && !opts.signal?.aborted && !site.usedExternal()) {
+      const text = source.timeline;
+      // The film can keep the same URLs while the animation inside an iframe
+      // changes. Reuse the probe's content signatures, independent of its folder.
+      const pages = [...used].filter(([file]) => /\.(?:html?|css|js|mjs|svg)$/i.test(file))
+        .map(([file, signature]) => [basename(file), signature]).sort();
+      tuning = await surfaceCalibration({
+        adapter: [renderer, gpu?.total, browser.version(), HEADLESS_RASTER_VERSION, encoder, device, process.arch],
+        workload: [surface, unpacedSurface, !!separateBackground, decoderPeak, slots,
+          text.match(/<iframe\b/gi)?.length, text.match(/<video\b/gi)?.length],
+        edit: [text, pages, chunks.map(c => [c.a, c.b])], initial: Math.min(initial, upper), upper, frames: framesToDraw,
+      });
+    }
+    const limit = tuning?.decision.workers ?? initial;
+    workers = Math.min(workers, limit);
+    most = Math.min(most, limit);
+  }
   most = Math.max(workers, most);
   let mostDrawn = workers;
   const drawWith = (/** @type {number} */ browsers) => { mostDrawn = Math.max(mostDrawn, browsers); opts.onWorkerLimit?.(browsers); };
@@ -1246,11 +1367,19 @@ async function renderPicture(args, opts, requestSurface, app) {
     console.error(`openfilm film render: ${shown(file)}: a copy the browser shows as it is ${why ? `was not made (${why})` : 'could not be made'}, so its middle tones are drawn lifted, as the browser shows them`);
   }
   uncopied.push(...ungraded);
+  // Only drawing browsers need the alternate encoder. Never mix two AVC
+  // backends on resume.
+  const d3d12 = Boolean(surface && device === 'd3d12');
+  if (d3d12) launchArgs.push('--enable-features=D3D12VideoEncodeAccelerator');
   prepared(0.84);
 
+  // A new Chromium GPU process repeats the hardware AVC probe on its first
+  // encode. Keep up to four isolated renderers on the GPU we already probed.
+  // D3D12 needs different launch flags. Paced retries keep separate browsers.
+  const shareSurface = unpacedSurface && !d3d12 && workers > 1 && workers <= 4;
   /* a line of how far it is, to whoever asked for the render */
   const says = opts.say ?? ((/** @type {string} */ line) => { process.stderr.write(`${line}\n`); });
-  if (!process.stderr.isTTY && !opts.onProgress) says(`  rendering ${total} frames with ${workers} browser${workers > 1 ? 's' : ''}…`);
+  if (!process.stderr.isTTY && !opts.onProgress) says(`  rendering ${total} frames with ${workers} ${shareSurface ? 'renderers' : workers > 1 ? 'browsers' : 'browser'}…`);
   /* the film in chunks, kept when the render stops: the next render of `out` (or of `resumeAs`, a host writing a
      partial file first) with the same settings, from files as they were, draws only the chunks not there
      (render-resume.mjs). A pool's process draws several renders at once, each into a folder of its own; one drawn beside
@@ -1285,6 +1414,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     ...(gradeOrigins.size ? { gradeWindows: [...gradeOrigins.keys()].sort().map(k => [k, graded.get(k), gradeOrigins.get(k)]) } : {}),
     // Neither backend can reuse a checkpoint made before we checked the original SPS colour fields.
     ...(surface ? { surface: d3d12 ? 6 : 7, config: surface, intervals: chunks.map(c => [c.a, c.b]) } : {}),
+    ...(unpacedSurface ? { unpacedSurface: 1 } : {}),
     ...(process.platform === 'darwin' || process.platform === 'win32' ? { strictFootageDecode: 1 } : {}),
     ...(composing?.film.cudaFit ? { cudaFit: composing.film.cudaFit } : {}),
     ...(composing?.film.fullChroma ? { fullChroma: true } : {}),
@@ -1480,10 +1610,12 @@ async function renderPicture(args, opts, requestSurface, app) {
     if (windowsAhead && ahead) prepareLate = file => ahead?.file(file);
     /* A named track that cannot be mixed should be reported before its picture is rendered. */
     if (sourceClips && meta.sounds.some((clip) => (clip.stream ?? 1) > 1)) await unlessCancelled(sourceClips);
-    /* a browser each: pages sharing one browser share its GPU process, and stop getting faster after three or four (the
-       app's own hands its pictures over on the chip: four of its windows are what the encoder takes) */
+    // Normally each worker has a browser. Only the small hardware group above
+    // can reuse the probe's GPU without relying on display callbacks.
+    if (tuning) surfaceStart = performance.now();
     const another = async () => app?.share() ?? launch({ args: launchArgs });
     const more = pool ? lent.slice(1, workers) : await unlessCancelled(Promise.all(Array.from({ length: d3d12 ? workers : workers - 1 }, async () => {
+      if (shareSurface) return browser;
       const b = await another().catch(error => {
         if (d3d12 && !opts.signal?.aborted) throw new SurfaceError('alternate AVC browser unavailable', { cause: error });
         throw error;
@@ -1495,7 +1627,8 @@ async function renderPicture(args, opts, requestSurface, app) {
       return b;
     })));
     const engines = d3d12 ? more : [browser, ...more];
-    for (const b of engines) watch(b);
+    // One disconnect listener per browser, one fresh FilmPage context per worker.
+    for (const b of new Set(engines)) watch(b);
     /** @type {Map<FilmPage, import('playwright-core').Browser>} */
     const browserOf = new Map();
     /* The film's page loaded once before this (the probe). One that then does not in time came while the computer was
@@ -1764,7 +1897,8 @@ async function renderPicture(args, opts, requestSurface, app) {
         const rateFile = metal && !mixed && f.ceiling && !singleNVENC(f) && !reused ? join(work, 'drawing-rate-' + c.a + '.mp4') : undefined;
         return { picture, rateFile };
       };
-      const gate = autoDraw && !read.length && left.length > workers ? drawingGate(workers, stop.signal) : null;
+      const gate = (autoDraw || autoSurface) && workers > 1 && !read.length && left.length > workers
+        ? drawingGate(workers, stop.signal, undefined, autoSurface) : null;
       /* how many browsers draw. With Auto one leaves as its chunk ends, while little memory is left (never the first,
          which the rest of the render uses), and one more joins once there is room for it (`oneMore`), while at most half
          as many draw as the processor takes: past that one more gains little, and nothing on a busy computer */
@@ -1786,7 +1920,10 @@ async function renderPicture(args, opts, requestSurface, app) {
       };
       const draw = (/** @type {FilmPage} */ film, pending = left) => async () => {
         const next = () => pending.shift() ?? (follows ? left.shift() : undefined);
+        const svgWarm = svgCapture?.single && !eventPages && (reuseProbe || (!pagesOnly && !metal && !surface && scale === 1))
+          ? { next: -1, overlay: !pagesOnly } : null;
         const itsBrowser = browserOf.get(film);
+        const sharedTab = shareSurface && itsBrowser === browser && film !== pages[0];
         let leaves = false;
         /** @type {Promise<void> | null} */
         let behind = null;
@@ -1799,6 +1936,7 @@ async function renderPicture(args, opts, requestSurface, app) {
             const finish = entered(chunk, 'browser', 'webcodecs');
             const result = await encodeSurface({
               film, file: store.drawing(chunk), a: chunk.a, b: chunk.b, rate, config: surface, format: f, d3d12,
+              requireBackground: unpacedSurface, sharedVideo: autoSurface && shareSurface,
               background: separateBackground && { root, entry, plain, graded, grade, end, index: windowsIndex, played: async file => {
                 const copy = copies.get(file);
                 // The folder server can remux a short, partially tagged AVC
@@ -1826,6 +1964,10 @@ async function renderPicture(args, opts, requestSurface, app) {
                 clock.captureMs += performance.now() - start;
                 return image;
               },
+            }).catch(error => {
+              if (unpacedSurface && error instanceof SurfaceError && !stop.signal.aborted)
+                throw new PacedVideoRequired(probe, error);
+              throw error;
             });
             if (site.usedExternal() || film.problems.length) throw new SurfaceError('unverified page sources');
             acceptStream(result.hash);
@@ -1847,7 +1989,8 @@ async function renderPicture(args, opts, requestSurface, app) {
           const failed = behind?.then(() => new Promise(() => {}));
           failed?.catch(() => {});
           const { picture, rateFile } = delivery(chunk);
-          const part = { film, a: chunk.a, b: chunk.b, file: store.drawing(chunk), rateFile };
+          const part = { film, a: chunk.a, b: chunk.b, file: store.drawing(chunk), rateFile,
+            svgWarm: svgWarm && !site.usedExternal() ? svgWarm : null };
           const sourceFrame = selection ? (/** @type {number} */ frame) => selectionFrame(selection.spans, frame) : (/** @type {number} */ frame) => frame;
           const paint = (/** @type {false|'static'|'css'} */ sparse) => encode(part, { fps, rate, samples, shutter, alpha, duration: end, first: f0, ahead, format: picture, onFrame: progress, still: alpha || opts.fine ? 'png' : 'jpeg', opaque, signal: stop.signal, frameHolds: cameraFrames ?? frameHolds, holdStill: holdStill && !cameraFrames, encoderTimeoutMs: opts.encoderTimeoutMs,
             eventPages: sparse,
@@ -1875,18 +2018,22 @@ async function renderPicture(args, opts, requestSurface, app) {
         for (let c = next(); c && !stop.signal.aborted; c = leaves ? undefined : next()) {
           if (gate) await gate.take();
           try { await drawChunk(c); } finally { gate?.release(); }
-          leaves = follows && crew > 1 && itsBrowser !== undefined && itsBrowser !== browser && (memoryShort(budget()) || !!app?.crowded);
+          leaves = follows && crew > 1 && itsBrowser !== undefined && (itsBrowser !== browser || sharedTab)
+            && (memoryShort(budget()) || !!app?.crowded);
         }
         // A Metal worker calls draw for one chunk at a time. It is still working after that chunk.
         if (metal) return behind;
         crew--;
         if (leaves) {
+          resized = true;
           left.unshift(...pending.splice(0));
           dismissed.add(film);
+          gate?.resize(crew);
           drawWith(crew);
         }
         await behind;
         if (!leaves || !itsBrowser) return;
+        if (sharedTab) return film.close().catch(() => {});
         unwatch.get(itsBrowser)?.();
         itsBrowser.close().catch(() => {});
       };
@@ -2275,8 +2422,9 @@ async function renderPicture(args, opts, requestSurface, app) {
           } catch { await b.close(); }
         }).catch(() => undefined).finally(() => { joining = false; });
         if (!joined || !left.length || stop.signal.aborted) return;
+        resized = true;
         drawWith(++crew);
-        gate?.join();
+        gate?.resize(crew);
         if (adaptiveMetal) await drawWindow(joined.browser);
         else await draw(joined.tab)();
       };
@@ -2378,6 +2526,7 @@ async function renderPicture(args, opts, requestSurface, app) {
     try {
       if (hlg && !main10) throw new UsageError('HLG requires a supported native Main 10 camera composition');
       await drawChecked();
+      if (tuning) surfaceMs = performance.now() - surfaceStart;
       if (directGrade && exceeds(format.ceiling)) throw new GradeDeliveryError('grade bitrate ceiling exceeded');
       if (surface && exceeds(format.ceiling)) throw new SurfaceError('AVC bitrate ceiling exceeded');
       if ((cudaComposite || main10) && format.ceiling && exceeds(format.ceiling)) throw new CompositeError('CUDA bitrate ceiling exceeded');
@@ -2390,6 +2539,8 @@ async function renderPicture(args, opts, requestSurface, app) {
         await drawAll(format);
       }
     } catch (e) {
+      if (tuning && !opts.signal?.aborted && (e instanceof PacedVideoRequired || e instanceof SurfaceError))
+        await tuning.defer();
       /* the chip's encoder gave up partway (a driver, a size it does not take): the frames again without it, and the
          rest of this launch does without it. One held to a quality is first given its bitrate, as it was before it
          could be held, and only gives the frames to the processor's when that fails too */
@@ -2530,6 +2681,15 @@ async function renderPicture(args, opts, requestSurface, app) {
   /* the film is drawn, so every copy it plays is said to be used: the project's other copies no one used for a month,
      or made from a file changed since, go (seekable.mjs sweepSeek; once a day) */
   await sweepSeek(root);
+  // A completed delivery is the unit of comparison. Never add overlapping
+  // per-tab clocks, audio waits, failed encodes or partly reused timelines.
+  if (tuning && !resized && !drawingWaits && !reused && !opts.signal?.aborted && !site.usedExternal() && !problems.length
+      && surfaceLog.surfaceFrames === total && !surfaceLog.surfaceVideoFallbacks
+      && (!unpacedSurface || surfaceLog.surfaceVideoFrames === total)) {
+    recorded = await tuning.record(surfaceMs);
+  } else if (tuning && !opts.signal?.aborted && (resized || drawingWaits || surfaceLog.surfaceVideoFallbacks)) {
+    await tuning.defer();
+  }
   const layerAlpha = draftLayer && metal ? layerCoverage(chunks, coverageByChunk) : null;
   return {
     out,
@@ -2548,6 +2708,9 @@ async function renderPicture(args, opts, requestSurface, app) {
       ...(videoToolboxJoin ? { videoToolboxRateFrames: total } : {}),
       ...(main10 ? { cudaMain10Frames: composedFrames, deliveryTransfer: hlg ? 'hlg' : 'bt709' } : {}),
       ...(surface ? { ...surfaceLog, ...(d3d12 ? { surfaceD3D12: true } : {}) } : {}),
+      ...(unpacedSurface ? { unpacedSurface: true } : {}),
+      ...(shareSurface ? { surfaceSharedWorkers: workers } : {}),
+      ...(tuning ? { surfaceCalibration: { ...tuning.decision, recorded, ms: Math.round(surfaceMs) } } : {}),
       ...(directGrade ? { gradeDevice: directGrade.device, gradeFrames: composedFrames, gradeOverlayFrames } : {}),
       ...(cudaReadCandidates ? { cudaReadCandidates, cudaReadPairs } : {}),
       ...(phonePeak ? { phonePeak, phoneThrottled, alternateProbes, alternateFailures } : {}),
@@ -2808,7 +2971,7 @@ const EVEN = 'crop=trunc(iw/2)*2:trunc(ih/2)*2:0:0,';
  * told once the last frame is in, while the encoder finishes (the page is free for the next part); `failed`, a
  * promise that rejects when the part before it fails, stops this one at its next frame with that error.
  */
-async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shutter, alpha, duration, first = a, ahead = null, format, onFrame, still, opaque, signal, frameHolds = null, holdStill = false, eventPages = false, draftVideo = false, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, clock = null }) {
+async function encode({ film, a, b, file, rateFile, svgWarm }, { fps, rate, samples, shutter, alpha, duration, first = a, ahead = null, format, onFrame, still, opaque, signal, frameHolds = null, holdStill = false, eventPages = false, draftVideo = false, encoderTimeoutMs, sourceFrame = (frame) => frame, drawn = () => {}, failed = null, clock = null }) {
   const blur = samples > 1 ? `tmix=frames=${samples},select='eq(mod(n\\,${samples})\\,${samples - 1})',setpts=N/((${ffmpegRate(rate)})*TB),` : '';
   /* Chromium omits PNG's alpha plane for an entirely opaque frame. Reinitializing on that format change resets
      tmix and select's frame index, losing samples or even every frame of a short transparent export. So the graph is
@@ -2875,7 +3038,13 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
      whole, the two frames of a path-traced shot before a part took 32 s before 60 frames of a title that took 2.
      They and holdStill's reads are done before the encoder starts, so a tab waiting for an NVENC session
      (acquireNvencSlot) is warmed meanwhile and never holds one while it warms */
-  for (let before = 2; before > 0; before--) {
+  // An adjacent chunk on this same tab just captured both warm-up pictures
+  // at their exact times. Never carry this across a gap, a retry or a worker.
+  const warm = svgWarm && captureNext && still === 'jpeg' && !frameHolds && !holdStill && !rateFile && !format.copy;
+  const consecutive = warm && svgWarm.next === a && film.svgReady;
+  if (svgWarm) svgWarm.next = -1;
+  let svgFrames = 0;
+  for (let before = consecutive ? 0 : 2; before > 0; before--) {
     if (signal?.aborted) throw new Error('cancelled');
     const f = Math.max(first, a - before);
     // Both initial warm-ups sample frame zero. A paused Windows video already shown there
@@ -3007,8 +3176,9 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
         if (!frame || !frameHolds || frameHolds.has(sourceFrame(f))) {
           /* the page is told which of the frame's pictures this is: one with noise of its own seeds it by the sample,
              so the pictures averaged differ even where they are at one t (`--shutter 0`) */
-          await seek(at(t), captureNext ? { sample: k, samples, captureNext } : { sample: k, samples });
+          await seek(at(t), captureNext ? { sample: k, samples, captureNext, svgOverlay: warm && svgWarm.overlay } : { sample: k, samples });
           frame = await shot(png);
+          if (warm) svgFrames = film.svgReady ? svgFrames + 1 : 0;
           previous = frame;
         } else held++;
         await put(frame);
@@ -3019,6 +3189,7 @@ async function encode({ film, a, b, file, rateFile }, { fps, rate, samples, shut
     watch?.proc.stdin.end();
     // A rejected expansion needs this same tab to replay the chunk. Do
     // not advance it or report progress until the encoder confirms length.
+    if (warm && svgFrames >= 2 && !film.problems.length && !film.externalRequests.size) svgWarm.next = b;
     if (!events && !patch) drawn();
     /* Keep cancellation and the inactivity deadline active while ffmpeg flushes its last frames too. */
     await wait(enc.done);

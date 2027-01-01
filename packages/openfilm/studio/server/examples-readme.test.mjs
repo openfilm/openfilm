@@ -43,6 +43,7 @@ test('a picture\'s look the index carries reaches its card: its colour, itself s
     { kind: 'tutorial', owner: 'pic', name: 'words', title: 'Words' },
   ] });
   assert.deepEqual(post?.look, { color: '#405060', lqip, shape: 0.75 });
+  assert.equal(post?.coverSha256, 'c'.repeat(64));
   assert.equal(words?.look, undefined);
 });
 

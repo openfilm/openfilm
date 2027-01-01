@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { macInset, overlayButtons, windowsInset } from './titlebar.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from '../../../packages/openfilm/studio/ui/src/lib/workspaces.ts';
 import { parseLink } from '../../../packages/openfilm/studio/ui/src/lib/links.ts';
 import { buildTold } from '../../../packages/openfilm/studio/ui/src/lib/fresh-page.ts';
@@ -53,6 +54,7 @@ function harness(pathname = '/projects/a', { saved = null, dark = false } = {}) 
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
     clearTimeout: (id) => { timers[id - 1] = null; },
     innerWidth: 1280,
+    macInset, overlayButtons, windowsInset,
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
     parseLink, fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart,

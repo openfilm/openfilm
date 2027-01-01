@@ -624,6 +624,7 @@
     "presetCustom": "カスタム",
     "presetCustomHint": "設定を調整済みです。続けて編集するか、別のプリセットを選べます。",
     "presetDefault": "デフォルト",
+    "previewRefreshing": "プレビューを更新しています。表示されている内容を確認してから書き出してください。",
     "projectFolder": "フォルダー",
     "projectFolderHint": "プロジェクトフォルダーのコピー。そのまま開けます。",
     "projectHint": "キャッシュは含まれません。プロジェクトを開くと OpenFilm が作り直します。",
@@ -778,6 +779,14 @@
     "close": "閉じる"
   },
   "exportTray": {
+    "compositionRoutes": {
+      "native": "ネイティブ合成",
+      "layers": "レイヤー合成",
+      "direct": "素材を直接読み込み",
+      "saved": "レンダリング済みの区間",
+      "browser": "ブラウザ描画",
+      "grade": "{name} カラー補正"
+    },
     "encoderReasons": {
       "rateSoftware": "macOS の自動モードでは、ビットレートを制限するためにソフトウェアエンコードを使用します。",
       "required": "Apple ハードウェアのみ。ソフトウェアへの切り替えは無効です。",

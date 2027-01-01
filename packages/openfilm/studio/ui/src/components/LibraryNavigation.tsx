@@ -7,10 +7,11 @@
 import * as React from 'react';
 import { Pencil } from 'lucide-react';
 import { useT } from '@/i18n';
-import { ASSET_SECTIONS, assetSection, type AssetSection } from '@/lib/asset-sections';
+import { ASSET_SECTIONS, MATERIALS, SUBJECTS, assetSection, type AssetSection } from '@/lib/asset-sections';
 import { placeAssets, placed, stepped, useAssetOrder, type AssetList } from '@/lib/asset-order';
 import { diskOf } from '@/lib/library-away';
-import { showLibrarySpot, TOOL_KINDS, useLibrarySpot, type LibraryKind, type LibraryRowKind } from '@/lib/library-kinds';
+import { FIRST_SPOT, librarySpot, sameSpot, showLibrarySpot, TOOL_KINDS, useLibrarySpot, type LibraryKind, type LibraryRowKind } from '@/lib/library-kinds';
+import { sayError } from '@/lib/library-undo';
 import { useLibraryAway } from '@/lib/library-wall';
 import { changeSpace, reloadSpaces, useFileSpaces } from '@/lib/file-spaces';
 import { useSubjectSections } from './library-page/subject-sections';
@@ -30,10 +31,6 @@ import styles from './LibraryNavigation.module.css';
 
 type Branch = { open: boolean; listId: string; shown: boolean; onShow: () => void };
 
-/* What belongs together stands together: people, where and with what, what is sold and whose, the look; then what a film
-   is laid out with, its sound, what lies on the picture, what is done to it. */
-const SUBJECTS = ['person', 'avatar', 'place', 'object', 'product', 'brand', 'style', 'other'] as const;
-const MATERIALS = ['template', 'text', 'music', 'sound', 'sticker', 'effect', 'transition', 'filter'] as const;
 const GROUPS = ASSET_SECTIONS.map(({ id }) => id);
 
 /** Where what is dragged would land: over the row, or under it. */
@@ -51,6 +48,27 @@ export function LibraryHub({ page, open, listId, shown, lit = false, onShow, set
   const Button = tools ? ToolsButton : 'button';
   const name = t(tools ? 'desktopNavigation.libToolsHead' : 'desktopNavigation.library');
   const current = lit || (shown && !open);
+  const spaceText = useSpaceText();
+  const { files } = useAssetOrder();
+  const { scope, ready, failed } = useFileSpaces();
+  const [entering, setEntering] = React.useState(false);
+  const enter = () => {
+    if (shown) { setOpen(!open); return; }
+    if (!tools) {
+      queryCell.set('', 'page');
+      showLibrarySpot(FIRST_SPOT, 'page');
+      setEntering(true);
+    }
+    onShow();
+  };
+  // A click on Assets may precede the space index. Leave explicit navigation and drops alone.
+  React.useLayoutEffect(() => {
+    if (!entering || (shown && !ready && !failed)) return;
+    setEntering(false);
+    if (!shown || failed || !sameSpot(librarySpot('page'), FIRST_SPOT)) return;
+    const [id] = placed(scope.spaces.map(space => space.id), files);
+    if (id && id !== scope.active.id) void changeSpace({ action: 'switch', id }).catch(() => sayError(spaceText('failed')));
+  }, [entering, shown, ready, failed, scope, files, spaceText]);
   return (
     <div ref={hub} className={styles.hub} data-lit={current || undefined} data-open={open || undefined} data-own-keys=""
       onKeyDown={(event) => {
@@ -66,7 +84,7 @@ export function LibraryHub({ page, open, listId, shown, lit = false, onShow, set
       <Button type="button" className={styles.hubName} data-navigation-page={page}
         aria-expanded={open} aria-controls={listId}
         aria-current={current ? 'page' : undefined}
-        onClick={() => { if (shown) setOpen(!open); else onShow(); }}>
+        onClick={enter}>
         {!tools && <LibraryIcon />}<span>{name}</span>
       </Button>
     </div>

@@ -5112,13 +5112,67 @@ function captionLayouts() {
 
 window.__filmVideos = () => ({ ...videoSeen });
 
+// A flat SVG page draws synchronously at the film clock. The new-surface screenshot still
+// rasterizes every pose in Chromium, including fractional edges and group opacity.
+const paintedSvgs = new WeakMap();
+window.__filmPresentedSvg = () => {
+  if (!EXACT_HOST || !window.filmHost?.reuseWakeFrame || captionLayers.length) return false;
+  let page;
+  for (const c of clips) {
+    // The SVG may already be warm from drawing over the outgoing video.
+    if (!c.seen && c.kind !== 'sound' && c.visibilityDraw === draws) return false;
+    if (!c.seen || c.kind === 'sound') continue;
+    if (page || c.kind !== 'page') return false;
+    page = c;
+  }
+  return presentedSvg(page);
+};
+
+function presentedSvg(page) {
+  if (!page || page.exactAt !== draws || page.moves || page.fade || page.overrides?.length) return false;
+  const win = page.win, doc = win?.document;
+  const svg = doc?.body?.querySelector(':scope > svg');
+  if (!svg || svg.namespaceURI !== 'http://www.w3.org/2000/svg' || !win.filmHost || win.filmHost.frameRequested
+    || document.getAnimations().length || document.fonts.status !== 'loaded'
+    || doc.readyState !== 'complete' || doc.fonts.status !== 'loaded' || doc.adoptedStyleSheets.length
+    || doc.querySelector('link, base, meta[http-equiv], script[src]')) return false;
+  for (const el of doc.body.childNodes) {
+    if (el.nodeType === 3 && el.textContent.trim()) return false;
+    if (el.nodeType === 1 && el !== svg && !['script', 'style'].includes(el.localName)) return false;
+  }
+  // SMIL, external paint servers, text, filters and 3D layers can change after layout.
+  const nodes = svg.getElementsByTagName('*');
+  if (nodes.length > 256) return false;
+  for (const el of nodes) {
+    if (el.namespaceURI !== svg.namespaceURI || !/^(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon|title|desc)$/.test(el.localName)) return false;
+  }
+  for (const el of [page.el, doc.documentElement, doc.body, svg, ...nodes]) {
+    const css = el.ownerDocument.defaultView.getComputedStyle(el);
+    // The individual transform properties do not appear in the computed transform matrix.
+    if (el.shadowRoot || !flatLayer(css) || css.filter !== 'none' || css.clipPath !== 'none' || css.maskImage !== 'none'
+        || css.rotate !== 'none' || css.translate.split(' ').length > 2 || css.scale.split(' ').length > 2
+        || css.backgroundImage !== 'none' || css.mixBlendMode !== 'normal' || css.fill.startsWith('url(') || css.stroke.startsWith('url(')
+        || css.markerStart !== 'none' || css.markerMid !== 'none' || css.markerEnd !== 'none') return false;
+  }
+  for (const animation of doc.getAnimations()) {
+    const effect = animation.effect;
+    if (!(animation instanceof win.CSSAnimation) || animation.playState !== 'paused' || animation.timeline !== doc.timeline
+      || !(effect instanceof win.KeyframeEffect) || !svg.contains(effect.target) || effect.pseudoElement
+      || effect.getKeyframes().some(key => Object.keys(key).some(k =>
+        !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'translate', 'scale', 'opacity'].includes(k)))) return false;
+  }
+  const previous = paintedSvgs.get(svg);
+  paintedSvgs.set(svg, draws);
+  return previous === draws - 1 && page.visibilityDraw !== draws;
+}
+
 // The Windows host asks this only for an immediate new-surface screenshot. Every visible video needs this
 // draw's presentation. Return 'video-only' only when the same layers are already on screen and a fresh
 // video frame is all that needs compositing. Keep a layout tick for changed text and flat transforms.
 const paintedClips = new WeakMap();
-window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
+window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false, svgOverlay = false) => {
   if (!EXACT_HOST || !window.filmHost?.reuseWakeFrame) return false;
-  let video = false, settled = true, same = allowImmediate;
+  let video = false, settled = true, same = allowImmediate, movingSvg = false;
   for (const c of clips) {
     if (c.visibilityDraw === draws) settled = false;
     if (!c.seen || c.kind === 'sound') continue;
@@ -5136,13 +5190,19 @@ window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
           || (!/\.jpe?g$/i.test(url(c.row.src).pathname) && !stillPictures.includes(c.el.currentSrc))) return false;
     } else if (c.kind === 'page') {
       const page = settledPage(c, stillPictures);
-      if (!page) settled = false;
-      if (page !== 'unchanged') same = false;
+      if (!page && svgOverlay && !captionLayers.length && presentedSvg(c)) movingSvg = true;
+      else {
+        if (!page) settled = false;
+        if (page !== 'unchanged') same = false;
+      }
     } else return false;
   }
   if (!video || !settled || captionLayers.some((layer) => layer.changedAtDraw === draws)) return false;
   if (!document.getAnimations().every(({ effect }) => effect?.target?.style?.visibility === 'hidden'
     && getComputedStyle(effect.target).visibility === 'hidden')) return false;
+  // Only the SVG contents may have changed. The video must have presented
+  // this seek's decoded frame and the new SVG pose still gets a layout tick.
+  if (movingSvg) return same && 'svg-video';
   return same ? 'video-only' : true;
 };
 

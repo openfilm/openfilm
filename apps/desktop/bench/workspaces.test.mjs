@@ -2,13 +2,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { chromium } from 'playwright-core';
+import { chromium, _electron as electron } from 'playwright-core';
 import { filmHtml } from '../../../plugins/film/lib/film-doc.mjs';
 import { readSessions, saveSessions, saveTurn } from '../src/chat-store.mjs';
-import { inStudio, launch, prepare, quit, waitForCdp } from './app.mjs';
+import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
+import { DESKTOP, benchDir, inStudio, launch, prepare, quit, waitForCdp } from './app.mjs';
 
 async function until(read, ms = 30_000) {
   const end = Date.now()+ms;
@@ -435,7 +437,9 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     const run = await until(async () => JSON.parse(await readFile(join(dir, 'home', 'run.json'), 'utf8')));
     /* Switch once from the home page. inStudio would force Studio again when Chat loads its preview frames. */
     const home = await until(async () => context.pages().find(page => page.url().startsWith(run.origin)));
-    await home.locator('[data-first="welcome"]').press('Escape');
+    /* `prepare` leaves the window's settings of someone who used the app before: the welcome is not for them */
+    await home.locator('[data-chat-home-page]').waitFor();
+    assert.equal(await home.locator('[data-first]').count(), 0);
     await home.locator('[data-app-mode-option="studio"]').click();
     await home.locator('[data-app-mode="studio"]').waitFor();
     const checkStart = async pane => {
@@ -576,9 +580,9 @@ test('desktop sidebar folds, reorders and returns pinned chats, and shows reply 
     assert.deepEqual(reordered.slice(0, 2), [secondListed, firstListed]);
     await sidebar.locator('[data-app-mode-option="chat"]').click();
     await sidebar.locator('[data-app-mode="chat"]').waitFor();
-    const assets = page.locator('#of-chat').getByRole('button', { name: 'Library', exact: true }).and(page.locator('.openfilm-composer-tool'));
+    const assets = page.locator('#of-chat').getByRole('button', { name: 'Assets', exact: true }).and(page.locator('.openfilm-composer-tool'));
     await assets.locator('[data-library-icon]').waitFor();
-    assert.equal(await assets.innerText(), '', 'the Chat composer Library button shows only the icon');
+    assert.equal(await assets.innerText(), '', 'the Chat composer Assets button shows only the icon');
     assert.deepEqual(await projectOrder(), reordered, 'Chat keeps the project order dragged in Studio');
     assert.equal(await firstRow.getAttribute('aria-current'), 'page');
     assert.equal(await secondRow.getAttribute('aria-current'), null);
@@ -897,7 +901,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     // The chat's … menu places the assets: above the chat, the column split in two, the same in every workbench.
     const more=page.locator('[data-conversation-more]');
     const pick=async name=>{await more.click();await page.getByRole('menuitem',{name,exact:true}).click();};
-    await pick('Show Assets above the chat');
+    await pick('Show the Assets above the chat');
     await lib.waitFor();
     assert.equal(await chat.getAttribute('data-assets-open'),null,'the whole conversation still shows, under the assets');
     assert.equal(await chat.locator('.workspace-chat-divider').isVisible(),true,'the chat keeps its own divider');
@@ -905,8 +909,8 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     const apart=await lib.boundingBox(),beside=await chat.boundingBox();
     assert.ok(Math.abs(apart.width-beside.width)<=1,'the assets as wide as the chat, above it');
     assert.equal(await lib.getByRole('button',{name:'Dock left',exact:true}).count(),0);
-    const navigation=await lib.locator('[data-studio-library] nav').first().boundingBox();
-    assert.ok(navigation.y-apart.y<3,'no extra header above the original categories');
+    const navigation=await lib.locator('[data-film-kind="film"]').first().boundingBox();
+    assert.ok(navigation.y-apart.y<56,`the kinds of assets at the top of the pane (${navigation.y-apart.y})`);
     await chooseMode(page, 'canvas');
     assert.equal(page.url(), currentProject, 'opening a plugin keeps the same project selected');
     await page.waitForFunction(()=>document.querySelector('[data-studio-canvas]')?.dataset.canvasReady==='1');
@@ -921,7 +925,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     await chooseMode(page, 'cut');
     await history.waitFor();
     assert.deepEqual(await lib.boundingBox(),apart);
-    await pick('Show Assets in the chat');
+    await pick('Show the Assets in the chat');
     await page.waitForFunction(()=>document.getElementById('of-chat')?.hasAttribute('data-assets-open'));
     await page.evaluate(()=>window.openfilmHost.panel.setAssetsOpen(false));
     await lib.waitFor({state:'hidden'});
@@ -937,7 +941,7 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
     }
     await assertDarkChatFrame(page);
     await pick('Move chat to the left');
-    await pick('Show Assets above the chat');
+    await pick('Show the Assets above the chat');
     const besideChat=()=>page.waitForFunction(()=>{const chat=document.getElementById('of-chat').getBoundingClientRect(),lib=document.querySelector('[data-workspace-library]')?.getBoundingClientRect(),view=document.querySelector('[data-viewer-pane]')?.getBoundingClientRect();
       return lib&&view&&!document.getElementById('of-chat').hasAttribute('data-workspace-bounds')&&Math.abs(lib.left-chat.left)<=1&&Math.abs(lib.bottom-chat.top)<=1&&view.left>=chat.right-1;});
     await besideChat();
@@ -969,6 +973,69 @@ test('desktop Cut keeps its docked panels and Canvas has a simpler toolbar', { t
   } finally {
     await browser?.close();if(app)await quit(app.child);
     await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+  }
+});
+
+test('a failed project offers to skip preview once and can reopen while Studio retries a slow read', { timeout: 90_000 }, async () => {
+  const dir = benchDir('page-failure');
+  const release = Promise.withResolvers();
+  let app;
+  try {
+    prepare(dir);
+    const { PATH } = await loginShellEnvironment();
+    app = await electron.launch({
+      executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP], cwd: DESKTOP,
+      env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
+    });
+    const context = app.context();
+    const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
+    await inStudio(context, run.origin);
+    const home = await until(async () => context.pages().find(p => p.url().startsWith(run.origin)));
+    await home.locator('[data-chat-home-page]').waitFor();
+    const response = await fetch(`${run.origin}/api/projects`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
+      body: JSON.stringify({ name: 'Slow film' }),
+    });
+    assert.ok(response.ok);
+    const { project: { id } } = await response.json();
+
+    // Fail the document twice. Choose the suggested recovery once, then dismiss.
+    await app.evaluate(({ dialog, session }, id) => {
+      globalThis.failures = [];
+      dialog.showMessageBox = async (_window, { buttons, cancelId, detail }) => {
+        globalThis.failures.push({ buttons, cancelId, detail });
+        return { response: globalThis.failures.length === 1 ? 0 : cancelId };
+      };
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['http://127.0.0.1/open*'] }, ({ url }, done) => {
+        done({ cancel: new URL(url).searchParams.get('to') === '/projects/' + id });
+      });
+    }, id);
+    const open = () => home.evaluate(id => window.openfilmNative.tabs.open(id), id);
+    await open();
+    const [first, second] = await until(() => app.evaluate(() => globalThis.failures.length >= 2 && globalThis.failures));
+    assert.equal(first.buttons.length, 2);
+    assert.deepEqual(second.buttons, [first.buttons[first.cancelId]]);
+    assert.equal(second.cancelId, 0);
+    assert.notEqual(second.detail, first.detail);
+    assert.equal(await home.evaluate(async () => (await window.openfilmNative.tabs.list()).tabs[0].active), false);
+
+    // Let the document load but hold the project read until its retry screen actually replaces Home.
+    await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null));
+    await context.route(`**/api/projects/${id}`, async route => { await release.promise; await route.continue(); });
+    await home.evaluate(() => { window.openfilmNative.tabs.onCovered(() => { window.covered = true; }); });
+    await open();
+    const page = await until(async () => context.pages().find(p => new URL(p.url()).pathname === '/projects/' + id));
+    await page.locator(`[data-project-opening="${id}"]`).waitFor({ state: 'attached' });
+    await until(() => home.evaluate(() => window.covered));
+    assert.equal(await page.locator('[data-project-navigation-ready]').count(), 0);
+    release.resolve();
+    await page.locator(`[data-project-navigation-ready="${id}"]`).waitFor();
+    assert.equal(await page.evaluate(async () => (await window.openfilmNative.hello()).previewPaused), true);
+    assert.equal(await app.evaluate(() => globalThis.failures.length), 2);
+  } finally {
+    release.resolve();
+    await app?.close();
+    await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
   }
 });
 

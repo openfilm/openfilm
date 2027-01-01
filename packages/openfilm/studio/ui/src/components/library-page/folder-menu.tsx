@@ -3,8 +3,10 @@
  * (FolderRow) and from its page, by the button beside its name. And how it is drawn, in the colour it was given.
  */
 import * as React from 'react';
-import { FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react';
-import { useT } from '@/i18n';
+import { FolderMinus, FolderOpen, FolderPlus, MoreHorizontal, Palette, Pencil, Trash2, Upload } from 'lucide-react';
+import { askShare } from '@/lib/community-share';
+import { currentLanguage, useT } from '@/i18n';
+import { spaceWord } from '@/i18n/library-files';
 import { folderIsAt, unfoldFolder } from '@/lib/library-column';
 import { folderOf, folderPlace, librarySpot, showLibrarySpot } from '@/lib/library-kinds';
 import { FOLDER_COLORS, relOf, shelfActions, useLibraryPlaces, type FolderColor } from '@/lib/library-places';
@@ -49,6 +51,7 @@ export function folderEntries(t: (key: string) => string, { path, link }: { path
     ] },
     { id: 'in', icon: <FolderPlus size={14} />, label: t('libraryPage.newFolderIn'), disabled: away, onSelect: () => newFolderFor([], path, () => unfoldFolder(relOf(path), true)) },
     { id: 'reveal', icon: <FolderOpen size={14} />, label: t('exportTray.reveal'), disabled: away, onSelect: () => savedActions.reveal(path) },
+    { id: 'share-pack', icon: <Upload size={14} />, label: spaceWord(currentLanguage(), 'publishPack'), disabled: away, onSelect: () => askShare([path], 'media') },
     { id: 'line', separator: true },
     { id: 'trash', icon: link ? <FolderMinus size={14} /> : <Trash2 size={14} />, danger: !link, label: t(link ? 'libraryPage.letGoOf' : 'libraryPage.trash'), onSelect: () => throwFolder(path) },
   ];

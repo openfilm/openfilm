@@ -15,8 +15,9 @@ export function beginFilm(words = '') {
   sideHistory.open({ page: 'home' });
 }
 
-export function Participation({ en, title, close, children, ink = false, headingAction }: {
-  en: boolean; title: string; close: () => void; children: ReactNode; ink?: boolean; headingAction?: ReactNode;
+/** `hold`: something is being made or written here, so a stray click beside it or an Escape does not throw it away; its X does. */
+export function Participation({ en, title, close, children, ink = false, headingAction, className = '', hold = false }: {
+  en: boolean; title: string; close: () => void; children: ReactNode; ink?: boolean; className?: string; headingAction?: ReactNode; hold?: boolean;
 }) {
   const words = participationLabels(en);
   const ref = useRef<HTMLDialogElement>(null);
@@ -25,8 +26,10 @@ export function Participation({ en, title, close, children, ink = false, heading
     el.showModal();
     return () => el.close();
   }, []);
-  return <dialog {...festivalModal} className={styles.dialog} lang={en ? 'en' : 'zh-CN'} data-ink={ink || undefined}
-    ref={ref} aria-label={title} onCancel={close} onClick={e => {
+  return <dialog {...festivalModal} className={styles.dialog + ' ' + className} lang={en ? 'en' : 'zh-CN'} data-ink={ink || undefined}
+    ref={ref} aria-label={title} onCancel={e => { if (hold) e.preventDefault(); else close(); }}
+    onKeyDown={e => { festivalModal.onKeyDown(e); if (hold && e.key === 'Escape') e.preventDefault(); }} onClick={e => {
+      if (hold) return;
       const rect = e.currentTarget.getBoundingClientRect();
       if (e.target === ref.current && (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom)) close();
     }}>

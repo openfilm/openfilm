@@ -10,6 +10,7 @@ import { dirname } from 'node:path';
 import { setImmediate as breath } from 'node:timers/promises';
 import { keepWords } from 'openfilm/kernel/i18n/page-keep';
 import { pageKeeping, settingsOf } from 'openfilm/kernel/page-keep';
+import { signingIn } from './browser-signin.mjs';
 
 /** The world of a page these functions run in: neither the page's nor the one agents' reading runs in (browser-drive.mjs). */
 export const KEEP_WORLD = 1078;
@@ -40,7 +41,7 @@ export function inPage(page) {
   for (const event of ['did-navigate', 'render-process-gone', 'destroyed']) page.on(event, turn);
   return async (fn, ...args) => {
     const here = gone, given = args.map(inCode).join(',');
-    const call = (/** @type {string} */ code) => (page.isDestroyed() ? null : Promise.race([page.executeJavaScriptInIsolatedWorld(KEEP_WORLD, [{ code }], false), here]).catch(() => null));
+    const call = (/** @type {string} */ code) => (page.isDestroyed() || signingIn.has(page) ? null : Promise.race([page.executeJavaScriptInIsolatedWorld(KEEP_WORLD, [{ code }], false), here]).catch(() => null));
     if (!fn.name) return call(`(${fn})(${given})`);
     const name = inCode(fn.name);
     const named = `(() => { const one = globalThis.openfilmPage?.[${name}]; return one ? one(${given}) : ${inCode(NOT_THERE)}; })()`;
@@ -123,7 +124,11 @@ export const keepingOf = ({ page, images, settings, language, dark, library, pic
   ask: library.ask,
   boards: true,
   picture,
-  shoot: async () => { if (page.isDestroyed()) return null; const shot = await page.capturePage().catch(() => null); return shot && !shot.isEmpty() ? shot : null; },
+  shoot: async () => {
+    if (page.isDestroyed() || signingIn.has(page)) return null;
+    const shot = await page.capturePage().catch(() => null);
+    return shot && !shot.isEmpty() && !signingIn.has(page) ? shot : null;
+  },
   cut: (shots, box) => cutOut(images, shots, box),
   words: () => keepWords(language()),
   theme: () => (dark() ? 'dark' : 'light'),

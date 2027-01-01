@@ -19,11 +19,17 @@ test('each event has a title, subtitle, brief and a valid related link in both f
   }
 });
 
-test('referral messages and instructions do not promise a separate model offer that can pause', () => {
+test('referral messages and instructions explain attribution without promising a model offer that can pause', () => {
   for (const en of [true, false]) {
     const draft = festivalLabels(en).inviteDraft;
     const brief = briefFor('invite', en);
-    assert.match(draft, /23:59/);
+    for (const text of [draft, brief.instructions[0][1]]) {
+      assert.match(text, en ? /same browser/i : /同一浏览器/);
+      assert.match(text, en ? /1 hour/ : /1 小时/);
+      assert.match(text, en ? /primary email/ : /主邮箱/);
+      assert.match(text, en ? /invitation check/ : /邀请确认/);
+    }
+    assert.match(draft, en ? /Jan 10 at 23:59 \(UTC\+8\)/ : /北京时间 1 月 10 日 23:59/);
     assert.doesNotMatch([draft, brief.intro, ...brief.instructions.flat(), ...brief.answer].join(' '), /DeepSeek|免费|\bfree\b|unlimited/i);
   }
 });

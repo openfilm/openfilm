@@ -430,6 +430,7 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     open: (text) => ipcRenderer.invoke('desktop:browser:open', { text: typeof text === 'string' ? text : null }),
     go: (id, text) => ipcRenderer.invoke('desktop:browser:go', { id, text: String(text) }),
     openWith: (id, destination) => ipcRenderer.invoke('desktop:browser:open-with', { id, destination }),
+    menu: (id) => ipcRenderer.invoke('desktop:browser:menu', { id }),
     close: (id) => ipcRenderer.invoke('desktop:browser:close', { id }),
     closeTabs: () => ipcRenderer.invoke('desktop:browser:close-tabs'),
     select: (id) => ipcRenderer.invoke('desktop:browser:select', { id }),

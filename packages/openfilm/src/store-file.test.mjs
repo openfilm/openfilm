@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import fs, { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { setSharedPrefs } from './locations.mjs';
+import { setSharedPrefs, sharedPref } from './locations.mjs';
 import { readStoreSync } from './store-file.mjs';
 
 test('a store that is not there is empty; one that cannot be read throws', (t) => {
@@ -77,13 +77,39 @@ test('plugin changes use one strict snapshot and keep other versions’ choices'
   assert.deepEqual(JSON.parse(read(at, 'utf8')), before);
 });
 
-test('a damaged preferences file is never reset by a change', (t) => {
+test('a damaged preferences file is kept beside the sound one a change writes: it does not refuse every change for good', (t) => {
   const home = mkdtempSync(join(tmpdir(), 'openfilm-damaged-prefs-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const at = join(home, 'prefs.json');
-  for (const damaged of ['{"plugins":', 'null', '[]']) {
+  for (const damaged of ['{"plugins":', 'null', '[]', '', '\0'.repeat(40)]) {
+    for (const file of readdirSync(home)) rmSync(join(home, file));
     writeFileSync(at, damaged);
-    assert.throws(() => setSharedPrefs({ autoClean: true }, home));
-    assert.equal(readFileSync(at, 'utf8'), damaged);
+    setSharedPrefs({ autoClean: true }, home);
+    setSharedPrefs({ theme: 'dark' }, home);
+    assert.deepEqual(JSON.parse(readFileSync(at, 'utf8')), { autoClean: true, theme: 'dark' });
+    const aside = readdirSync(home).filter((file) => file.startsWith('prefs.json.damaged-'));
+    assert.equal(aside.length, 1, 'kept once');
+    assert.equal(readFileSync(join(home, aside[0]), 'utf8'), damaged);
   }
+});
+
+test('a damaged preferences file no copy can be kept of is left as it is', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-damaged-prefs-'));
+  const at = join(home, 'prefs.json');
+  writeFileSync(at, '{"plugins":');
+  t.mock.method(fs, 'copyFileSync', () => { throw Object.assign(new Error('no room'), { code: 'ENOSPC' }); });
+  syncBuiltinESMExports();
+  t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); rmSync(home, { recursive: true, force: true }); });
+  assert.throws(() => setSharedPrefs({ autoClean: true }, home), { code: 'ENOSPC' });
+  assert.equal(readFileSync(at, 'utf8'), '{"plugins":');
+});
+
+test('preferences an editor saved with a byte order mark are read and kept', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'openfilm-bom-prefs-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  writeFileSync(join(home, 'prefs.json'), '\uFEFF{"projectsFolder":"/films"}');
+  assert.equal(sharedPref('projectsFolder', home), '/films');
+  setSharedPrefs({ autoClean: true }, home);
+  assert.deepEqual(JSON.parse(readFileSync(join(home, 'prefs.json'), 'utf8')), { projectsFolder: '/films', autoClean: true });
+  assert.deepEqual(readdirSync(home), ['prefs.json']);
 });

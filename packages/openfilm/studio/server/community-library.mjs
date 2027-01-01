@@ -20,6 +20,7 @@
  * come for a while (STALL_MS), not after a fixed time: a long piece of music on a slow line is still coming.
  */
 import { wordsOf } from './community-words.mjs';
+import { restoreFootage } from './community-footage.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -102,7 +103,7 @@ let last = '';
 let checked = 0;
 /** the reading under way began from a kept catalog (nobody waits for it) */
 let keptFirst = false;
-/** @type {Promise<void> | null} */
+/** @type {Promise<boolean> | null} */
 let refreshing = null;
 
 /**
@@ -272,7 +273,7 @@ function decode(json) {
     if (listed) pack.items = listed.items.map((/** @type {string} */ x) => pack.items.find((it) => it.includes(`/${x}-v`))).filter(Boolean);
   }
   result.packs = result.packs.filter((p) => p.items.length);
-  return result;
+  return restoreFootage(result);
 }
 
 const SLUG2 = /^[a-z0-9_]+(?:-[a-z0-9_]+)*$/;
@@ -409,7 +410,7 @@ function decodeV2(json, shardOf, gone = []) {
     const tune = item.uses?.map((u) => byName.get(u)).find((it) => it?.cat === 'music');
     if (tune) item.music = tune.id;
   }
-  return result;
+  return restoreFootage(result);
 }
 
 /**
@@ -452,7 +453,14 @@ function decodePack(entry, shardOf, result, seen, ids) {
       const items = [...new Set(sec.items.map((/** @type {unknown} */ i) => placeOf.get(String(i))).filter((/** @type {string | undefined} */ i) => i !== undefined))];
       return items.length ? [{ id: sec.id, name: sec.name, items }] : [];
     });
-    if (sections.length > 1 && new Set(sections.map((sec) => sec.id)).size === sections.length) pack.sections = sections;
+    // A lone media folder still separates its files from those at the top of the pack.
+    // For other items the pack itself is the only group left.
+    if (sections.length === 1) {
+      const places = new Set(sections[0].items);
+      if ([...placeOf].some(([cid, place]) => cid.startsWith('media/') && places.has(place))) pack.sections = sections;
+    } else if (sections.length > 1 && new Set(sections.map((sec) => sec.id)).size === sections.length) {
+      pack.sections = sections;
+    }
   }
   return pack;
 }
@@ -605,12 +613,14 @@ function readV1Kept() {
 /**
  * The catalog read again, at most once a minute (sooner while there is none at all): v2 from the Community; without it there, the v2 this computer has
  * (kept, or come with OpenFilm); without that, v1. A failed refresh leaves the previously verified catalog as it is.
+ * @param {boolean} [force] An explicit refresh waits for a live reading, sharing one already in progress.
+ * @returns {Promise<boolean>} True when this call waited for a successful live reading, even when nothing changed.
  */
-export function refreshCommunity() {
-  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve();
+export function refreshCommunity(force = false) {
+  if (process.env.NODE_TEST_CONTEXT && !process.env.OPENFILM_COMMUNITY_LIBRARY_URL) return Promise.resolve(false);
   /* read again behind a kept one (the first reading): nobody waits for the network for what is here already */
-  if (refreshing) return keptFirst ? Promise.resolve() : refreshing;
-  if (Date.now() - checked < (communityHere() ? REFRESH : REFRESH_NONE)) return Promise.resolve();
+  if (refreshing) return keptFirst && !force ? Promise.resolve(false) : refreshing;
+  if (!force && Date.now() - checked < (communityHere() ? REFRESH : REFRESH_NONE)) return Promise.resolve(false);
   /* nothing read yet: what this computer kept from the last time, at once (the network read behind it); so the packs
      are there from the start and never gone while a slow network answers or does not */
   const first = !catalog.files.size && !checked && (readV2Kept() || readV1Kept());
@@ -619,11 +629,14 @@ export function refreshCommunity() {
     try {
       let live = false;
       try { live = await readV2Live(); } catch { live = false; }
-      if (!live && catalog.version !== 2 && !readV2Kept()) await readV1Live();
-    } catch { /* offline: what was read before stays */ }
+      if (live) return true;
+      if (catalog.version === 2 || readV2Kept()) return false;
+      await readV1Live();
+      return true;
+    } catch { return false; /* offline: what was read before stays */ }
     finally { checked = Date.now(); refreshing = null; keptFirst = false; }
   })();
-  return first ? Promise.resolve() : refreshing;
+  return first && !force ? Promise.resolve(false) : refreshing;
 }
 
 /** The reading under way, if any, done (a kept catalog is read at once and the network behind it: for the tests). */

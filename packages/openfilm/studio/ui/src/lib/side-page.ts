@@ -57,6 +57,16 @@ export function useSidePageShown(): boolean {
   return React.useSyncExternalStore((listener) => { shownListeners.add(listener); return () => { shownListeners.delete(listener); }; }, () => shown);
 }
 
+/** Window capture runs before the file browser and its preview, even when the editor is inert.
+ * A project can also stay mounted behind another project or workbench. */
+export function projectTakesKey(event: KeyboardEvent, surface?: HTMLElement | null): boolean {
+  if (shown || event.defaultPrevented || event.isComposing) return false;
+  if (surface !== undefined && (!surface || surface.closest('[inert]') || !surface.getClientRects().length)) return false;
+  // Both the file library beside a project and the docked browser own Space while focused.
+  if (event.key === ' ' && (event.target as Element | null)?.closest?.('[data-browsing-files], [data-files-browser]')) return false;
+  return !document.querySelector('[data-asset-viewer][aria-modal="true"]');
+}
+
 /* The sidebar's New chat uses the project's own composer across the workspace. The editor and
    chat have separate React roots in this window. Only the explicit request is full width, never
    a blank conversation restored with a project. It does not change the saved panel layout. */

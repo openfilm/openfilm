@@ -779,6 +779,14 @@
     "close": "关闭"
   },
   "exportTray": {
+    "compositionRoutes": {
+      "native": "原生合成",
+      "layers": "图层合成",
+      "direct": "直接读取素材",
+      "saved": "已渲染片段",
+      "browser": "浏览器渲染",
+      "grade": "{name} 调色"
+    },
     "encoderReasons": {
       "rateSoftware": "在 macOS 上，自动模式使用软件编码来限制码率。",
       "required": "仅使用苹果硬件编码，禁止软件回退。",

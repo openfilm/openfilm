@@ -8,8 +8,9 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { activityPicture, inLanguage, openActivity, type Activity } from '@/lib/activities';
 import { loadActivityCover } from '@/lib/activity-cover';
-import { useFestival, showFestival } from '../festival/campaign';
-import { firstEditionsLast } from '../festival/catalog';
+import { type useFestival, showFestival } from '../festival/campaign';
+import { firstEditionsLast, outsideFestival } from '../festival/catalog';
+import { communityOpen, type Phase } from '../festival/schedule';
 import { contestIds } from '../festival/prizes';
 import { FestivalSlide } from '../festival/FestivalArt';
 import { ActivityTitle } from '../library/ActivityCards';
@@ -21,21 +22,27 @@ const ROTATION_MS = 6000, MOST = 5, ENDED = 3;
 const series = (id: string) => id.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/-?\d+$/, '');
 /** Those there is a card for; `order`: the ones the console put on the home, first to last, each with its later editions. */
 export const onHome = (all: readonly Activity[], order: readonly string[] | null = null): readonly Activity[] => {
-  const on = all.filter((one) => one.running), put = [...new Set((order ?? []).flatMap((id) => on.filter((one) => one.id === id || series(one.id) === series(id))))], running = put.length ? put : on;
-  return running.length ? running.sort(firstEditionsLast).slice(0, MOST) : all.slice(0, ENDED);
+  const on = all.filter((one) => one.running && one.state === 'on'), put = [...new Set((order ?? []).flatMap((id) => on.filter((one) => one.id === id || series(one.id) === series(id))))], running = put.length ? put : on;
+  return running.length ? running.sort(firstEditionsLast).slice(0, MOST) : all.filter(one => one.state === 'over').slice(0, ENDED);
 };
 
-export function ActivityDeck({ activities: cards }: { activities: readonly Activity[] }) {
+/** Home reserves space only for slides it can show. Judging stays in the Events tab. */
+export function homeSlides(all: readonly Activity[], order: readonly string[] | null, festival: ReturnType<typeof useFestival>) {
+  const { visible, selected, phase, freeChat, sale } = festival;
+  if (!visible) return onHome(all, order);
+  const cards = onHome(all.filter(item => outsideFestival(item) && communityOpen(item, selected)), order);
+  if (phase === 'review') return cards;
+  const edition = phase === 'payout' || phase === 'ended'
+    ? contestIds : ['film', 'whale', ...(freeChat ? ['free'] : []), ...(sale ? ['sale'] : []), 'contribute', 'invite'];
+  return [...edition, ...cards];
+}
+
+export function ActivityDeck({ slides, phase }: { slides: readonly (Activity | string)[]; phase: Phase }) {
   const t = useT(), language = useLanguage();
   const deck = React.useRef<HTMLElement>(null);
-  const { visible, phase, freeChat, sale } = useFestival();
-  const festival = visible ? (['review', 'payout', 'ended'].includes(phase)
-    ? contestIds : ['film', 'whale', ...(freeChat ? ['free'] : []), ...(sale ? ['sale'] : []), 'contribute', 'invite']) : null;
-  // Lead with the festival, followed by the community cards selected for Home.
-  const slides = festival ? [...festival, ...cards] : cards;
   const count = slides.length;
   // The parent rebuilds the array on render. Only restart loading if the actual set of picture URLs changes.
-  const sources = cards.filter(card => card.picture).map(activityPicture).join(' ');
+  const sources = slides.flatMap(card => typeof card !== 'string' && card.picture ? [activityPicture(card)] : []).join(' ');
   const [covers, setCovers] = React.useState<Record<string, string>>({});
   React.useEffect(() => {
     const stops = sources.split(' ').filter(Boolean).map(src =>
@@ -136,7 +143,7 @@ export function ActivityDeck({ activities: cards }: { activities: readonly Activ
             <span key={position + offset} aria-hidden={offset !== 0} className={styles.slide} data-over={card.running ? undefined : ''}
               style={{ transform: `translateX(${offset * 100}%)` }}>
               {cover ? <img src={cover} alt="" draggable={false} /> : null}
-              <ActivityTag>{t(card.running ? 'activity.creative' : card.state === 'judging' ? 'activity.judging' : 'activity.over')}</ActivityTag>
+              <ActivityTag>{t(card.running ? 'activity.creative' : 'activity.over')}</ActivityTag>
               <span className={styles.copy}><strong><ActivityTitle activity={card} lines /></strong>{note ? <span>{note}</span> : null}</span>
             </span>
           );

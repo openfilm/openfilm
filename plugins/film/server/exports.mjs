@@ -1941,16 +1941,19 @@ const STOP_WAIT_MS = 8000;
  * `captions(root)`: a film's subtitle cues and the person's style for them, `tracks` when they are its caption tracks
  * (captions.mjs by default).
  * `drafts(app)`: 剪映's or CapCut's drafts folder, where its draft goes (null: the exports folder); this computer's by default.
- * @param {{ onChange?: (job: ExportJob) => void, captions?: (root: string, options?: { timelineOnly?: boolean, timeline?: string }) => Promise<{ cues: Cue[], style: SubtitleStyle, tracks?: boolean }>,
+ * `onTemporary`: a private film began or is over (rendered, and used), which is in no list.
+ * @param {{ onChange?: (job: ExportJob) => void, onTemporary?: (project: { id: string, path: string }, id: string, active: boolean) => void, captions?: (root: string, options?: { timelineOnly?: boolean, timeline?: string }) => Promise<{ cues: Cue[], style: SubtitleStyle, tracks?: boolean }>,
  *   waitForFfmpeg?: (signal: AbortSignal) => Promise<void>, probeConcurrency?: number, drafts?: (app: 'jianying' | 'capcut') => string | null }} [options]
  */
-export function createExports({ onChange = () => {}, captions = subtitlesForExport, drafts = defaultDrafts, waitForFfmpeg, probeConcurrency } = {}) {
+export function createExports({ onChange = () => {}, onTemporary = () => {}, captions = subtitlesForExport, drafts = defaultDrafts, waitForFfmpeg, probeConcurrency } = {}) {
   /** @type {ExportJob[]} */
   const jobs = [];
   // A requested selection preview shares the normal render slot. Its temporary movie is consumed
   // by its request and never appears in the delivery tray, completion notifications or export log.
   /** @type {WeakMap<ExportJob, (job: ExportJob) => void>} */
   const previews = new WeakMap();
+  /** The private films being made or used. @type {Set<number>} */
+  const temporaries = new Set();
   /** @type {WeakMap<ExportJob, () => void>} Only the current render attempt can receive a seek hint. */
   const seekHints = new WeakMap();
   const repeatSession = randomUUID();
@@ -2111,9 +2114,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     }
     Object.assign(job, change);
     const preview = previews.get(job);
-    if (preview) {
-      if (job.status === 'done' || job.status === 'failed' || job.status === 'cancelled') preview(job);
-    } else onChange({ ...job, outputs: [...job.outputs] });
+    if (preview) preview(job);
+    else onChange({ ...job, outputs: [...job.outputs] });
   };
 
   const phase = (/** @type {ExportJob} */ job, /** @type {ExportPhase} */ phase) => {
@@ -2280,8 +2282,9 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         let switched = false;
         try {
           const result = await render([target, ...range], { ...opts, ...routes, ...(reuse ? { repeatScope: repeatSession + '/' + job.project } : {}),
-            /* a look at a range, on the way to exporting it: one browser, beside the editor */
-            ...(previews.has(job) ? { workers: 1 } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), ...start, out, signal,
+            /* a look at a range, on the way to exporting it: one browser, beside the editor. A whole film made for a
+               private screening is drawn as any export is */
+            ...(previews.has(job) && job.ask.range ? { workers: 1 } : {}), ...(job.ask.ranges ? { ranges: job.ask.ranges } : {}), ...start, out, signal,
             onProgress: frames(job, share, job.framesDone),
             onSeekHint: (/** @type {(() => void) | null} */ send) => send ? seekHints.set(job, send) : seekHints.delete(job),
             /* the work before the first frame (opening the film, looking at how to make it): the start of the bar */
@@ -4756,12 +4759,24 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         range, fps, frame, fill, audio, encoderMode: request.encoderMode, hardware: request.hardware, ...(pictureCaptions === undefined ? {} : { captions: pictureCaptions }),
         ...(burnSubtitles === undefined ? {} : { burnSubtitles }), ...(loudness === undefined ? {} : { loudness }),
         ...(cover === undefined ? {} : { cover }), ...(samples === undefined ? {} : { samples }), ...(shutter === undefined ? {} : { shutter }) });
+      return this.temporaryVideo(project, () => ask, revision, signal, consume);
+    },
+    /**
+     * A private movie for one request. The preview and screening use the same queue, snapshot and cleanup.
+     * @param {{id: string, name: string, path: string}} project @param {(timeline: string) => ExportAsk} settings
+     * @param {string | undefined} revision @param {AbortSignal} signal
+     * @param {(file: string) => Promise<void>} consume @param {(fraction: number) => void} [progress]
+     */
+    async temporaryVideo(project, settings, revision, signal, consume, progress) {
       if (closing) throw new ExportError('Studio is closing', 503);
       signal.throwIfAborted();
       const order = ++received;
       const control = new AbortController();
       const active = AbortSignal.any([signal, control.signal]);
       preparing.set(order, { project: project.id, abort: control });
+      /* until its file was used too: the upload of a screening is work as its render is */
+      temporaries.add(order);
+      if (progress) onTemporary(project, String(order), true);
       /** @type {ExportJob | undefined} */
       let job;
       /** @type {string | undefined} */
@@ -4774,11 +4789,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       try {
         const timeline = await readSnapshot(project.path, revision, active);
         if (timeline === undefined) throw new ExportError('This project has no film yet.', 409, 'no-film');
+        active.throwIfAborted();
+        const ask = checked(settings(timeline));
+        if (ask.kind !== 'video') throw new ExportError('Choose a video.');
         dir = await mkdtemp(join(tmpdir(), 'openfilm-selection-'));
         active.throwIfAborted();
         const folder = dir;
         const completed = new Promise(/** @param {(job: ExportJob) => void} resolve */ (resolve) => {
-          job = queue(project, ask, folder, undefined, timeline, undefined, order, undefined, resolve);
+          job = queue(project, ask, folder, undefined, timeline, undefined, order, undefined, (current) => {
+            if (current.status === 'waiting' || current.status === 'running') progress?.(current.progress);
+            else resolve(current);
+          });
         });
         preparing.delete(order);
         next();
@@ -4790,7 +4811,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         active.removeEventListener('abort', cancel);
         preparing.delete(order);
         if (job) { const slot = jobs.indexOf(job); if (slot >= 0) jobs.splice(slot, 1); }
-        if (dir) await rm(dir, { recursive: true, force: true });
+        /* never in place of the result: a file still held (Windows) is tried again, then left to the temporary folder */
+        if (dir) await tidy(dir);
+        temporaries.delete(order);
+        if (progress) onTemporary(project, String(order), false);
         next();
       }
     },
@@ -4842,7 +4866,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       if (job) seekHints.get(job)?.();
     },
     /** Whether an export is being prepared, waiting or running. @param {string} [id] */
-    busy: (id) => id === undefined ? preparing.size > 0 || work.size > 0
+    busy: (id) => id === undefined ? preparing.size > 0 || work.size > 0 || temporaries.size > 0
       : [...preparing.values()].some((request) => request.project === id)
         || jobs.some((job) => job.project === id && (job.status === 'waiting' || job.status === 'running')),
     /**

@@ -2272,6 +2272,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
           zoomOnPinch
           zoomOnScroll={false}
           panOnDrag={tool === 'hand' ? true : [1, 2]}
+          /* React Flow listens on window, including while the board is kept behind the editor. */
+          panActivationKeyCode={shown && front ? 'Space' : null}
           selectionOnDrag={tool === 'select'}
           selectionMode={SelectionMode.Partial}
           onSelectionStart={() => {

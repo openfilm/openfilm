@@ -7,6 +7,7 @@ import { BRINGS, chooseMaterialFiles, materialFiles } from '@/lib/material-files
 import { savedActions } from '@/lib/saved';
 import { gradeOfCube } from '../../../../../src/color/cube-grade.mjs';
 import { pageProblem } from '../../../../../src/own-page.mjs';
+import { droppedMedia } from '../library/media-pack-files';
 import { dropIn, nameIn } from './own-files';
 import { showPart } from './parted';
 import { bareName } from './things';
@@ -34,18 +35,40 @@ async function looked(kind: Material, path: string): Promise<boolean> {
   } catch { return false; }
 }
 export async function bringMaterial(kind: Material, folder = false): Promise<void> {
-  const way = BRINGS[kind];
-  if (!way) return;
-  const words = materialWords();
+  if (!BRINGS[kind]) return;
   const chosen = await chooseMaterialFiles(folder).catch(() => { sayError(lookup('libraryPage.failed')); return null; });
   if (chosen === 'no-dialog') { sayError(lookup('media.noDialog')); return; }
   if (!chosen) return;
+  await importMaterial(kind, chosen, folder);
+}
+
+/** Use the same file checks and destination for dropped folders, pasted files and the picker. */
+export async function dropAudio(kind: 'music' | 'sound', data: DataTransfer): Promise<void> {
+  const batch = await droppedMedia(data, 'library').catch(() => null);
+  if (!batch) { sayError(lookup('libraryPage.failed')); return; }
+  const unreadable = batch.skipped.filter(entry => entry.reason === 'unreadable').map(entry => entry.path);
+  await importMaterial(kind, batch.files, true, unreadable);
+}
+
+async function importMaterial(kind: Material, chosen: readonly File[], folder: boolean, unreadable: readonly string[] = []): Promise<void> {
+  const way = BRINGS[kind];
+  if (!way) return;
   const { good, left } = materialFiles(chosen, way.fits);
-  if (folder && !good.length && !left.length) { sayError(lookup('libraryPage.folderEmpty')); return; }
-  let landed: readonly string[] = [];
-  if (good.length) try { landed = await dropIn(good, [], await packOfKind(kind)); } catch { sayError(lookup('libraryPage.failed')); return; }
+  const reportFormats = () => sayError(fillIn(materialWords().notTaken, { names: left.slice(0, 3).join(', ') + (left.length > 3 ? ' …' : ''), formats: way.says }));
+  if (!good.length) {
+    if (unreadable.length) sayError(fillIn(lookup('libraryPage.joinFailedMany'), { n: unreadable.length + left.length }));
+    else if (left.length) reportFormats();
+    else if (folder) sayError(lookup('libraryPage.folderEmpty'));
+    return;
+  }
+  // Include skipped audio entries in the import result so a partial success keeps its count and Undo.
+  const audio = kind === 'music' || kind === 'sound';
+  let landed: readonly string[];
+  try { landed = await dropIn(good, [], await packOfKind(kind), audio ? [...unreadable, ...left] : []); } catch { sayError(lookup('libraryPage.failed')); return; }
   let kept = landed.length;
-  for (const path of landed) if (!await looked(kind, path)) { left.push(nameIn(path)); kept -= 1; await savedActions.unmake(path).catch(() => null); }
-  if (left.length) sayError(fillIn(words.notTaken, { names: left.slice(0, 3).join(', ') + (left.length > 3 ? ' …' : ''), formats: way.says }));
+  if (!audio) {
+    for (const path of landed) if (!await looked(kind, path)) { left.push(nameIn(path)); kept -= 1; await savedActions.unmake(path).catch(() => null); }
+    if (left.length) reportFormats();
+  }
   if (kept) showPart(kind, 'mine');
 }

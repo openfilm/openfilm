@@ -40,6 +40,17 @@ async function packed(root) {
   return { edit, text, clips, chains: clips.map((one) => chainOf(one.style).map(decodeURIComponent)) };
 }
 
+test('a timeline takes footage with literal braces in its file name when published (#1016)', async (t) => {
+  const path = 'assets/take-{{motion_0....mp4';
+  const original = film(`  <video id="take" src="../../${path}#t=1,3"></video>\n`);
+  const root = timeline(t, { [path]: 'video', 'timelines/Cut/film.html': original });
+  const { edit, clips } = await packed(root);
+  assert.equal(clips[0].src, 'linked/' + path);
+  assert.deepEqual(clips[0].time, [1, 3]);
+  assert.ok(edit.includes(clips[0].src));
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
+});
+
 test('every colour file of a graded clip goes with the film, however long its style is', async (t) => {
   const grade = `--of-lut: ${GRADE.map((path) => `url(${path})`).join(' ')}`;
   const root = timeline(t, { ...looks, 'timelines/Cut/film.html': film(clip('short', 0, grade), clip('long', 3, `${place.repeat(30)}${grade}`)) });

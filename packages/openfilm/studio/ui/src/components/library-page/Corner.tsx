@@ -23,6 +23,7 @@ import { useColumnText } from '@/i18n/library-columns';
 import { cell } from './cell';
 import { useColumn } from './column-here';
 import { useInfo } from './info-open';
+import { RightSidebarToggle } from './RightSidebarToggle';
 import { ColumnMark } from './asset-marks';
 import { useSubjectText } from '@/i18n/subject-pages';
 import { queryCell, useDesk } from './desk';
@@ -46,7 +47,6 @@ export function Corner({ field, placeholder, bare }: {
   const said = useSubjectText();
   const small = useLibraryPlace() === 'film';
   const info = useInfo();
-  const toggleLabel = words(info.open ? 'hideDetails' : 'showDetails');
   const columnWords = useColumnText();
   const room = roomMenuCell.use();
   const query = queryCell.use();
@@ -135,12 +135,7 @@ export function Corner({ field, placeholder, bare }: {
         {dialog}
       </div>
       {!small && info.available && (
-        <button type="button" className={css.icon} data-library-info-toggle="" data-keep-picked="" title={toggleLabel} aria-label={toggleLabel} aria-expanded={info.open} onClick={info.toggle}>
-          <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
-            <rect x="1.75" y="2.25" width="14.5" height="13.5" rx="3" />
-            <path d="M5.25 6.25h7.5M5.25 9h7.5M5.25 11.75h4.25" />
-          </svg>
-        </button>
+        <RightSidebarToggle data-library-info-toggle="" data-keep-picked="" open={info.open} onClick={info.toggle} />
       )}
     </>
   );

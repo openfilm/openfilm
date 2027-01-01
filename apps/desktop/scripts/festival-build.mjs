@@ -10,7 +10,7 @@ import { join } from 'node:path';
 export const FESTIVAL_FROM = '0.6.2';
 export const FESTIVAL_UNTIL = Date.parse('2027-01-25T00:00:00+08:00');
 
-/** Only the live festival asks the service whether it is open: with it off, and in the preview, that code is left out. */
+/** Only a live build can ask the service for the festival status, including from the retry button. */
 const LIVE = ['ny27-', 'festivalStatus'];
 /** The preview's made-up film (components/festival/sandbox.ts). */
 export const PREVIEW = 'example:demo/winter';
@@ -21,6 +21,12 @@ export function festivalRequired(version, now = Date.now()) {
   const [a, b] = [numbers(version), numbers(FESTIVAL_FROM)];
   const differs = a.findIndex((n, i) => n !== b[i]);
   return now < FESTIVAL_UNTIL && (differs < 0 || a[differs] > b[differs]);
+}
+
+/** Both Dev pages follow the release window by default. An explicit setting takes precedence.
+ * @param {Record<string, string | undefined>} env @param {string} version @param {number} [now] */
+export function devFestivalFlag(env, version, now) {
+  return env.VITE_OPENFILM_FESTIVAL_2027 ?? env.OPENFILM_FESTIVAL_2027 ?? (festivalRequired(version, now) ? '1' : '0');
 }
 
 /** Refuses settings no official build may have, before anything is built. @param {Record<string, string | undefined>} env @param {string} version @param {number} [now] */

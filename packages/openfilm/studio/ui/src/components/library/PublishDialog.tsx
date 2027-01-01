@@ -10,13 +10,14 @@ import { X } from 'lucide-react';
 import { useT } from '@/i18n';
 import styles from './PublishDialog.module.css';
 
-export function PublishDialog({ title, note, size = 'md', onClose, children, foot, tools, data }: {
+export function PublishDialog({ title, note, size = 'md', onClose, children, foot, tools, data, busy }: {
   title: string;
   /** a line under its name */
   note?: React.ReactNode;
   /** md: a list to pick from (560); lg: a player beside a list (1040); xl: a page to write (1120, as tall as it can be) */
   size?: 'md' | 'lg' | 'xl';
   onClose: () => void;
+  busy?: boolean;
   children: React.ReactNode;
   /** along its foot */
   foot?: React.ReactNode;
@@ -40,7 +41,7 @@ export function PublishDialog({ title, note, size = 'md', onClose, children, foo
           if (e.key !== 'Escape' || e.defaultPrevented) return;
           /* a menu or a field's own Esc first */
           if (document.querySelector('[data-popover-panel]')) return;
-          e.preventDefault(); e.stopPropagation(); onClose();
+          e.preventDefault(); e.stopPropagation(); if (!busy) onClose();
         }}>
         <header className={styles.head}>
           <span className={styles.titles}>
@@ -48,7 +49,7 @@ export function PublishDialog({ title, note, size = 'md', onClose, children, foo
             {note ? <p>{note}</p> : null}
           </span>
           {tools ? <span className={styles.tools}>{tools}</span> : null}
-          <button type="button" className={styles.close} onClick={onClose} aria-label={t('articleEditor.close')}><X size={18} strokeWidth={1.9} aria-hidden /></button>
+          <button type="button" className={styles.close} disabled={busy} onClick={onClose} aria-label={t('articleEditor.close')}><X size={18} strokeWidth={1.9} aria-hidden /></button>
         </header>
         <div className={styles.body}>{children}</div>
         {foot ? <footer className={styles.foot}>{foot}</footer> : null}

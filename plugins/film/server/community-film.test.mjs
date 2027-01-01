@@ -1336,6 +1336,32 @@ test('an isolated publication collects only reachable assets and repairs portabl
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
   assert.equal(seen.asked.files.find(f => f.path === 'assets/clip.mp4').sha256, sha('a clip, as far as this test goes'));
   assert.ok(!seen.asked.files.some(f => f.path === 'assets/unused.mov'));
+  assert.equal(existsSync(join(root, 'Rain Night.mp4')), false);
+  const preview = await reviewPreview(result.submission.film.id, result.submission.id, async () => ({ path: root }));
+  assert.equal(readFileSync(preview.cached, 'utf8'), 'render');
+  assert.equal(preview.sha256, seen.asked.files.find(f => f.path === seen.asked.render).sha256);
+});
+
+test('review shows a replacement exported in the background and leaves the old project movie alone', async (t) => {
+  const { root } = project(t, { more: { 'Rain Night.mp4': 'old movie' } });
+  const file = join(root, 'Rain Night.mp4');
+  utimesSync(file, 1, 1);
+  const cloud = sharing();
+  const { job } = await startFilmShare(root, request(), how({
+    preview: async (_, run) => run('http://127.0.0.1/'),
+    fetch: (url, init) => String(url).endsWith('/film-playback') ? Promise.resolve(Response.json({ transcode: true })) : cloud.get(url, init),
+    render: async (_, signal, copy) => writeFileSync(join(copy, 'Rain Night.mp4'), 'updated movie'),
+  }));
+  const result = await done(job);
+  assert.equal(result.state, 'done', JSON.stringify(result));
+  const preview = () => reviewPreview(result.submission.film.id, result.submission.id, async () => ({ path: root }));
+  const { cached } = await preview();
+  assert.equal(readFileSync(cached, 'utf8'), 'updated movie');
+  assert.equal(readFileSync(file, 'utf8'), 'old movie');
+  rmSync(cached);
+  assert.equal(await preview(), null, 'an older export is never substituted after cache cleanup');
+  writeFileSync(file, 'updated movie');
+  assert.equal((await preview()).project, 'abc');
 });
 
 test('a file:// address written on a Mac is a path on Windows too, one with a disk or a computer as Windows reads it', async () => {
@@ -1391,6 +1417,7 @@ test('recovery after a process restart uses the frozen bytes and only the missin
   let first = true;
   const sent = [];
   const get = async (url, init = {}) => {
+    if (String(url).endsWith('/film-playback')) return Response.json({ transcode: true });
     if (!String(url).startsWith('https://parts.test/')) return cloud.get(url, init);
     const bytes = await new Response(init.body).text();
     if (first && bytes === 'EFGH') throw new HttpError(409, 'Studio stopped', { code: 'stopped' });
@@ -1399,6 +1426,7 @@ test('recovery after a process restart uses the frozen bytes and only the missin
   };
   const start = (body) => asking.run({ method: 'POST', path, body }, () => startFilmShare(root, body, {
     fetch: get, ...how(), preview: async (_, run) => { assert.ok(first); await run('http://127.0.0.1/'); },
+    render: async (_, signal, copy) => writeFileSync(join(copy, 'Rain Night.mp4'), 'frozen movie'),
   }));
   holdShares();
   t.after(() => holdShares(false));
@@ -1417,6 +1445,8 @@ test('recovery after a process restart uses the frozen bytes and only the missin
   assert.deepEqual([finished.sent, finished.total], [8, 8]);
   assert.deepEqual(sent, ['ABCD', 'EFGH']);
   assert.equal(cloud.calls.filter(c => c.what.endsWith('/films')).length, 1);
+  const preview = await reviewPreview(finished.submission.film.id, finished.submission.id, async () => ({ path: root }));
+  assert.equal(readFileSync(preview.cached, 'utf8'), 'frozen movie');
 });
 
 test('when the only clip has the render name, publish from a copy and keep its companion captions', async (t) => {
@@ -1437,6 +1467,8 @@ test('when the only clip has the render name, publish from a copy and keep its c
   assert.ok(seen.asked.files.some(f => f.path === 'assets/source/Rain Night.en.vtt'));
   assert.equal(readFileSync(join(root, 'Rain Night.mp4'), 'utf8'), 'only clip');
   assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
+  const preview = await reviewPreview(ended.submission.film.id, ended.submission.id, async () => ({ path: root }));
+  assert.equal(readFileSync(preview.cached, 'utf8'), 'final movie');
 });
 
 test('a finished film is playable with no project, even if an older project is still cached locally', async (t) => {

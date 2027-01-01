@@ -23,6 +23,7 @@ import { fileURLToPath } from 'node:url';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { devIdentity, LANE } from '../src/flavor.mjs';
 import { pagesOfCheckout } from '../native/pages.mjs';
+import { devFestivalFlag } from './festival-build.mjs';
 
 process.env.OPENFILM_DESKTOP_FLAVOR = 'dev';
 let args = process.argv.slice(2).filter((a) => a !== '--no-build');
@@ -38,6 +39,7 @@ if (at >= 0) {
 } else delete process.env.OPENFILM_DEV_LANE;
 const identity = devIdentity(process.env.OPENFILM_DEV_LANE);
 const require = createRequire(import.meta.url);
+const productVersion = require('../package.json').version;
 const desktop = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
 /** The OpenFilm Dev apps running now (their main process), wherever they were started from. */
@@ -61,12 +63,14 @@ if (before.length) {
 }
 
 if (!process.argv.includes('--no-build')) {
+  // The shell and Studio have separate Vite builds. Use the same live activity catalog in both.
+  const env = { ...process.env, VITE_OPENFILM_FESTIVAL_2027: devFestivalFlag(process.env, productVersion) };
   const vite = join(dirname(require.resolve('vite/package.json')), 'bin', 'vite.js');
-  execFileSync(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop, stdio: 'inherit' });
+  execFileSync(process.execPath, [vite, 'build', '--config', 'shell/vite.config.ts', '--logLevel', 'warn'], { cwd: desktop, env, stdio: 'inherit' });
   /* the editor Studio serves (studio/ui/dist), built from the source here, with its own vite */
   const studio = resolve(desktop, '../../packages/openfilm');
   const studioVite = join(dirname(createRequire(join(studio, 'package.json')).resolve('vite/package.json')), 'bin', 'vite.js');
-  execFileSync(process.execPath, [studioVite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: studio, stdio: 'inherit' });
+  execFileSync(process.execPath, [studioVite, 'build', '--config', 'studio/ui/vite.config.ts', '--logLevel', 'warn'], { cwd: studio, env, stdio: 'inherit' });
 }
 
 const electron = require('electron');
@@ -74,7 +78,6 @@ const electron = require('electron');
 let bundle = '';
 if (process.platform === 'darwin') {
   const version = require('electron/package.json').version;
-  const productVersion = require('../package.json').version;
   /* .dev/ is git-ignored */
   const runtime = join(desktop, '.dev', 'runtime', `${version}-openfilm-dev-v2-${productVersion}${process.env.OPENFILM_DEV_LANE ? `-${process.env.OPENFILM_DEV_LANE}` : ''}`);
   bundle = join(runtime, `${identity.productName}.app`);

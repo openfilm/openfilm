@@ -1,5 +1,66 @@
 # openfilm
 
+## 1.0.0
+
+### Major Changes
+
+- OpenFilm 1.0.
+
+### Minor Changes
+
+- On Apple silicon, choose Apple hardware only for SDR H.264 and HEVC exports with a quality setting or an average bitrate target. Automatic selection remains the default. Exports show their encoder and composition path. Supported repeated camera cuts can now use Metal without opening a separate player for each shot.
+
+  Apple-only exports default to a single draw worker. Local Apple silicon builds can precompile the Metal helper once for multiple clean export profiles.
+
+- Use Intel Quick Sync to encode H.264, HEVC, and AV1 on Linux when the hardware and FFmpeg support it.
+
+### Patch Changes
+
+- Assets opens the first file library in sidebar order. Pressing Space on a selected file opens its preview and leaves project playback alone.
+- Switching projects or workbenches and reloading Studio now hide the web page along with its toolbar. Returning to the Browser restores the same tab.
+- Chinese and Japanese local transcripts keep each piece's own time instead of sharing a phrase's time evenly, so word-by-word captions and cuts follow where the words were heard.
+- The festival’s Top Referrer panel can copy a ready-to-send invitation or just the personal link. It explains how friends confirm their signup and lets referrers refresh their totals.
+- See the submission deadline, review period and results date on a contest page. Entries appear only after the results are published.
+- Preview community file packs and save them with their folders intact. Combine photos, clips and audio from your library and computer, check exactly what will be shared, and track your submission. Find file packs, subjects, materials and tools together under Assets in My submissions, alongside Films and Articles.
+- Retrying a Community page after a stylesheet fails to load now restores the event layout, film grid and scrolling.
+- Cut: Breaking apart copies of a compound clip keeps each picture linked to its own sound. If you grouped only the picture, the original rejoins the sound you left on the timeline even when you break apart a copy first.
+- AtomCode joins the chat's agents: OpenFilm finds an installed `atomcode` or installs it under Settings → Agents. A film fetched from somebody else leaves AtomCode's own setup files out, as it does for the other agents.
+- Edit a private screening’s recipient, message, or password without changing the link or exporting the film again. Share a ready-to-send invitation, a link, or a locally generated QR code. Revoke access from the More menu. Preview the invitation at phone or desktop width and send a lighter movie for mobile playback.
+- The New Year home banner keeps DeepSeek chat and subscription offers visible in narrow windows and after midnight. If the connection drops, the banner distinguishes unconfirmed offers from active ones.
+
+  Retry a missed activity check at startup. Keep entries under review in the Activities tab and out of the home carousel.
+
+- Run `openfilm film look` or `openfilm film render` with `--no-studio` to preview or render without starting Studio, opening the project there or checking for edits. MCP callers can set `noStudio` to `true`.
+- Community: Preview a film on the computer that submitted it, even when publishing exported it in the background or resumed an interrupted upload. If the preview is unavailable, the review page makes clear that the submission went through.
+- Open the Browser from a project with Command+Shift+B on Mac or Ctrl+Shift+B elsewhere; in Cut the same keys still split every track. New tabs show just your bookmarks. Type in the address bar to find open tabs and bookmarks. Google sign-in is in the toolbar menu. Google and YouTube account pages use Electron’s own browser identity and pause browser agents and Library capture.
+- Keep HDR video clips and stills from overexposing when face retouching or other video effects are applied without a LUT.
+- The Jimeng connector now uses the address Jimeng requires for sign-in. If you connected Jimeng before this update, reconnect it once in OpenFilm.
+- Keep preferences, plugin choices and saved color and beauty presets when their file is busy. A damaged file is copied beside itself, with its LUT files, before a new one is written. A lock left behind by a process that ended no longer blocks later saves.
+- Keep the library's tags, stars, notes and collections when two OpenFilm processes change the same library at once.
+- Subtitle exports now tell you which caption file is missing or unreadable. This keeps the original speech transcript from silently replacing your edited captions. A video with a separate subtitle file reports the problem before rendering starts.
+- OpenTimelineIO exports keep clip markers on the right moment of a sound when a trim, speed change or reversal is baked into a WAV.
+- Cut's mouse preview keeps following the mouse while Ctrl, ⌘, Shift or Alt is held, so Ctrl+B (⌘B on a Mac) cuts where the preview shows even when the mouse moved after the key went down. Before, that move hid the preview and the cut fell at the playhead.
+- Keep both project settings when two changes (frame rate, track names or heights, motion blur) are saved at the same time. Settings edits also wait for a main timeline swap to finish.
+- Refresh effects, color grades and person masks when a still image is reloaded at the same path in a paused preview.
+- Community film posters and post covers now recover automatically from incomplete downloads, including green thumbnails saved by earlier versions.
+- Choose a local project in the desktop app. OpenFilm exports and uploads the finished movie for a private New Year screening without publishing the project. Preview the page, add an optional password and share a revocable link. Enter the film contest separately if you choose.
+- When you export part of a video, the audio and subtitle file now follow the first and last frames of the exported clip. Lines cut away at either end stay out of the file.
+- Film reuses simple static inline SVG graphics across frames. On Windows, moving, scaling and fading SVG graphics export faster on their own and over video. WebCodecs exports can draw multiple animated SVG layers over consecutive MP4 clips without waiting for the display refresh. Consecutive segments reuse warm-up captures when the same browser has already drawn those frames.
+
+  Parallel Windows WebCodecs exports of animated SVG over video can share GPU initialization across isolated renderers. Packet and image checks run concurrently for each encoded segment.
+
+  Windows WebCodecs exports now select the automatic worker count from the duration, segment count and available GPU capacity. They learn when additional workers pay off on the local GPU by comparing verified exports of the same timeline. The segment boundaries and manual worker settings stay unchanged.
+
+- Exporting several timelines to XML or FCPXML keeps a separate SRT file for each even when their names produce the same filename.
+- Single-clip exports and drafts for Jianying and CapCut now find tracked cutout masks in the original timeline.
+- Sending a film to a private screening waits out a broken connection and picks up where it was, and the computer stays awake until it is sent. A long film is fitted under the size limit by itself.
+- Files in different community packs no longer replace each other when they share a name.
+- Festival entries and private screenings now accept videos up to 4 GB, matching Community films. Existing format and duration requirements still apply.
+- Imported sound effects and music appear in Assets even when the community catalog is unavailable. Dropping audio files or folders into either category now works like choosing them from the import dialog.
+- Titles that wait for a font installed only on the author's computer can use their CSS fallback on another computer and during Community review. Missing font files are still reported. Publishing a timeline also keeps footage whose file name includes braces.
+- Captions: WebVTT styles that target a cue by its ID now work with Chinese characters, accented letters and other non-ASCII characters.
+- On Windows, exports of animated web pages over video stay on the browser's hardware encoder instead of starting over with slower frame-by-frame capture.
+
 ## 0.6.4
 
 ### Patch Changes

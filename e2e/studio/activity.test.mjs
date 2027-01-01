@@ -177,9 +177,10 @@ test('a film shared here is handed in with its post elsewhere, others in their p
     await field.fill('v.test/video/2'); await field.press('Enter');
     await stands.filter({ hasText: 'Snow' }).filter({ hasText: 'v.test/video/2' }).waitFor();
     assert.deepEqual(sent, [{ film: 'example:mika/rain', link: 'https://v.test/abc/' }, { film: 'example:mika/snow', link: 'https://v.test/video/2' }]);
-    assert.equal(await page.locator('[data-activity-films]').count(), 0, 'the films made for it wait until it has closed');
+    assert.equal(await page.locator('[data-activity-films]').count(), 0, 'entries are hidden during submissions');
     await page.locator('[data-activity-state="judging"]').waitFor({ timeout: 60_000 });
-    await page.locator('[data-activity-films]').waitFor();
+    await page.locator('[data-activity-schedule] [aria-current=step]').waitFor();
+    assert.equal(await page.locator('[data-activity-films], [data-activity-winners]').count(), 0, 'entries wait for the published results');
     assert.equal(await page.locator('[data-activity-join]').count(), 0);
     /* none is on now: the home has the last few, and one that is over says who won, the first prize first */
     await page.goto(`${studio.origin}/?key=${studio.key}`);

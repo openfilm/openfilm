@@ -60,7 +60,11 @@ Windows 导出在确认 CUDA 确实接手合成后，最多同时处理两个符
 
 本机检查了 Codex 安装包中的内置网页和浏览器连接组件。根据 [OpenAI 对两种浏览方式的说明](https://help.openai.com/en/articles/20001277-using-the-built-in-browser-in-the-chatgpt-desktop-app)，内置浏览器有独立会话，使用已有 Chrome 会话需通过浏览器扩展。[Google 桌面授权文档](https://developers.google.com/identity/protocols/oauth2/native-app)说明嵌入式授权页可能被拒绝。
 
-在 OpenFilm 桌面版的网页工作区打开新标签，点 Google 或 YouTube，再从系统菜单选已登录的浏览器。浏览现有站点时用地址栏的“用其他浏览器打开”。支持识别标准安装位置的 Chrome、Edge，也可选系统默认浏览器。在 Google 登录挑战页使用入口会打开 Google 账号首页，避免移交一次性挑战。由外部浏览器决定所用的个人资料。内置页保持独立，不导入 Cookie，不向 OpenFilm 授予 Google 身份或浏览器控制权。
+启用浏览器插件后，在项目中按 ⌘⇧B（Windows 和 Linux 用 Ctrl+Shift+B）打开浏览器；在剪辑工作台里，这组按键仍是切开所有轨道。新标签页只展示收藏的网站。输入网址或关键词时，地址栏会在当前项目的其他标签页和 OpenFilm 收藏中查找匹配项。用方向键选择后按回车，或直接回车访问输入的网址、搜索关键词。按 Ctrl+Tab 切换到下一个浏览器标签页，按 Ctrl+Shift+Tab 切换到上一个。
+
+要在 OpenFilm 内使用 Google，打开工具栏的“⋯”菜单，选择“在此标签页登录 Google”，在 Google 页面手动登录。Google 和 YouTube 的账号页使用 Electron 自带的浏览器标识。登录期间，浏览器智能体无法读取或操作该标签页，资源库采集也会暂停。成功登录后，内置浏览器的其他标签页共用这个会话。[Google 可能限制嵌入式浏览器登录](https://support.google.com/accounts/answer/7675428?hl=zh-Hans)，第三方网站的 Google 授权还取决于该网站的登录方式。
+
+地址栏旁的外开图标可将当前网页交给其他浏览器。Google 登录挑战页只会外开 Google 账号首页，不会移交一次性挑战。外部浏览器与内置浏览器各自保存登录状态。
 
 本机发现 Edge。Electron 端到端测试拦截了系统打开动作并核对目标网址，未登录或读取个人账号。桌面浏览器 13 项检查通过。另用 Chromium 加载真实网页工作区组件，模拟 12 个标签页和下载进度。2 秒空闲遮挡检查从 30 次降到 5 次，100 次状态更新的 7 轮耗时中位数从 13.6 降到 1.2 毫秒，更新时按钮保留焦点。已检查标签切换、弹窗遮挡与恢复、卸载停止监听。这些是组件耗时，未测外部网站的网络延迟或所有界面的帧率。
 

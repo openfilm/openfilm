@@ -52,10 +52,13 @@ export async function pageBehavior(path, signal, cssClock = false, surface = fal
     const [open, close] = tags;
     if (tags.length !== 2 || open[0].startsWith('</') || close[0].toLowerCase() !== '</script>') return 'moving';
     const body = text.slice(open.index + open[0].length, close.index);
-    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|svg|img|link)\b/i.test(text)) return 'moving';
-    if (cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) {
-      return /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text) ? 'moving' : 'css';
-    }
+    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|img|link)\b/i.test(text)) return 'moving';
+    // Keep animated SVG on its original clock. The live document must still prove that every SVG node is plain geometry.
+    const animated = /@keyframes|\banimation[-\w]*\s*:/i.test(text);
+    const resourcesOrTransitions = /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i;
+    if (/<svg\b/i.test(text) && (animated || resourcesOrTransitions.test(text)
+      || /<(?:animate\w*|set|discard|use|image|foreignObject|text)\b|\bhref\s*=/i.test(text))) return 'moving';
+    if (cssClock && animated) return resourcesOrTransitions.test(text) ? 'moving' : 'css';
     return /@keyframes|\banimation\s*:/i.test(text) ? 'moving' : 'static';
   } catch { signal?.throwIfAborted(); return 'browser'; }
 }

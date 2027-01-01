@@ -3,7 +3,7 @@ import * as React from 'react';
 import { BookOpen, ChevronLeft, ChevronRight, Clapperboard, CopyPlus, Heart, Search, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { homeFirst, type Featured } from '@/lib/community-featured';
-import { useActivities } from '@/lib/activities';
+import { ActivityTab } from './ActivityTab';
 import { matchesMaker } from '@/lib/community-profiles';
 import { setLiked, useSocial } from '@/lib/community-social';
 import { articleAbout, articleEntry, articleTitle, hasCover, tutorialsApi, useArticles } from '@/lib/community-tutorials';
@@ -15,9 +15,6 @@ import { pickEntry, picksFirst, useFeatured } from '@/lib/film-picks';
 import { streamConfig } from '@/lib/film-stream';
 import { filmTags } from '@/lib/film-tags';
 import { openExample, openPlugins, openTutorial } from '@/lib/plugins-window';
-import { useFestival } from '../festival/campaign';
-import { FestivalHub } from '../festival/FestivalHub';
-import { ActivityTile } from '../library/ActivityCards';
 import { CardPicture } from '../library/CardPicture';
 import { FilmKinds } from '../library/FilmKinds';
 import { MakerMark } from '../library/CommunityHome';
@@ -228,18 +225,6 @@ function CommunityPicks({ tab, words, limit, videos, featured, waiting }: {
   ));
 }
 
-/** What one takes part in: those that are on, then the latest that closed, as large as the films under the other tabs. The rest are on their own page. */
-function Activities({ columns }: { columns: number }) {
-  const t = useT(), all = useActivities();
-  const { visible: festivalEnabled } = useFestival();
-  if (festivalEnabled) return <FestivalHub all={all} fromHome />;
-  if (!all) return <div aria-busy="true" />;
-  if (!all.length) return <p role="status" className={styles.none}>{t('activity.none')}</p>;
-  const on = all.filter(({ running }) => running), closed = all.filter(({ running }) => !running);
-  return [...on, ...closed.slice(0, Math.max(columns * 2 - on.length, 0))]
-    .map((one) => <div key={one.id} className={styles.tile} data-inspiration-item={'activity:' + one.id}><ActivityTile activity={one} fromHome /></div>);
-}
-
 /** Move just the category strip, never the page, as a label is focused or the sidebar changes width. */
 function revealFilter(rail: HTMLElement, button: HTMLElement) {
   const room = Math.min(20, Math.max(0, (rail.clientWidth - button.offsetWidth) / 2));
@@ -412,7 +397,7 @@ export function Inspiration() {
       </div>
       {pick.group ? <FilmKinds films={films} pick={pick} onPick={next => setTab('category:' + pickKey(next))} className={styles.kinds} /> : null}
       <div className={styles.grid} ref={grid} aria-busy={!board && line === 'examples' && waiting}>
-        {tab === 'activities' ? <Activities columns={columns} /> : board ? (
+        {tab === 'activities' ? <ActivityTab /> : board ? (
           <div className={styles.boards} data-inspiration-benchmark="">
             <React.Suspense fallback={<div aria-busy="true" />}>
               <BenchmarkOverview onOpen={key => openPlugins({ line: 'benchmark', sub: key })} />

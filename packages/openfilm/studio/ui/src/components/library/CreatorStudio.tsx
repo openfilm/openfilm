@@ -28,7 +28,7 @@ import { MenuSelect } from '../MenuSelect';
 import { ago } from './CommunitySocial';
 import { Card, CommentThreads, Metrics, answered, compact, useCommentsOn } from './StudioParts';
 import { Toast, useToast } from '../Toast';
-import { FirstWork, TONE, awaitingReview, kindOf, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
+import { FirstWork, TONE, awaitingReview, useWorkLabel, readDrafts, stoppedOf, useGets, useMyWorks, versioned, type WorkLook } from './MyWorks';
 import { GUIDE_KINDS } from './PublishGuide';
 import styles from './CreatorStudio.module.css';
 
@@ -205,6 +205,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
   const said = useCommentsOn(live, look);
   const followers = useFollowers(profile);
   const drafts = React.useMemo(() => readDrafts(), []);
+  const label = useWorkLabel();
   const when = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString(language, { year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric', month: 'short', day: 'numeric' }); };
   const openWork = (w: Work) => showPluginsLine('publish', look(w).entry ?? w.entry ?? w.key);
 
@@ -252,7 +253,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
       const l = look(w);
       const sent = w.versions[0]?.at ?? w.at;
       const days = daysSince(sent);
-      const what = [t(`works.kind_${kindOf(w)}`), ...(w.items > 1 ? [t('works.items').replace('{n}', w.items.toLocaleString(language))] : []), t('studio.sentOn').replace('{date}', when(sent))].join(' · ');
+      const what = [label(w), ...(w.items > 1 ? [t('works.items').replace('{n}', w.items.toLocaleString(language))] : []), t('studio.sentOn').replace('{date}', when(sent))].join(' · ');
       return {
         key: w.key, title: l.title,
         row: (
@@ -269,7 +270,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
       row: (
         <button type="button" onClick={d.start} data-studio-draft={d.key}>
           <span className={`${styles.thumb} ${styles.thumbDraft}`}><FileText size={17} aria-hidden /></span>
-          <span className={styles.todoWords}><b>{d.title}</b><small>{t(`works.kind_${d.kind}`)} · {t('works.draft')}</small></span>
+          <span className={styles.todoWords}><b>{d.title}</b><small>{label(d)} · {t('works.draft')}</small></span>
           <span className={styles.todoGo}>{t('works.continue')}</span>
         </button>
       ),
@@ -303,7 +304,7 @@ export function StudioOverview({ profile, look }: { profile: CommunityProfile | 
                       <b>{l.title}</b>
                       <span className={styles.latestLine}>
                         <span className={`${STATE} ${TONE[latest.state]}`}>{t(`works.${latest.state}`)}</span>
-                        <span>{[t(`works.kind_${kindOf(latest)}`), versioned(latest) ? `v${latest.version}` : null, when(latest.at)].filter(Boolean).join(' · ')}</span>
+                        <span>{[label(latest), versioned(latest) ? `v${latest.version}` : null, when(latest.at)].filter(Boolean).join(' · ')}</span>
                       </span>
                       <span className={styles.latestActions}>
                         <button type="button" className={styles.ghost} onClick={() => openWork(latest)}>{t('works.details')}</button>

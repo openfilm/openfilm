@@ -42,6 +42,27 @@
 .row[data-away]:not([aria-selected='true']) :is(.name, .mark) { color: var(--text-faint); }
 .mark { display: grid; flex: none; place-items: center; width: 16px; height: 16px; }
 
+/* In Files, the three shapes trade places, resting between each turn. Centre each
+   Lucide shape on the orbit first, then counter-rotate to keep it upright. */
+@media (prefers-reduced-motion: no-preference) {
+  .column[data-library-column=''] .foot [data-place='community'] .mark svg {
+    overflow: visible;
+    & > :is(path, rect, circle) {
+      transform-origin: 12px 13.75px;
+      animation: communityOrbit 15s cubic-bezier(.45, 0, .28, 1) infinite;
+    }
+    & > path { translate: 0 7px; }
+    & > circle { translate: -5.5px -3.75px; animation-delay: -5s; }
+    & > rect { translate: 5.5px -3.75px; animation-delay: -10s; }
+  }
+}
+@keyframes communityOrbit {
+  0%, 15% { transform: rotate(0deg) translateY(-6.4px) rotate(0deg); }
+  33.333%, 48.333% { transform: rotate(120deg) translateY(-6.4px) rotate(-120deg); }
+  66.667%, 81.667% { transform: rotate(240deg) translateY(-6.4px) rotate(-240deg); }
+  100% { transform: rotate(360deg) translateY(-6.4px) rotate(-360deg); }
+}
+
 /* before it: what folds and unfolds it, over the line that comes by */
 .turn { position: absolute; z-index: 1; left: -11px; display: grid; place-items: center; width: 11px; height: 20px; border-radius: 4px; background: var(--side); color: color-mix(in srgb, var(--text) 52%, transparent); }
 .turn svg { transition: transform .14s cubic-bezier(.32, .12, .12, 1); }

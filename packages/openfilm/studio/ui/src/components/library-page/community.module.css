@@ -8,9 +8,7 @@
 .filters button:is(:hover, [aria-expanded='true']) { color: var(--text); background: var(--bg-hover); }
 .filters button[aria-pressed='true'] { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
 .filters .sort { gap: 6px; padding: 0 7px; }
-.grid, .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 24px 16px; }
-.pack { position: relative; min-width: 0; }
-.pack > button:first-child { display: block; width: 100%; text-align: left; border-radius: 10px; }
+.files { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 24px 16px; }
 .cover, .preview {
   position: relative; display: grid; overflow: hidden; width: 100%; aspect-ratio: 1.6; border-radius: 10px;
   background: var(--cell); color: var(--text-muted); isolation: isolate;
@@ -28,16 +26,11 @@
   position: absolute; bottom: 8px; right: 8px; display: flex; align-items: center; gap: 5px; height: 22px; padding: 0 7px;
   border-radius: 6px; background: rgb(12 12 14 / 65%); backdrop-filter: blur(10px); color: white; font-size: 11.5px; font-variant-numeric: tabular-nums;
 }
-.pack b, .pack small, .file > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pack b, .pack small { margin: 0 40px 0 2px; }
-.pack b { margin-top: 10px; font-size: 14px; font-weight: 600; line-height: 20px; }
-.pack small { margin-top: 2px; font-size: 12px; line-height: 17px; color: var(--text-muted); }
-.save { position: absolute; right: 0; bottom: 5px; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 84%, transparent); }
-.save:hover { background: var(--bg-pressed); color: var(--text); }
+.file > span:last-child { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .busy { animation: spin .9s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: no-preference) {
-  .pack > button:first-child:hover img, .file:hover img { transform: scale(1.035); }
+  .album:hover img, .lead:hover img, .strip button:hover img, .file:hover img { transform: scale(1.035); }
 }
 .detail { display: flex; align-items: center; gap: 24px; margin: 12px 0 22px; padding-bottom: 24px; border-bottom: 1px solid var(--frame-line); }
 .detail .cover { flex: none; width: clamp(215px, 30%, 328px); border-radius: 12px; }
@@ -71,17 +64,82 @@
 .enlarge:hover { background: rgb(18 18 18 / 85%); }
 .files[data-selecting] .check, .tile:is(:hover, :has(:focus-visible)) :is(.check, .enlarge) { opacity: 1; }
 @media (hover: none) { .check, .enlarge { opacity: 1; } }
-.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 70vh; padding: 40px 12px; text-align: center; }
-.empty h2 { font-size: 16px; }
-.empty p { color: var(--text-muted); margin: 7px 0 18px; }
-.stack { position: relative; width: 180px; height: 109px; margin-bottom: 24px; }
-.stack img { position: absolute; inset: 5px auto auto 4px; width: 110px; height: 84px; border-radius: 10px; object-fit: cover; transform: rotate(-11deg); border: 3px solid var(--bg-titlebar); box-shadow: 0 6px 16px rgb(0 0 0 / 18%); }
-.stack img + img { inset: 15px 4px auto auto; transform: rotate(10deg); }
+.results { padding-top: 6px; }
+.results > .filters { margin: 0; }
+.results .sort { margin-right: -7px; }
+.mine { display: inline-flex; gap: 6px; align-items: center; justify-content: center; border-radius: 6px; padding: 6px; color: var(--text-muted); font-size: 12.5px; }
+.mine:hover { color: var(--text); background: var(--bg-hover); }
+.mine svg { flex: none; }
+.note { font-size: 12.5px; line-height: 1.55; color: var(--text-muted); margin: 13px 0 20px; }
+.requirements { margin-top: 6px; }
+.requirements summary {
+  display: inline-flex; align-items: center; gap: 4px; min-height: 22px; cursor: pointer; border-radius: 4px;
+  font-size: 12px; font-weight: 500; color: color-mix(in srgb, var(--text) 87%, transparent); list-style: none;
+}
+.requirements summary::-webkit-details-marker { display: none; }
+.requirements summary:hover { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.requirements summary:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.requirements[open] summary svg { transform: rotate(180deg); }
+.requirements [data-pack-formats] { margin: 9px 0 2px; gap: 10px; padding: 12px 0; border-block: 1px solid var(--frame-line); }
+.requirements [data-pack-formats] > div { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; }
+.requirements [data-pack-formats] b { font-size: 12px; margin-bottom: 0; }
+.requirements [data-pack-formats] span:last-child { flex-basis: 100%; padding-left: 23px; }
+.rows { display: grid; gap: 26px; }
+.pack { container: pack / inline-size; min-width: 0; }
+.pack + .pack { border-top: 1px solid var(--frame-line); padding-top: 24px; }
+/* Let small catalogs fill the row. Filtering must not change the card size. */
+.rows[data-collection] {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, max(244px, var(--column-min, 0px))), 1fr));
+  gap: 30px 18px;
+}
+.rows[data-collection='2'] { --column-min: min(490px, (100% - 18px) / 2); }
+.rows[data-collection='3'] { --column-min: min(540px, (100% - 36px) / 3); }
+.rows[data-collection] .pack { display: flex; flex-direction: column; border: none; padding: 0; }
+.album { width: 100%; border-radius: 10px; }
+.album .cover { aspect-ratio: 1.85; }
+.album ~ .strip { margin-top: 6px; }
+.album + .lead { order: 1; flex: 1; align-items: stretch; margin-top: 12px; }
+.album + .lead .copy { gap: 5px; flex: 1; }
+.album + .lead .about { -webkit-line-clamp: 2; text-wrap: balance; }
+.album + .lead .license { margin-top: auto; }
+.lead { display: flex; width: 100%; gap: clamp(16px, 2.6cqi, 28px); align-items: center; min-width: 0; text-align: left; border-radius: 10px; }
+.lead .cover { flex: none; width: clamp(230px, 42%, 460px); aspect-ratio: 1.65; border-radius: 12px; }
+.copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 7px; }
+.copy b { font-size: clamp(16px, 2.4cqi, 21px); font-weight: 600; line-height: 1.35; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.author, .license { font-size: 12.5px; line-height: 1.5; color: var(--text-muted); overflow-wrap: anywhere; }
+.about { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; font-size: 13px; line-height: 1.65; overflow-wrap: anywhere; }
+.view, .offline { display: flex; align-items: center; gap: 6px; }
+.view { font-size: 13px; line-height: 1.5; font-weight: 500; margin-top: 3px; }
+.view svg { transition: transform .15s; }
+.lead:hover .view svg { transform: translateX(3px); }
+.strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin-top: 16px; }
+.strip .preview { aspect-ratio: 1.48; border-radius: 8px; }
+.strip .count { font-size: 11px; height: 19px; bottom: 5px; right: 5px; padding: 0 5px; }
+@container pack (max-width: 285px) {
+  .strip .count { height: 17px; bottom: 3px; right: 3px; padding: 0 4px; gap: 3px; font-size: 10px; }
+}
+.peek { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 32%); color: white; opacity: 0; }
+.strip button:is(:hover, :focus-visible) .peek { opacity: 1; }
+.offline { margin: 18px 0; color: var(--text-muted); }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 320px; padding: 32px 12px; text-align: center; }
+.empty > svg, .empty p { color: var(--text-muted); }
+.empty h2 { margin: 14px 0 6px; font-size: 16px; }
+@container pack (max-width: 720px) {
+  .lead { align-items: stretch; }
+  .lead .cover { width: 40%; aspect-ratio: auto; min-height: 138px; }
+  .copy { gap: 4px; flex: 1; }
+  .strip { gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .strip > button:nth-child(n+5) { display: none; }
+}
+@container pack (max-width: 620px) {
+  .lead { flex-direction: column; gap: 10px; }
+  .lead .cover { width: 100%; aspect-ratio: 2; }
+}
 @container packs (max-width: 620px) {
   .actions { gap: 4px; }
   .actions button { padding: 0 6px; }
   .actions [data-pack-add] > svg:first-child { display: none; }
-  .grid, .files { grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr)); gap: 18px 12px; }
+  .files { grid-template-columns: repeat(auto-fill, minmax(min(164px, 100%), 1fr)); gap: 18px 12px; }
   .detail { align-items: flex-start; gap: 16px; }
   .detail .cover { width: 35%; }
   .intro h2 { font-size: 17px; }

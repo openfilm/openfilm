@@ -67,7 +67,8 @@ export function ItemStage({ item, lang, framed = false, words }: { item: Library
   const name = nameOf(item.name, lang);
   if (item.kind === 'sound' || (item.kind === 'file' && item.media === 'audio')) {
     const heard = { src: libraryUrl(item.id), name, cover: item.cover ? libraryUrl(item.cover) : undefined };
-    return framed ? <SoundBox {...heard} music={item.cat === 'music'} /> : <SoundStage key={heard.src} {...heard} picture={waveUrl(item)} />;
+    // Only sounds and music have wave PNGs. File packs contain the audio itself.
+    return framed ? <SoundBox {...heard} music={item.cat === 'music'} /> : <SoundStage key={heard.src} {...heard} picture={item.kind === 'sound' ? waveUrl(item) : undefined} />;
   }
   if (item.kind === 'look') {
     /* the picture as it was, and with the look on it */
@@ -141,7 +142,9 @@ export function FileStage({ file, sources, framed = false, small, from, work }: 
 }
 
 /** The viewer over the window: the thing at `at` among `list`, its name and a line about it, what can be done with it. */
-export function AssetViewer({ list, at, lang, onAt, onClose, about, actions, work, inPlace = false, words }: {
+export function AssetViewer({ list, at, lang, onAt, onClose, about, actions, work, inPlace = false, words, quickLook = false }: {
+  /** Space previews a pack file without toggling the underlying selection. */
+  quickLook?: boolean;
   /** one's own words, which titles are seen in */
   words?: string | undefined;
   list: readonly Viewed[]; at: number; lang: Language; onAt: (at: number) => void; onClose: () => void;
@@ -157,21 +160,36 @@ export function AssetViewer({ list, at, lang, onAt, onClose, about, actions, wor
 }) {
   const t = useT();
   const shown = list[Math.min(at, list.length - 1)];
+  const dialog = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    if (!quickLook) return;
+    const opener = document.activeElement as HTMLElement | null;
+    dialog.current?.focus({ preventScroll: true });
+    return () => { if (opener?.isConnected) opener.focus({ preventScroll: true }); };
+  }, [quickLook]);
   const step = React.useCallback((by: number) => { if (list.length > 1) onAt((at + by + list.length) % list.length); }, [at, list.length, onAt]);
   React.useEffect(() => {
     const key = (e: KeyboardEvent) => {
+      if (quickLook && e.key === ' ' && !e.defaultPrevented && !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey &&
+          !(e.target as Element | null)?.closest?.('input, textarea, video, audio, [data-asset-viewer] button') &&
+          !dialog.current?.querySelector('[data-viewer-clip], [data-viewer-sound]')) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) onClose();
+        return;
+      }
       if (e.key === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); onClose(); }
       else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && !(e.target as Element | null)?.closest?.('input, [role="slider"]')) { e.preventDefault(); e.stopImmediatePropagation(); step(e.key === 'ArrowLeft' ? -1 : 1); }
     };
     window.addEventListener('keydown', key, true);
     return () => window.removeEventListener('keydown', key, true);
-  }, [onClose, step]);
+  }, [onClose, step, quickLook]);
   if (!shown) return null;
   const name = viewedName(shown, lang);
   const key = viewedKey(shown);
   const round = 'grid place-items-center rounded-full text-white/85 transition hover:bg-white/15 hover:text-white';
   const viewer = (
-    <div role="dialog" aria-modal="true" aria-label={name} data-asset-viewer={key} data-asset-preview={key}
+    <div ref={dialog} tabIndex={quickLook ? -1 : undefined} role="dialog" aria-modal="true" aria-label={name} data-asset-viewer={key} data-asset-preview={key}
       style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       className="fixed inset-0 z-[10050] flex flex-col bg-[rgba(10,10,12,0.94)] text-white backdrop-blur-md">
       {/* clear of the window's own buttons at the top left (macOS) */}

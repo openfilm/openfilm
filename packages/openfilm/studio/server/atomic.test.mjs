@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { holding } from './atomic.mjs';
@@ -76,4 +76,34 @@ test('a temporary cleanup failure does not strand the lock while this process is
   blocked = false;
   assert.equal(await holding(file, async () => 'saved'), 'saved');
   assert.deepEqual(await fs.readdir(root), []);
+});
+
+test('a lock left by a crash never blocks a file for good: its process number in use again, another name of the computer, nonsense, a guard left too', { timeout: 60_000 }, async t => {
+  const here = `${hostname()} ${process.platform}`;
+  const left = [
+    [JSON.stringify({ host: here, pid: process.ppid, token: 'x' })],
+    [JSON.stringify({ host: 'another-name.local ' + process.platform, pid: 1, token: 'x' })],
+    ['{"host":'],
+    [JSON.stringify({ host: here, pid: process.ppid, token: 'x' }), JSON.stringify({ host: here, pid: process.ppid, token: 'y' })],
+  ];
+  await Promise.all(left.map(async ([owner, guarding]) => {
+    const { root, file, lock, guard } = await fixture(t);
+    const old = new Date(Date.now() - 60_000);
+    await fs.writeFile(lock, owner);
+    if (guarding) { await fs.writeFile(guard, guarding); await fs.utimes(guard, old, old); }
+    const began = performance.now();
+    assert.equal(await holding(file, async () => 'saved'), 'saved');
+    const took = performance.now() - began;
+    assert.ok(took > 11_000 && took < 25_000, `${took}`);
+    assert.deepEqual(await fs.readdir(root), []);
+  }));
+});
+
+test('an owner at work longer than that is still waited for', { timeout: 60_000 }, async t => {
+  const { file } = await fixture(t);
+  const order = [];
+  const first = holding(file, async () => { await wait(15_000); order.push('first'); });
+  await wait(50);
+  await Promise.all([first, holding(file, async () => { order.push('second'); })]);
+  assert.deepEqual(order, ['first', 'second']);
 });

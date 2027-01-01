@@ -2,7 +2,7 @@
 /** The library's record, kept with Saved: each file's identity (what a project took from it remembers it by) and the
  * folders seen last. File bytes remain under Saved's existing access rules. */
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
@@ -44,11 +44,14 @@ async function readCatalog(/** @type {string | undefined} */ file = undefined, /
   if (text === null) return empty();
   try {
     const raw = JSON.parse(text);
-    if (raw.version !== 1 || !raw.items) return empty();
+    if (raw.version !== 1 || !raw.items) return unread();
     if (info) memo = { file, mtime: info.mtimeMs, size: info.size, catalog: raw, json: JSON.stringify(raw) };
     return raw;
-  } catch { return empty(); }
+  } catch { return unread(); }
 }
+/* records taken as empty because their file made no sense: a copy of it is kept before it is written over */
+const damaged = new WeakSet();
+const unread = () => { const catalog = empty(); damaged.add(catalog); return catalog; };
 let queue = Promise.resolve();
 let adding = Promise.resolve();
 /** @template T @param {() => Promise<T>} run @returns {Promise<T>} */
@@ -69,6 +72,7 @@ function update(run) {
       const result = await run(catalog);
       const after = JSON.stringify(catalog);
       if (after !== before) {
+        if (damaged.has(previous)) await copyFile(file, `${file}.damaged-${Date.now()}`);
         await writeAtomic(file, `${after}\n`);
         const info = await stat(file);
         memo = { file, mtime: info.mtimeMs, size: info.size, catalog, json: after };
@@ -285,7 +289,7 @@ async function scanCatalog(scope, recursive, skipFolder) {
     catch (error) {
       // Browsing a read-only library still works. Refresh a private snapshot only for this response.
       // Metadata edits use update directly and must never report success without writing.
-      if (!['EACCES', 'EPERM', 'EROFS'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
+      if (!['EACCES', 'EPERM', 'EROFS', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
       return refresh(structuredClone(await readCatalog(undefined, true)));
     }
   };

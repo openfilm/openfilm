@@ -4,7 +4,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { isLocalHost } from './browser-policy.mjs';
+import { googleAccountHost, isLocalHost } from './browser-policy.mjs';
 
 /** @param {string} address */
 export function profileAddress(address) {
@@ -12,7 +12,7 @@ export function profileAddress(address) {
   const url = new URL(address);
   if (!['https:', 'http:'].includes(url.protocol) || url.username || url.password || isLocalHost(url.hostname)) return null;
   // The challenge and its callback belong to another browser session.
-  if (url.hostname.replace(/\.$/, '') === 'accounts.google.com') return 'https://myaccount.google.com/';
+  if (googleAccountHost(url.hostname)) return 'https://myaccount.google.com/';
   const sensitive = /^(?:code|access_token|id_token|refresh_token|assertion|oauth_token|state|token|samlresponse)$/i;
   const fragment = url.hash.slice(1);
   for (const params of [url.searchParams, new URLSearchParams(fragment), new URLSearchParams(fragment.slice(fragment.indexOf('?') + 1))]) {

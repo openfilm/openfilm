@@ -28,6 +28,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { catalogNow, comingCommunity, communityCatalog, communityHere, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
+import { combinedFootage, footagePacks } from './community-footage.mjs';
 import { ASSET_FOLDERS, assetsRoot, setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { downloadModel, libraryHost } from '../../src/model-download.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
@@ -318,6 +319,12 @@ function read(name, empty) {
 /** @type {{ parts: unknown[], index: unknown } | null} */
 let merged = null;
 
+function hasSplitFootage() {
+  const { packs } = communityCatalog();
+  return !packs.some(p => p.id === combinedFootage && !p.retired) &&
+    footagePacks.every(id => packs.some(p => p.id === id && !p.retired));
+}
+
 /**
  * The library's index: the editor's own (library/index.json) and the Community's things, its packs (the Community's
  * every one, each a group of every category it has things in) and its starter packs. A pack the Community no longer
@@ -338,7 +345,9 @@ export function libraryIndex() {
   const groups = { ...(own.groups ?? {}) };
   for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
   /* `away`: nothing of the Community's has come yet, so that a page can say so instead of being empty */
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter, ...(communityHere() ? {} : { away: true }) } };
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter,
+    ...(hasSplitFootage() ? { packReplacements: { [combinedFootage]: footagePacks } } : {}),
+    ...(communityHere() ? {} : { away: true }) } };
   return merged.index;
 }
 
@@ -389,7 +398,10 @@ export function libraryAdded() {
 /** What is kept as in the library, every id, even one the catalog read now does not know. */
 const installedStored = () => {
   const ids = sharedPref(INSTALLED);
-  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300))] : [];
+  if (!Array.isArray(ids)) return [];
+  const expanded = ids.includes(combinedFootage) && hasSplitFootage()
+    ? ids.flatMap(id => id === combinedFootage ? footagePacks : [id]) : ids;
+  return [...new Set(expanded.filter((id) => typeof id === 'string' && id.length < 300))];
 };
 
 export function setLibraryAdded(/** @type {unknown} */ ids) {

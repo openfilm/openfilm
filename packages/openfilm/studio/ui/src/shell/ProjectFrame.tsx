@@ -796,7 +796,10 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
   return (
     <FrontContext.Provider value={front}>
     {/* in front, the page as it is; behind (lib/page-front), laid out unseen and untouched, its state kept */}
-    <div data-page-layer="" data-page-front={front ? '' : undefined} style={front ? FRONT_LAYER : BEHIND_LAYER} inert={!front} aria-hidden={front ? undefined : true}>
+    {/* Keep fast switches on the previous frame. Once Studio retries, the desktop can show its progress. */}
+    <div data-page-layer="" data-page-front={front ? '' : undefined}
+      data-project-opening={front && state.slowRead && !loaded && !failure ? state.windowProjectId : undefined}
+      style={front ? FRONT_LAYER : BEHIND_LAYER} inert={!front} aria-hidden={front ? undefined : true}>
       {/* why it could not be read, and the way to read it again (Studio busy for long, or its answer) or to leave it */}
       {failure ? (
         <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-4 bg-[var(--bg-app)] px-8 text-center text-[13px] text-[var(--text-muted)]">

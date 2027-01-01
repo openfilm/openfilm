@@ -53,7 +53,15 @@ export function watchExportActivity(changed, completed) {
   const active = new Set();
   return (/** @type {{ type?: string, plugin?: string, data?: unknown }} */ event) => {
     if (event.type !== 'plugin' || event.plugin !== 'film') return;
-    const notice = /** @type {{ type?: string, job?: { id?: string, status?: string, project?: string } } | null} */ (event.data);
+    const notice = /** @type {{ type?: string, id?: string, active?: boolean, job?: { id?: string, status?: string, project?: string } } | null} */ (event.data);
+    /* a film made and sent for a private screening: work like an export, in no list and with no notice at its end */
+    if (notice?.type === 'private-film' && typeof notice.id === 'string') {
+      const was = active.size > 0;
+      if (notice.active) active.add('private-film:' + notice.id);
+      else active.delete('private-film:' + notice.id);
+      if (was !== (active.size > 0)) changed(active.size > 0);
+      return;
+    }
     if (notice?.type !== 'export') return;
     const job = notice.job;
     if (typeof job?.id !== 'string') return;
