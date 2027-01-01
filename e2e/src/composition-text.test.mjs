@@ -1,14 +1,15 @@
+// What the film plugin's server says of an export, as Cut tells it to the person: the two kept in step.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compositionName } from '../../../film/server/composition-summary.mjs';
-import { compositionText } from './composition-text.ts';
+import { compositionName } from '../../plugins/film/server/composition-summary.mjs';
+import { compositionText } from '../../plugins/cut/src/lib/composition-text.ts';
 
-const words = (language: string) => {
-  const { exportTray } = JSON.parse(readFileSync(new URL(`../../i18n/${language}.json`, import.meta.url), 'utf8'));
-  return (key: string) => exportTray.compositionRoutes[key.replace('plugin.cut.exportTray.compositionRoutes.', '')] ?? key;
+const words = (language) => {
+  const { exportTray } = JSON.parse(readFileSync(new URL(`../../plugins/cut/i18n/${language}.json`, import.meta.url), 'utf8'));
+  return (key) => exportTray.compositionRoutes[key.replace('plugin.cut.exportTray.compositionRoutes.', '')] ?? key;
 };
-const done = (route: string, reason: string) => compositionName({ route, reason, state: 'completed' })!;
+const done = (route, reason) => compositionName({ route, reason, state: 'completed' });
 
 test('how an export was composed is said in the person\'s language, product names as they are', () => {
   const zh = words('zh-CN');
