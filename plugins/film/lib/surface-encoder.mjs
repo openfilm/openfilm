@@ -6,7 +6,7 @@ import { ffmpeg, kill } from 'openfilm/kernel/media-tools';
 import { readAvcSps } from './avc-samples.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { ffmpegRate } from './rate.mjs';
-import { backgroundWindows } from './surface-video.mjs';
+import { backgroundWindows, MIN_BACKGROUND_FRAMES } from './surface-video.mjs';
 import { createPacketReader } from './windows-pictures.mjs';
 import { checkSurface } from './surface-check.mjs';
 
@@ -227,6 +227,20 @@ export function surfaceKeys(count, fps) {
   return [...keys].sort((a,b) => a - b);
 }
 
+// backgroundWindows returns the approved packet ranges in presentation
+// order. Even when their lengths sum to count, a gap can hide an overlap.
+export function completeBackground(windows, count) {
+  const ids = new Set();
+  let cursor = 0;
+  for (const { id, first, last, input } of windows) {
+    if (first !== cursor || !Number.isSafeInteger(last) || last - first < MIN_BACKGROUND_FRAMES || last - first !== input?.stamps?.length
+        || ids.has(id)) return false;
+    ids.add(id);
+    cursor = last;
+  }
+  return count > 0 && cursor === count;
+}
+
 export async function encodeSurface(opts) {
   const { signal, film, background, progress } = opts;
   const windows = background ? await encoderWait(backgroundWindows(opts, background),
@@ -234,6 +248,10 @@ export async function encodeSurface(opts) {
     signal.throwIfAborted();
     return [];
   }) : [];
+  // An unpaced browser may draw the clocked overlay, but must never switch
+  // to presenting the video through the DOM between reference pictures.
+  if (opts.requireBackground && !completeBackground(windows, opts.b - opts.a))
+    throw new SurfaceError('incomplete video background');
   const reference = new Map();
   const offered = windows.length;
   let videoFallbacks = 0, advanced = 0;
@@ -249,7 +267,7 @@ export async function encodeSurface(opts) {
       signal.throwIfAborted();
       // A refused packet window need not discard other completed parts. Keep
       // the same AVC configuration and the original, independent references.
-      if (!windows.length || !(error instanceof SurfaceError) || film.page.isClosed()
+      if (opts.requireBackground || !windows.length || !(error instanceof SurfaceError) || film.page.isClosed()
         || error.cause?.code === 'ENCODER_STALLED' || !reference.size) throw error;
       windows.length = 0;
       videoFallbacks++;
@@ -284,7 +302,7 @@ export function surfaceMetadata(rate) {
     + ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
 }
 
-async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12 }) {
+async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12, requireBackground, sharedVideo }) {
   const count = b - a;
   const checks = new Set([0, Math.floor(count / 2), count - 1, ...reference.keys()]);
   // A short cut can fall entirely between the three normal checkpoints.
@@ -304,6 +322,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       reference.set(i, await referenceAt());
       const shot = windows.find(w => i >= w.first && i < w.last);
       if (shot && !await wait(film.page.evaluate(ordinaryBackground, shot.id))) {
+        if (requireBackground) throw Error('video requires DOM presentation');
         // CSS discovered only after seeking can disqualify one cut. Keep
         // it on normal DOM presentation and retain its independent check.
         windows.splice(windows.indexOf(shot), 1);
@@ -341,7 +360,17 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
     await handle.dispose();
     handle = null;
     await wait(writer.done);
-    const hash = await checkSurface(file, { size: { w: config.width, h: config.height }, rate, count, reference, signal });
+    // Only closed, clocked SVG over packet video can repeat an exact seek.
+    // The canvas has been removed and all DOM video elements restored.
+    const recapture = sharedVideo && requireBackground && windows.length > 1 ? async i => {
+      signal.throwIfAborted();
+      await seek(i ? a : b - 1);
+      await seek(a + i);
+      const shot = windows.find(w => i >= w.first && i < w.last);
+      if (!shot || !await wait(film.page.evaluate(ordinaryBackground, shot.id))) throw Error('video requires DOM presentation');
+      return referenceAt();
+    } : undefined;
+    const hash = await checkSurface(file, { size: { w: config.width, h: config.height }, rate, count, reference, signal, recapture });
     return { hash, bytes, count, checks: reference.size };
   } catch (cause) {
     if (writer) { kill(writer.proc); await writer.done.catch(() => {}); }

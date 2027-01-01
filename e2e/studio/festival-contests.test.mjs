@@ -37,6 +37,110 @@ const shell = `
   window.calls = [];
 `;
 
+test('referrers can share the exact personal link, copy by hand and check signups until the cutoff', async () => {
+  const script = await bundleFestival(`
+    import {createRoot} from 'react-dom/client';
+    import {FestivalDetail} from './FestivalDetail';
+    window.owner = 'fixture';
+    window.fetch = async url => {
+      if (url.endsWith('/perks')) return Response.json({registrations:window.signups ?? 10,creations:3,
+        subscriptions:1,signupCredits:1000,subscriptionCredits:100,inviteUrl:window.inviteUrl});
+      if (url.endsWith('/contests/invite')) return Response.json({open:true,entries:[],works:[]});
+      throw new Error('Unexpected request');
+    };
+    createRoot(document.body.appendChild(document.createElement('main'))).render(<FestivalDetail id="invite"/>);
+  `, {
+    '@/i18n': 'export const useLanguage=()=>window.lang;',
+    '@/lib/sign-in-gate': 'export const requireAccount=()=>true, askedToSignIn=()=>false;',
+    './FestivalPerks': 'export const useGiftOpened=()=>false, openGift=()=>{};',
+    './WishBox': 'export const WishBox=()=>null;',
+    '../Tooltip': 'export const Tooltip=({children})=>children;',
+    './GuestCatalog': 'export default ()=>null;',
+    './FestivalBadge': 'export const FestivalBadge=()=>null;',
+    './FestivalFilm': 'export const FestivalFilm=()=>null;',
+  });
+  const browser = await chromium.launch({headless:true});
+  try {
+    for (const en of [true,false]) {
+      const page = await browser.newPage({offline:true,viewport:{width:375,height:720}});
+      page.setDefaultTimeout(4500);
+      await page.clock.setFixedTime(new Date('2027-01-10T23:59:00+08:00'));
+      const url = 'https://example.invalid/api/ny27/invite/11111111-2222-3333-4444-555555555555';
+      await page.evaluate(({en,url}) => {
+        window.lang = en ? 'en' : 'zh-CN';
+        window.inviteUrl = url;
+        Object.defineProperty(navigator, 'clipboard', {value:{writeText:async text => {
+          if (window.blocked) throw new Error('Clipboard unavailable');
+          window.clip = text;
+        }}});
+      },{en,url});
+      await page.addScriptTag({content:script});
+      const button = name => page.getByRole('button',{name,exact:true});
+      await button(en ? 'Invite friends' : '邀请好友').click();
+      const full = button(en ? 'Copy message and link' : '复制邀请语和链接');
+      const link = button(en ? 'Copy link only' : '仅复制链接');
+      await full.click();
+      await page.getByText(en ? /Message and personal link copied/ : /邀请语和专属链接已复制/).waitFor();
+      const invite = await page.evaluate(() => window.clip);
+      const [draft, ...links] = invite.split('\n');
+      assert.deepEqual(links,[url]);
+      assert.match(draft, en ? /primary email/ : /主邮箱/);
+      assert.equal(await page.locator('dialog').evaluate(el => el.scrollWidth <= el.clientWidth),true);
+      await link.click();
+      assert.equal(await page.evaluate(() => window.clip),url);
+      await page.evaluate(() => { window.blocked = true; });
+      await full.click();
+      await page.getByText(/Ctrl\+C/).waitFor();
+      assert.equal(await page.evaluate(() => window.getSelection().toString()),invite);
+      await link.click();
+      assert.equal(await page.evaluate(() => window.getSelection().toString()),url);
+      await page.evaluate(() => { window.signups = 11; });
+      await button(en ? 'Refresh' : '刷新').click();
+      await page.getByText('11',{exact:true}).waitFor();
+      await page.clock.setFixedTime(new Date('2027-01-11T00:00:00+08:00'));
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+      await page.getByText(en ? /Invitations are closed/ : /邀请已结束/).waitFor();
+      assert.equal(await full.count(),0);
+      assert.equal(await link.count(),0);
+      assert.equal(await page.getByText(url,{exact:true}).count(),0);
+      await page.close();
+    }
+  } finally { await browser.close(); }
+});
+
+test('guests see every festival card and can open public community events from All', async t => {
+  const script = await bundleFestival(shell, {
+    './FestivalDetail': 'export const FestivalDetail=()=>null;',
+    './FestivalPerks': 'export const useGiftOpened=()=>false;',
+    '@/lib/activities': `
+      export const useActivities = () => ['on', 'judging', 'over', 'ny27-film'].map(id => ({
+        id, title:{en:id}, text:{}, reward:{}, running:id==='on'||id==='ny27-film', state:id==='ny27-film'?'on':id,
+      }));
+      export const inLanguage = words => words.en || '', activityPicture = null, withoutPicture = null;
+      export const openActivity = (id, fromHome) => { window.opened = {id, fromHome}; };
+    `,
+  });
+  const browser = await chromium.launch({headless:true});
+  t.after(() => browser.close());
+  const page = await browser.newPage({offline:true});
+  page.setDefaultTimeout(5000);
+  await page.clock.setFixedTime(new Date('2027-01-03T12:00:00+08:00'));
+  await page.addScriptTag({content:script});
+  await page.evaluate(() => {
+    window.owner = null;
+    window.view(null);
+    window.navigate('hub');
+  });
+  const hub = page.locator('dialog [data-festival-phase="open"]');
+  await hub.waitFor();
+  assert.equal(await hub.locator('[data-event]').count(), 14);
+  assert.deepEqual(await hub.locator('[data-activity-open]').evaluateAll(cards => cards.map(card => card.dataset.activityOpen)), ['on', 'judging', 'over']);
+  await hub.locator('[data-activity-open="on"]').click();
+  await page.locator('dialog').waitFor({state:'detached'});
+  assert.deepEqual(await page.evaluate(() => window.opened), {id:'on', fromHome:true});
+  assert.deepEqual(await page.evaluate(() => window.calls), []);
+});
+
 test('festival contribution, cutoff, closed referrals and guest result navigation', async () => {
   const script = await bundleFestival(shell, {
     './FestivalDetail': 'export const FestivalDetail=()=>null;',
@@ -165,6 +269,20 @@ test('joint private upload previews locally, waits for both consents, splits the
     const button=name=>page.getByRole('button',{name,exact:true});
     await button('Private upload').waitFor();
     assert.equal(await page.locator('input[type=url]').count(),0);
+    await page.getByText('MP4 · H.264 · ≤ 4 GB', {exact:true}).waitFor();
+    // Exercise the picker at the exact boundary without allocating a multi-gigabyte movie in the browser.
+    const chooseLarge = size => page.locator('input[type=file]').evaluate((input, bytes) => {
+      const file = new File(['movie'], 'Feature.mp4', {type:'video/mp4'});
+      Object.defineProperty(file, 'size', {value:bytes});
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      input.nextElementSibling.dispatchEvent(new DragEvent('drop', {bubbles:true, dataTransfer:transfer}));
+    }, size);
+    await chooseLarge(4_294_967_297);
+    await page.getByRole('alert').filter({hasText:'H.264 MP4 up to 4 GB'}).waitFor();
+    await chooseLarge(4_294_967_296);
+    await page.getByText('4.00 GB', {exact:true}).waitFor();
+    assert.equal(await page.getByRole('alert').count(), 0);
     await page.locator('input[type=file]').setInputFiles({name:'Local.mp4',mimeType:'video/mp4',buffer:Buffer.alloc(3145734)});
     await page.locator('video[src^=blob]').waitFor();
     await page.locator('[name=title]').fill('Two seconds');
@@ -262,7 +380,7 @@ test('an upload outlasts a broken line and a closed form, and the button goes on
     await page.locator('[name=rights]').check();
     await page.evaluate(()=>{window.line='full';window.calls.length=0;});
     await button('Replace and resubmit').click();
-    await page.getByRole('alert').getByText(/1 GB limit/).waitFor();
+    await page.getByRole('alert').getByText(/private storage is full/).waitFor();
     assert.equal(await page.evaluate(()=>window.calls.length),1);
     assert.equal(await button('Continue upload').count(),0);
   } finally { await browser.close(); }

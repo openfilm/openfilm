@@ -178,10 +178,15 @@ function changeOf(event: CommunityEvent): CommunityChange | null {
   }
 }
 
+export function subscribeCommunityIndex(fn: () => void): () => void {
+  eraHearers.add(fn);
+  return () => { eraHearers.delete(fn); };
+}
+
 /**
  * A number that goes up each time what the Community lists changes: a list read in an effect names it among the
  * effect's dependencies, and is read again when it does.
  */
 export function useCommunityIndexEra(): number {
-  return React.useSyncExternalStore((fn) => { eraHearers.add(fn); return () => { eraHearers.delete(fn); }; }, () => indexEra, () => indexEra);
+  return React.useSyncExternalStore(subscribeCommunityIndex, () => indexEra, () => indexEra);
 }

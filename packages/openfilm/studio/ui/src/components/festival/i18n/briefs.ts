@@ -13,8 +13,8 @@ const zh = {
     intro: '把新年的第一部电影，\n送给老朋友、故乡，或刚刚过去的那一年。',
     action: '提交作品', section: '拍一部只属于你们的电影', related: 'ideas',
     instructions: [
-      ['选一个想送给的对象', '把「送给」后面的空白留给你在意的人、地方或一段时光。实拍、动画、旧影像重剪都可以，时长不限。你可以从一段旧录音、一张车票开始，也可以完全从头创作。'],
-      ['私人放映', '为短片写下称呼和寄语，通过私密链接送出。对方无需登录即可播放，也可以回赠一部。回赠只沿用放映页样式，不复制原片、照片和寄语。'],
+      ['选一个想送给的对象', '把「送给」后面的空白留给你在意的人、地方或一段时光。实拍、动画、旧影像重剪都可以，时长不限，成片不超过 4 GB。你可以从一段旧录音、一张车票开始，也可以完全从头创作。'],
+      ['私人放映', '选择本机 OpenFilm 项目后自动导出，只上传成片，无需发布到社区。预览放映页，可设置观看密码。生成链接后发给好友，对方免登录观看，也可以回赠一部。'],
       ['投稿与赠片分开', '每人可私密上传一部原创短片或选择自己的社区作品，附片名、署名和创作说明。你可以提前拍好送给对方，元旦开赛后再单独投稿。私下赠片不会自动参评。'],
       ['评委如何看片', '评委关注你怎样表达这份心意，也看视听创意和成片完成度。播放量和点赞数不计分。参评作品默认仅供评委审阅，公开展映需另行授权。'],
     ],
@@ -26,7 +26,7 @@ const zh = {
     action: '提交作品', section: '六秒，一个世界', related: 'film',
     instructions: [
       ['形式自由', '实拍、手绘、三维、AI 或混合创作都可以。所有作品同场评选，镜头、动作和结尾由你决定。'],
-      ['交片规格', '横屏 16∶9，1080p 至 4K。时长 6 秒，帧率可选 24、25、30、48、50 或 60 fps。以 MP4 格式提交，H.264 编码，须带声音（AAC 或 MP3），文件小于 100 MB。'],
+      ['交片规格', '横屏 16∶9，1080p 至 4K。时长 6 秒，帧率可选 24、25、30、48、50 或 60 fps。以 MP4 格式提交，H.264 编码，须带声音（AAC 或 MP3），文件不超过 4 GB。'],
       ['每人一部原创作品', '提交成片、片名、署名和一张创作过程图，无需交工程。评委看创意、画面、声音、节奏和完成度。公开展映单独授权，入选合辑保留署名。'],
       ['参赛包', '官方示范片《第一次单飞》的成片、白模、Blender 工程和完整配乐都在里面，可以拆开学习。用不用都行，参赛作品须为你的原创。'],
     ],
@@ -46,11 +46,11 @@ const zh = {
     ],
   },
   invite: {
-    intro: '每邀请一位新用户注册，你得 100 积分。\n对方在 7 天内首订，你再得 100 积分。',
+    intro: '每位新朋友通过你的专属链接注册，你得 100 积分。\n好友在注册后 7 天内首订，你再得 100 积分。',
     answer: ['1 月 10 日才注册，首订和创作还算吗？', '算。假设朋友在 1 月 10 日 18:00 注册，1 月 15 日完成首次创作和首订，在两项积分均未达上限时，你会获得 200 永久积分，推荐榜计入 1 人。'],
     action: '邀请好友', section: '邀请朋友拍出第一部片', related: 'free',
     instructions: [
-      ['通过专属链接邀请', '新用户需在活动期内通过你的链接注册，每人仅绑定一位邀请人。自邀、重复注册和虚假账号不计入。'],
+      ['通过专属链接邀请', '点「邀请好友」，复制邀请语和专属链接发给新朋友。活动期间，好友打开链接后，需在 1 小时内用同一浏览器注册、验证主邮箱并等待邀请确认。每人仅绑定一位邀请人。自邀、重复注册和虚假账号不计入。'],
       ['两笔积分分开计算', '每位有效新用户注册后，你得 100 积分。对方在注册后 7 天内首次订阅，你再得 100 积分。两项各上限 10,000 活动积分，永久有效，与排名奖励另计。'],
       ['帮朋友完成第一次创作', '新朋友可在北京时间 1 月 10 日 23:59 前登录领取 100 永久积分。和朋友一起选一个镜头，保存项目，再看看第一次预览的效果。'],
       ['按完成首次创作的人数排名', '受邀人注册后 7 天内保存首个项目并生成预览，计入推荐榜。每人只计一次，无需订阅或公开发布。同分先看有效注册人数，再看谁更早达到该成绩。'],
@@ -166,8 +166,8 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     intro: 'Make your first film of the year for an old friend, your hometown, or the year you just left behind.',
     action: 'Submit your entry', section: 'Make it personal',
     instructions: [
-      ['Choose a dedication', 'Who or what belongs in the blank? You can shoot new footage, animate a scene, or recut old home movies. Any length works. Even a train ticket or an old voice note can be your starting point.'],
-      ['Share a private screening', 'Add a name and a personal note, then send a private link. Your recipient can watch without signing in and send a film back. A reply reuses the screening page design only. The film, photos, and note stay private.'],
+      ['Choose a dedication', 'Who or what belongs in the blank? You can shoot new footage, animate a scene, or recut old home movies. Films can be any length, up to 4 GB. Even a train ticket or an old voice note can be your starting point.'],
+      ['Share a private screening', 'Choose a local OpenFilm project. Only the finished film is uploaded. No Community post is needed. Preview the page, add a password if you like, then share the link. Friends can watch without signing in and send a film back.'],
       ['Enter separately', 'Send your gift whenever you like. To enter, submit one original film per person with a title, credits, and a short note about your process. Sending a gift does not enter the competition.'],
       ['What the judges look for', 'Judges consider how your dedication comes through, your use of image and sound, and the finished film. Views and likes do not count. Only judges see your entry by default. Public screenings require separate permission.'],
     ],
@@ -179,7 +179,7 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     action: 'Submit your film', section: 'One world in six seconds',
     instructions: [
       ['Choose your medium', 'Live action, hand drawing, 3D, AI, and mixed media all compete together. You decide how the camera moves, what happens, and how the shot ends.'],
-      ['Export settings', 'Use a 16∶9 landscape frame at 1080p to 4K. Export exactly 6 seconds at 24, 25, 30, 48, 50 or 60 fps as an H.264 MP4 under 100 MB. Sound is required (AAC or MP3).'],
+      ['Export settings', 'Use a 16∶9 landscape frame at 1080p to 4K. Export exactly 6 seconds at 24, 25, 30, 48, 50 or 60 fps as an H.264 MP4 up to 4 GB. Sound is required (AAC or MP3).'],
       ['One original entry per person', 'Include your title, credit, and one image showing how you made the piece. Keep the project files. Judges consider the concept, visuals, sound, pacing, and execution. Public screenings require separate permission, and the compilation credits each creator.'],
       ['Entry kit', 'Take apart our own First Solo Flight: the finished film, clay render, Blender projects and full soundtrack are inside. Using it is optional. The film you enter must be your own original work.'],
     ],
@@ -199,10 +199,10 @@ const english: Record<keyof typeof zh, Omit<Brief, 'related'>> = {
     answer: ['How can I make my contribution easy to try?', 'For an asset, show it in use and explain how to add it to a project. For a tool, include sample input, expected output, setup steps, and required permissions. Test the steps in an empty project without your personal data.'],
   },
   invite: {
-    intro: 'Earn 100 credits for each new signup and another 100 if your friend starts a first subscription within 7 days.',
+    intro: 'Earn 100 credits for each new signup through your personal link and another 100 if your friend starts a first subscription within 7 days.',
     action: 'Invite friends', section: 'Help a friend make a first film',
     instructions: [
-      ['Use your personal link', 'New users must sign up through your link during the event. Each person can have only one referrer. Self-referrals, duplicate registrations, and fake accounts do not count.'],
+      ['Use your personal link', 'Choose “Invite friends” and send the message with your personal link. New users must sign up during the event. Within 1 hour of opening the link, they need to register, verify their primary email and wait for the invitation check in the same browser. Each person can have only one referrer. Self-referrals, duplicate registrations and fake accounts do not count.'],
       ['Earn two separate bonuses', 'Each valid signup earns you 100 credits. A first subscription within 7 days of signup earns another 100. Each bonus has its own 10,000-credit cap. These credits never expire and are separate from ranking prizes.'],
       ['Get your friend started', 'Friends can sign in by Jan 10 at 23:59 (UTC+8) to claim 100 credits that never expire. Help them choose a shot, save the project and watch their first preview.'],
       ['How rankings work', 'Each friend who saves a first project and generates a preview within 7 days of signup counts once. No subscription or public post is required. Ties go to the referrer with more valid signups, then to the one who reached the score first.'],

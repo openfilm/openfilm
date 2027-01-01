@@ -624,6 +624,7 @@
     "presetCustom": "사용자 지정",
     "presetCustomHint": "설정이 변경되었습니다. 계속 수정하거나 다른 프리셋을 선택하세요.",
     "presetDefault": "기본",
+    "previewRefreshing": "미리보기를 업데이트하고 있습니다. 원하는 버전이 표시되는지 확인한 뒤 내보내세요.",
     "projectFolder": "폴더",
     "projectFolderHint": "프로젝트 폴더의 사본으로, 바로 열 수 있습니다.",
     "projectHint": "캐시는 포함되지 않습니다. 프로젝트를 열면 OpenFilm이 다시 만듭니다.",
@@ -778,6 +779,14 @@
     "close": "닫기"
   },
   "exportTray": {
+    "compositionRoutes": {
+      "native": "네이티브 합성",
+      "layers": "레이어 합성",
+      "direct": "소스 직접 읽기",
+      "saved": "렌더링된 구간",
+      "browser": "브라우저 렌더링",
+      "grade": "{name} 색 보정"
+    },
     "encoderReasons": {
       "rateSoftware": "macOS의 자동 모드는 비트 전송률을 제한하기 위해 소프트웨어 인코딩을 사용합니다.",
       "required": "Apple 하드웨어만 사용하며 소프트웨어로 전환하지 않습니다.",

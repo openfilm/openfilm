@@ -64,7 +64,7 @@ import { indexCurrent, indexIs } from './community-index.mjs';
 import { communityActivities, pictureKind } from './community-activities.mjs';
 import { homeCards } from './home-cards.mjs';
 import { activityJoin } from './community-share.mjs';
-import { festivalBodyLimit, festivalRequest } from './festival.mjs';
+import { festivalBodyLimit, festivalRequest, screeningPreviews } from './festival.mjs';
 import { festivalBadges } from './festival-badges.mjs';
 import { festivalKey } from './festival-account.mjs';
 import { desktopEvents } from './community-events.mjs';
@@ -219,6 +219,7 @@ const SKILL_SAY = new Set(['installed', 'update', 'replace', 'rollback', 'auto-u
  */
 export function personsSay(parts, method) {
   if (parts[0] === 'festival') return true;
+  if (parts[0] === 'plugins' && parts[1] === 'film' && parts[2] === 'festival') return true;
   if (parts[0] === 'community' && parts[1] === 'badges') return true;
   if (parts[0] === 'plugins' && parts[1] === 'film' && parts[2] === 'community' && parts[3] === 'preview') return true;
   if (method === 'GET' || method === 'HEAD') return false;
@@ -289,6 +290,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
     await sealPlainKeys().catch((e) => console.warn(`service keys: not sealed yet (${e instanceof Error ? e.message : String(e)})`));
   }
   const logoutRetries = sealer ? createLogoutRetries() : undefined;
+  const privatePreviews = screeningPreviews();
   /* the files the plugins on follow on their own in a watched project (plugin-hooks.mjs `watch`: the film library's
      film.html), read again when a plugin is turned on or off */
   let follows = /** @type {import('./watch.mjs').Follow[]} */ ([]);
@@ -1255,9 +1257,10 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
        the things the person starred */
     if (parts[0] === 'library') {
       if (parts.length === 1 && req.method === 'GET') {
-        /* as it was read last, at once (the next to ask has what is new): a page asks each time it opens, and would
-           wait for the network with the whole library here */
-        await catalogNow();
+        // Only the refresh button waits for the network. Its status belongs to this response, never the cached index.
+        if (url.searchParams.get('refresh') === '1') {
+          if (!await refreshCommunity(true)) return json(res, 200, { .../** @type {object} */ (libraryIndex()), refreshFailed: true });
+        } else await catalogNow();
         return json(res, 200, libraryIndex());
       }
       if (parts[1] === 'voices' && parts.length === 2 && req.method === 'GET') return json(res, 200, withPairs(libraryVoices(), listProviders()));
@@ -1585,6 +1588,18 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const body = req.method === 'POST' ? await readJson(req, festivalBodyLimit(parts.slice(1))) : undefined;
       const owner = req.headers['x-openfilm-account'];
       const identify = () => owner ? festivalKey(owner) : Promise.resolve(null);
+      if (parts[1] === 'screenings' && parts[2] === 'preview') {
+        if (parts.length === 3 && req.method === 'POST') return json(res, 200, await privatePreviews.issue(body, identify));
+        if (parts.length === 4 && parts[3] && (req.method === 'GET' || req.method === 'HEAD')) {
+          const site = req.headers['sec-fetch-site'], given = req.headers['x-studio-key'];
+          const direct = site === undefined && typeof given === 'string' && sameKey(given);
+          if ((req.headers.origin !== undefined && req.headers.origin !== origin) ||
+              (site !== 'same-origin' && !direct)) {
+            throw new HttpError(403, 'not from Studio');
+          }
+          return privatePreviews.play(parts[3], req, res);
+        }
+      }
       if (parts[1] === 'badges') {
         const result = await festivalBadges(parts.slice(2), req.method ?? '', identify);
         if (result.data) {
@@ -2056,8 +2071,8 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       const posterKey = `film:${owner}.${name}@${v}`;
       if (parts[1] === 'films' && v && url.searchParams.get('wait') !== '1') {
         const got = await pictures.keptOrAt(posterKey, `${hostedAddress(owner, name)}/poster`, { versioned: true });
-        /* its own address never changes (named by what it is), so the browser keeps where it was sent, and the picture */
-        if (got && 'at' in got) { res.writeHead(302, { location: got.at, 'cache-control': 'public, max-age=31536000, immutable' }); res.end(); return; }
+        /* This redirect is only for the first load. Let the next request reach Studio's checked thumbnail. */
+        if (got && 'at' in got) { res.writeHead(302, { location: got.at, 'cache-control': 'no-store' }); res.end(); return; }
         if (!got) throw new HttpError(404, 'There is no picture to show.');
         res.writeHead(200, { 'content-type': 'image/jpeg', 'content-length': got.jpeg.length, 'cache-control': 'public, max-age=31536000, immutable' });
         return res.end(got.jpeg);

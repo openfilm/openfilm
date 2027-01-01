@@ -129,7 +129,7 @@ test('a page opens a few tabs, not a flood', () => {
   assert.equal(may(5), false);
 });
 
-test('sites are told Chrome, not the app or Electron', () => {
+test('ordinary sites see neither the app name nor Electron in the browser identity', () => {
   const ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) OpenFilm/0.4.1 Chrome/152.0.0.0 Electron/44.9.3 Safari/537.36';
   assert.equal(plainUserAgent(ua), 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36');
   assert.equal(plainUserAgent(ua.replace('OpenFilm/0.4.1', 'OpenFilmDev/0.4.1-beta.2')), plainUserAgent(ua));

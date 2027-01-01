@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { communityPictures, jpegShape } from './community-pictures.mjs';
+import { communityPictures, filmPictureKey, jpegShape, tutorialPictureKey } from './community-pictures.mjs';
 
 /* a picture large enough that ffmpeg takes a while to draw it (decoding it three times) */
 async function bigPicture(/** @type {string} */ scratch) {
@@ -15,14 +16,14 @@ async function bigPicture(/** @type {string} */ scratch) {
 }
 
 /* a picture host on this computer: each request counted; `hold` answers none */
-async function host(/** @type {Buffer} */ bytes, { hold = false } = {}) {
+async function host(/** @type {Buffer} */ bytes, { hold = false, status = 200 } = {}) {
   const asked = [];
   /** @type {Set<import('node:http').ServerResponse>} */
   const held = new Set();
   const server = createServer((req, res) => {
     asked.push(req.url);
     if (hold) { held.add(res); return; }
-    res.writeHead(200, { 'content-type': 'image/png', 'content-length': bytes.length });
+    res.writeHead(status, { 'content-type': bytes[0] === 0xff ? 'image/jpeg' : 'image/png', 'content-length': bytes.length });
     res.end(bytes);
   });
   await new Promise((done) => server.listen(0, '127.0.0.1', () => done(undefined)));
@@ -33,6 +34,88 @@ async function host(/** @type {Buffer} */ bytes, { hold = false } = {}) {
     async close() { for (const res of held) res.destroy(); server.closeAllConnections(); await new Promise((done) => server.close(() => done(undefined))); },
   };
 }
+
+const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
+const jpegOf = (source) => execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', source, '-frames:v', '1', '-f', 'image2pipe', '-vcodec', 'mjpeg', '-'], { windowsHide: true });
+
+test('a legacy green poster and its immutable URL are replaced once, even if the old JPEG decodes', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'of-pictures-'));
+  const original = jpegOf('testsrc2=size=180x320');
+  const green = jpegOf('color=c=0x008700:size=180x320');
+  const media = await host(green);
+  const service = await host(original);
+  const pictures = communityPictures(folder);
+  t.after(async () => {
+    await pictures.close();
+    await Promise.all([media.close(), service.close()]);
+    await rm(folder, { recursive: true, force: true });
+  });
+  const film = { id: 'mira.night', owner: 'mira', shared: true, url: 'v1', posterFile: media.at('poster'), posterSha256: digest(original) };
+  const oldVersion = digest(`${film.url} ${film.posterFile}`).slice(0, 16);
+  const oldKey = `film:${film.id}@${oldVersion}`;
+  const oldFile = join(folder, digest(oldKey).slice(0, 40));
+  await writeFile(oldFile + '.jpg', green);
+  await writeFile(oldFile + '.json', JSON.stringify({ key: oldKey, look: { color: '#008700', lqip: 'data:image/jpeg;base64,b2xk' } }));
+  const [listed] = await pictures.withFilmPictures([film], () => service.at('poster'));
+  const key = filmPictureKey(film);
+  assert.notEqual(listed.picture, `/api/community/films/mira/night/poster?v=${oldVersion}`);
+  assert.equal(listed.look, undefined);
+  const checked = await pictures.picture(key, service.at('poster'), { versioned: true });
+  assert.ok(checked && !checked.equals(green));
+  assert.notEqual((await pictures.lookOf(key)).color, '#008700');
+  assert.equal(media.asked.length, 1);
+  assert.equal(service.asked.length, 1, 'the CDN returned a complete but different image');
+  await pictures.close();
+
+  const again = communityPictures(folder);
+  t.after(() => again.close());
+  assert.deepEqual(await again.keptOrAt(key, service.at('poster'), { versioned: true }), { jpeg: checked });
+  assert.equal(service.asked.length, 1, 'a verified poster survives a restart');
+  const file = join(folder, digest(key).slice(0, 40));
+  await writeFile(file + '.jpg', green);
+  assert.deepEqual(await again.keptOrAt(key, service.at('poster'), { versioned: true }), { jpeg: checked });
+  assert.equal(service.asked.length, 2, 'a later disk error is repaired too');
+});
+
+test('incomplete transfers and failed decodes never become permanent covers', async (t) => {
+  const folder = await mkdtemp(join(tmpdir(), 'of-pictures-'));
+  const source = jpegOf('testsrc2=size=180x320');
+  const part = source.subarray(0, Math.floor(source.length / 3));
+  const partial = await host(source, { status: 206 });
+  const cut = await host(part);
+  const corrupt = await host(Buffer.concat([part, Buffer.from([0xff, 0xd9])]));
+  const good = await host(source);
+  const pictures = communityPictures(folder);
+  t.after(async () => {
+    await pictures.close();
+    await Promise.all([partial, cut, corrupt, good].map((site) => site.close()));
+    await rm(folder, { recursive: true, force: true });
+  });
+  const key = 'tutorial:mira/night@1';
+  for (const site of [partial, cut, corrupt]) {
+    assert.equal(await pictures.picture(key, site.at('cover'), { versioned: true }), null);
+    assert.equal(await pictures.lookOf(key), null);
+    assert.deepEqual(await readdir(folder), []);
+  }
+  const posterKey = filmPictureKey({ id: 'mira.night', posterSha256: 'a'.repeat(64) });
+  assert.equal(await pictures.picture(posterKey, good.at('poster'), { versioned: true }), null, 'a cold start checks the service response too');
+  const post = { owner: 'mira', name: 'rain', version: 1, coverSha256: 'b'.repeat(64) };
+  const before = good.asked.length;
+  await pictures.withTutorialPictures([post], async () => good.at('post'));
+  const postKey = tutorialPictureKey(post.owner, post.name, post.coverSha256);
+  assert.equal(await pictures.picture(postKey, good.at('post'), { versioned: true }), null);
+  assert.equal(good.asked.length - before, 2, 'a post and its prefetch share one checked download and retry');
+  assert.deepEqual(await readdir(folder), []);
+  const file = join(folder, digest(key).slice(0, 40));
+  await writeFile(file + '.jpg', source);
+  await writeFile(file + '.json', '{"key":');
+  let tries = 0;
+  const cover = await pictures.picture(key, async () => (++tries === 1 ? cut : good).at('cover'), { versioned: true });
+  assert.equal(tries, 2, 'an invalid download is retried without a second card request');
+  assert.equal(jpegShape(cover), 0.563);
+  assert.deepEqual(await readFile(file + '.jpg'), cover);
+  assert.equal(JSON.parse(await readFile(file + '.json', 'utf8')).cardSha256, digest(cover));
+});
 
 test('a picture is fetched once, drawn, kept with its look, and read from the folder by the next Studio', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-pictures-'));

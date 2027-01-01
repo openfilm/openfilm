@@ -9,7 +9,7 @@ import { useKeepsakeScope } from './keepsakes.ts';
 import * as React from 'react';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { activityDeadline } from './activity-words';
-import { useCommunityIndexEra } from './community-live';
+import { subscribeCommunityIndex } from './community-live';
 import { openPlugins, type PluginsLine } from './plugins-window';
 import { askedToSignIn, requireAccount } from './sign-in-gate';
 
@@ -49,25 +49,88 @@ export const openActivities = (fromHome = false): void => openPlugins({ line: 'a
 /** Its films: those with its tag. */
 export const entered = (activity: Activity, tags: readonly string[] | undefined): boolean => Boolean(activity.tag && tags?.some((tag) => tag.toLowerCase() === activity.tag!.toLowerCase()));
 
-/* as they were read last, so that what is drawn again is there at once */
+// Home, the deck and the Events tab share one read, one retry and one deadline clock.
 let known: readonly Activity[] | null = null;
-/** All of them, those running first; null: still being read. Read again when what the Community lists changes. */
+const readers = new Set<() => void>();
+let stop: (() => void) | undefined;
+const endsAt = (item: Activity) => item.closes ? Date.parse(item.closes) : item.until ? Date.parse(item.until + 'T24:00:00') : Infinity;
+
+/** Even when Studio is unreachable, a cached listing cannot extend submissions past their deadline. */
+function publish(all: readonly Activity[]) {
+  const now = Date.now();
+  const next = all.map((item): Activity => {
+    if (item.state !== 'on') return item.running ? { ...item, running: false } : item;
+    if (!item.running || !(endsAt(item) <= now)) return item;
+    return { ...item, running: false, state: item.prizes.length && !item.winners.length ? 'judging' : 'over' };
+  });
+  if (known === all && next.every((item, i) => item === all[i])) return;
+  known = next;
+  for (const notify of readers) notify();
+}
+
+function watchActivities() {
+  let timer: number | undefined, request: AbortController | undefined;
+  let first = true;
+  function schedule(delay: number) {
+    window.clearTimeout(timer);
+    if (document.hidden) return;
+    // Studio omits future listings. Date-only events start on the local day, timed ones at UTC midnight.
+    const now = Date.now(), day = new Date(now);
+    const next = Math.min(day.setHours(24, 0, 0, 0), new Date(now).setUTCHours(24, 0, 0, 0),
+      ...(known ?? []).filter(item => item.running).map(endsAt).filter(at => at > now));
+    timer = window.setTimeout(read, Math.min(delay, next - now));
+  }
+  async function read() {
+    if (known) publish(known);
+    request?.abort();
+    const current = request = new AbortController();
+    schedule(15_000);
+    try {
+      const res = await fetch('/api/activities', { cache: 'no-store', signal: AbortSignal.any([current.signal, AbortSignal.timeout(12_000)]) });
+      if (!res.ok) throw new Error(String(res.status));
+      const { activities } = await res.json() as { activities: Activity[] };
+      if (!Array.isArray(activities) || activities.some(item => !item?.id || !item.title || !item.text || !item.reward
+        || !Array.isArray(item.prizes) || !Array.isArray(item.winners) || !['on', 'judging', 'over'].includes(item.state))) {
+        throw new Error('Invalid activities');
+      }
+      if (current.signal.aborted) return;
+      publish(activities);
+      // A startup read may be the saved index while Studio revalidates it in the background.
+      schedule(first ? 6_000 : activities.length ? 120_000 : 30_000);
+    } catch {
+      if (current.signal.aborted) return;
+      if (!known) publish([]);
+      schedule(first ? 2_000 : 15_000);
+    }
+    first = false;
+  }
+  const resume = () => { if (!document.hidden) void read(); };
+  const off = subscribeCommunityIndex(resume);
+  window.addEventListener('focus', resume);
+  window.addEventListener('online', resume);
+  document.addEventListener('visibilitychange', resume);
+  void read();
+  return () => {
+    off();
+    request?.abort();
+    window.clearTimeout(timer);
+    window.removeEventListener('focus', resume);
+    window.removeEventListener('online', resume);
+    document.removeEventListener('visibilitychange', resume);
+  };
+}
+
+function subscribe(notify: () => void) {
+  readers.add(notify);
+  stop ??= watchActivities();
+  return () => {
+    readers.delete(notify);
+    if (!readers.size) { stop?.(); stop = undefined; }
+  };
+}
+/** All of them, those running first. Null while waiting for the initial read. */
 export function useActivities(): readonly Activity[] | null {
-  const [all, setAll] = React.useState(known), era = useCommunityIndexEra(), [closed, close] = React.useReducer((n: number) => n + 1, 0);
-  React.useEffect(() => {
-    let live = true;
-    void fetch('/api/activities').then(async (res) => { if (!res.ok) throw new Error(String(res.status)); return (await res.json() as { activities: Activity[] }).activities; })
-      .then((read) => { known = read; if (live) setAll(read); }, () => { if (live) setAll((now) => now ?? []); });
-    return () => { live = false; };
-  }, [era, closed]);
-  /* and as one closes */
-  React.useEffect(() => {
-    const next = Math.min(...(all ?? []).flatMap((one) => (one.running && one.closes ? [Date.parse(one.closes)] : []))) - Date.now();
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(close, Math.min(Math.max(next, 0) + 1000, 86_400_000));
-    return () => window.clearTimeout(timer);
-  }, [all]);
-  return all;
+  return React.useSyncExternalStore(subscribe, () => known, () => null);
 }
 
 /** What a prize is called: 0 is the first. */
@@ -79,7 +142,7 @@ export function useActivityDays(): (activity: Activity) => { days: string; stand
   return ({ from, until, running, closes, judging, state }) => {
     const said = t(state === 'judging' ? 'activity.judging' : running ? 'activity.running' : 'activity.over');
     if (closes && running) return { days: activityDeadline(closes, language), stands: said };
-    if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
+    if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'Asia/Shanghai' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
     const day = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC' }), start = new Date(from);
     return { days: until ? day.formatRange(start, new Date(until)) : t('activity.since').replace('{day}', day.format(start)), stands: said };
   };

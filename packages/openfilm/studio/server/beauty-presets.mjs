@@ -9,7 +9,7 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
-import { readStoreSync } from '../../src/store-file.mjs';
+import { readStoreSync, setAsideSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{
@@ -95,9 +95,8 @@ export function readBeautyPresets(forWrite = false) {
   try { raw = JSON.parse(text); } catch { /* the list can still be shown as empty */ }
   const list = Array.isArray(raw) ? raw : raw?.presets;
   const presets = beautyPresetsOf(list);
-  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) {
-    throw new Error('Cannot safely read the saved beauty presets. The file was left unchanged.');
-  }
+  /* what could not be read of it is kept beside it before the list is written anew */
+  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) setAsideSync(file());
   return presets;
 }
 

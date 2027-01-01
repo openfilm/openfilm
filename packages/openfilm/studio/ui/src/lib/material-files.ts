@@ -1,10 +1,16 @@
 import type { Material } from '../i18n/materials';
+import { isSoundFile } from '../../../../src/media-kind.mjs';
+
+type Matches = (name: string) => boolean;
+const audio = { fits: isSoundFile, says: 'MP3, WAV, M4A' };
+const page = { fits: (name: string) => /\.html?$/i.test(name), says: '.html' };
 
 /** What a file of each kind may be; none: there is no file of it to bring in. */
-export const BRINGS: Readonly<Partial<Record<Material, { fits: RegExp; says: string }>>> = {
-  music: { fits: /\.(m4a|mp3|wav|aac|flac|ogg|opus|aiff?|caf)$/i, says: 'MP3, WAV, M4A' }, sound: { fits: /\.(m4a|mp3|wav|aac|flac|ogg|opus|aiff?|caf)$/i, says: 'MP3, WAV, M4A' },
-  sticker: { fits: /\.(png|webp|gif|avif|svg)$/i, says: 'PNG, WebP' }, filter: { fits: /\.cube$/i, says: '.cube' },
-  template: { fits: /\.html?$/i, says: '.html' }, effect: { fits: /\.html?$/i, says: '.html' }, transition: { fits: /\.html?$/i, says: '.html' },
+export const BRINGS: Readonly<Partial<Record<Material, { fits: Matches; says: string }>>> = {
+  music: audio, sound: audio,
+  sticker: { fits: name => /\.(png|webp|gif|avif|svg)$/i.test(name), says: 'PNG, WebP' },
+  filter: { fits: name => /\.cube$/i.test(name), says: '.cube' },
+  template: page, effect: page, transition: page,
 };
 
 /** Each click has its own picker, even after a cancellation or a second selection of the same file. */
@@ -29,12 +35,12 @@ export async function chooseMaterialFiles(folder: boolean, input = document.crea
 }
 
 /** Directory selections include all descendants. Ignore hidden files and macOS metadata, even when named like audio. */
-export function materialFiles(files: readonly File[], fits: RegExp) {
+export function materialFiles(files: readonly File[], fits: Matches) {
   const good: File[] = [];
   const left: string[] = [];
   for (const file of files) {
     if (file.webkitRelativePath?.split(/[\\/]/).some((part, i) => (i > 0 && part.startsWith('.')) || part === '__MACOSX')) continue;
-    if (fits.test(file.name)) good.push(file);
+    if (fits(file.name)) good.push(file);
     else left.push(file.name);
   }
   return { good, left };

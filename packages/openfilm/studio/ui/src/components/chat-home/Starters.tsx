@@ -8,10 +8,8 @@ import { inLanguage, useActivities } from '@/lib/activities';
 import type { HomePart } from '@/lib/home-page';
 import { cardPicture, offerNow, offersFirst, useHomeCards, type HomeCard } from '@/lib/home-cards';
 import { CREDITS } from '@/lib/models';
-import { outsideFestival } from '../festival/catalog';
 import { useFestival } from '../festival/campaign';
-import { communityOpen } from '../festival/schedule';
-import { ActivityDeck, onHome } from './ActivityDeck';
+import { ActivityDeck, homeSlides } from './ActivityDeck';
 import { ToolRail, type RailCard } from './ToolRail';
 import type { Thing, Things } from './things';
 import { runs } from './use-thing';
@@ -37,10 +35,9 @@ export function Starters({ things, using, hints, hides, sheets, onPress }: {
 }) {
   const t = useT(), language = useLanguage();
   const rows = useHomeCards(), all = useActivities() ?? [];
-  const { visible: festivalPreview, selected } = useFestival();
-  const eligible = festivalPreview ? all.filter(one => outsideFestival(one) && communityOpen(one, selected)) : all;
-  const activities = hides.includes('activities') ? [] : onHome(eligible, rows.activities);
-  const hasDeck = activities.length > 0 || (festivalPreview && !hides.includes('activities'));
+  const festival = useFestival();
+  const slides = hides.includes('activities') ? [] : homeSlides(all, rows.activities, festival);
+  const hasDeck = slides.length > 0;
   const cards = (row: readonly HomeCard[]): RailCard[] => row.flatMap(({ id, title, text, picture }) => {
     const thing = things.of(id);
     if (!thing || (thing.kind === 'scene' && thing.scene.archived)) return [];
@@ -53,7 +50,7 @@ export function Starters({ things, using, hints, hides, sheets, onPress }: {
   if (!lines.length && !hasDeck) return null;
   return (
     <section {...sheets} className={`${styles.starts} ${sheets.className}`} data-lines={lines.length} aria-label={t('homePage.starters')} data-home-starters="" data-home-hints={hints.length ? '' : undefined} data-alone={hasDeck ? undefined : ''}>
-      {hasDeck ? <ActivityDeck key={festivalPreview ? 'festival' : 'community'} activities={activities} /> : null}
+      {hasDeck ? <ActivityDeck key={festival.visible ? 'festival' : 'community'} slides={slides} phase={festival.phase} /> : null}
       {lines.length ? <ToolRail rows={lines} using={using} onPress={onPress} /> : null}
     </section>
   );

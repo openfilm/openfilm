@@ -51,10 +51,20 @@ export async function trackIndex(read) {
   } };
 }
 
+// filmElsewhere renders a temporary film under the original timeline's
+// .openfilm/cache/export/<job>/. Its video paths point back to that timeline.
+export function trackPaths(moduleUrl) {
+  const film = new URL('../', moduleUrl);
+  const scratch = film.pathname.match(/\/(\.openfilm\/cache\/export\/[^/]+)\/$/);
+  const back = scratch ? '../'.repeat(scratch[1].split('/').length) : '';
+  return { cutouts: new URL(back + 'cutouts/', film), source: src => back + src };
+}
+
+const paths = trackPaths(import.meta.url);
 const tracks = new Map();
 async function readTrack(id) {
   if (!validTrack(id)) throw new Error('Select and track a subject first.');
-  const url = new URL('../cutouts/' + id + '.ofmask', import.meta.url);
+  const url = new URL(id + '.ofmask', paths.cutouts);
   return trackIndex(async (start, length) => {
     const res = await fetch(url, { headers: { Range: 'bytes=' + start + '-' + (start + length - 1) } });
     if (res.status !== 206 || Number(res.headers.get('content-length')) !== length) {
@@ -71,7 +81,7 @@ export async function trackedMatte(id, time, source) {
     tracks.set(id, readTrack(id).catch(error => { tracks.delete(id); throw error; }));
   }
   const track = await tracks.get(id);
-  if (source && source !== track.spec.src) throw new Error('This cutout belongs to another video. Track the new source.');
+  if (source && source !== paths.source(track.spec.src)) throw new Error('This cutout belongs to another video. Track the new source.');
   const bytes = await track.png(frameAt(track.spec, time));
   const view = new DataView(bytes);
   if (view.getUint32(0) !== 0x89504e47 || view.getUint32(16) !== 512 || view.getUint32(20) !== 512)

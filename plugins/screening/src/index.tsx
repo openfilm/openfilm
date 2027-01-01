@@ -21,7 +21,7 @@ import {
 } from '@openfilm/film/page';
 import { addPluginWords, chat, help, links, MAC, savedSources, showProjectHere, toast, type HandWhere, type StageBox, type Workbench } from 'openfilm/studio';
 import { useBlock, usePageInFront, useProject, useProvide, usePublishWiring, useT } from 'openfilm/studio/react';
-import { Tooltip } from 'openfilm/studio/ui';
+import { isTextField, projectTakesKey, Tooltip } from 'openfilm/studio/ui';
 import { clock, linkOf, marksOf, sameRef, timeLabel, timeOf, type Clock, type Cue, type Mark, type Moved, type View } from './screening-model';
 import { Scrubber, STRIP_H, useClock, type MarkState, type ScrubberHandle } from './Scrubber';
 import { VIEW_BAR_H } from './ViewBar';
@@ -564,7 +564,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   /* one the room uses is taken from the page: true */
   const pressRef = React.useRef<(e: KeyboardEvent) => boolean>(() => false);
   pressRef.current = (e) => {
-    if (!shown || e.defaultPrevented) return false;
+    if (!shown || !projectTakesKey(e, room.current)) return false;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       if (!(e.shiftKey ? canRedo : canUndo)) return false;
       if (e.shiftKey) redo(); else undo();
@@ -572,10 +572,13 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === ' ' || key === 'k') {
+      if (!e.repeat) toggle();
+      return true;
+    }
     if (full) {
       /* a player's keys, and none that point at the film or bring its strip closer: there is none to be seen */
       switch (key) {
-        case ' ': case 'k': toggle(); return true;
         case 'ArrowLeft': case 'ArrowRight': seek(now() + (key === 'ArrowLeft' ? -1 : 1) * STEP_S); return true;
         case 'm': toggleMute(); return true;
         case 's': cycleSpeed(); return true;
@@ -584,7 +587,6 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       }
     }
     switch (key) {
-      case ' ': case 'k': toggle(); return true;
       case 'ArrowLeft': case 'ArrowRight': pause(); seek(now() + (key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? frameS : STEP_S)); return true;
       case 'm': pointMoment(); return true;
       case 's': cycleSpeed(); return true;
@@ -603,7 +605,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     if (!shown || covering) return undefined;
     const press = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
+      if (isTextField(el) || el?.closest('input, [role="dialog"], [role="menu"]')) return;
       if (!(e.metaKey || e.ctrlKey) && el?.closest('[data-studio-host-panel]')) return;
       if (pressRef.current(e)) { e.preventDefault(); e.stopPropagation(); }
     };

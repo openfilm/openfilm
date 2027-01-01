@@ -114,7 +114,10 @@ export async function publicationPlan(root, loaded = []) {
     return { path, info };
   };
   const find = async (/** @type {string} */ raw, /** @type {string} */ from) => {
-    if (!raw || raw.length > 1200 || /^(?:[a-z][\w+.-]+:(?!\/\/)|\/\/|#|https?:)/i.test(raw) || /[\r\n`$<>{}]/.test(raw)) return null;
+    if (!raw || raw.length > 1200 || /^(?:[a-z][\w+.-]+:(?!\/\/)|\/\/|#|https?:)/i.test(raw) || /[\r\n`$<>]/.test(raw)) return null;
+    // A timeline clip names a literal file, even when an imported take contains braces.
+    // Keep leaving template expressions in page scripts alone.
+    if (/[{}]/.test(raw) && from !== 'film.html') return null;
     const [, path, tail] = /^([^?#]*)(.*)$/.exec(raw) ?? [];
     if (!asset.test(path)) return null;
     let decoded;

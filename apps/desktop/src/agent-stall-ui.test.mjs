@@ -1153,6 +1153,58 @@ test('the queue numbers requests above the composer, recalls the last draft with
     assert.deepEqual(await page.evaluate(() => [window.calls.length, window.inputs.length, window.stops]), [1, 4, 0]);
   }));
 
+for (const end of ['stopped', 'refused']) {
+  test(`what was queued behind a reply that is ${end} goes back to the composer, ahead of what is typed since`, { timeout: 60_000 }, () =>
+    withChat(async page => {
+      await page.evaluate(async () => {
+        const { agents, localAgents } = window.openfilmDesktop;
+        window.inputs = [];
+        localStorage.setItem('openfilm.local-agents.v2', JSON.stringify({ picked: 'openfilm', prefs: {}, options: {} }));
+        agents.list = async () => [{ id: 'openfilm', name: 'OpenFilm', shown: true, status: 'ready' }];
+        localAgents.start = async () => ({ ok: true, key: 'k', info: { sessionId: 'pi', steering: true, followUp: true, configOptions: [] } });
+        localAgents.steer = async (key, input) => {
+          window.inputs.push(input);
+          window.sendEvent({ key, kind: 'input', id: input.messageId, text: input.label, state: input.behavior, draft: input.draft });
+          return { outcome: 'queued' };
+        };
+        localAgents.prompt = async (_, text) => {
+          window.calls.push(text);
+          const stopReason = await new Promise(resolve => { window.finishReply = resolve; });
+          return { ok: true, stopReason };
+        };
+        localAgents.cancel = async () => { window.finishReply('cancelled'); };
+        await import('/shell/shell.css');
+        await import('/chat/src/chat.css');
+        (await import('/bench/tools-mount.tsx')).mount();
+      });
+      const editor = page.locator('[data-prompt-editor]').first();
+      const rows = page.locator('[data-queued-inputs]').getByRole('listitem');
+      await editor.fill('Start');
+      await editor.press('Enter');
+      await page.waitForFunction(() => window.finishReply);
+      for (const [i, text] of ['First', 'Delivered', 'Second'].entries()) {
+        await editor.fill(text);
+        await editor.press('Alt+Enter');
+        await rows.nth(i).waitFor();
+      }
+      // One of them reached the agent before the end: that one is not given back.
+      await page.evaluate(() => {
+        const { messageId, label } = window.inputs[1];
+        window.sendEvent({ key: 'k', kind: 'input', id: messageId, text: label });
+      });
+      await page.locator('[data-input-state="sent"]').getByText('Delivered').waitFor();
+      // The button stops the reply only while nothing is written.
+      if (end === 'refused') {
+        await editor.fill('Typed since');
+        await page.evaluate(() => window.finishReply('refusal'));
+      } else await page.getByRole('button', { name: /^Stop/ }).first().click();
+      await editor.getByText('First').waitFor();
+      assert.deepEqual((await editor.innerText()).split(/\n+/).map(line => line.trim()).filter(Boolean), ['First', 'Second', ...(end === 'refused' ? ['Typed since'] : [])]);
+      assert.equal(await rows.count(), 0);
+      assert.equal(await page.evaluate(() => window.calls.length), 1);
+    }));
+}
+
 for (const reason of ['refusal', 'max_tokens', 'end_turn']) {
   test(`a queued reference prepared after ${reason} is only sent after a normal reply`, { timeout: 60_000 }, () =>
     withChat(async (page, mount) => {

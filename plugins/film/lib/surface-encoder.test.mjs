@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { checkSurface, checkedSurfaceHash } from './surface-check.mjs';
-import { encodeSurface, mount, surfaceConfig, SurfaceError, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
-import { backgroundLimit, backgroundTimes, preferSurface, surfaceDevice } from './surface-video.mjs';
+import { completeBackground, encodeSurface, mount, surfaceConfig, SurfaceError, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
+import { backgroundLimit, backgroundTimes, fitsBackgroundCuts, preferSurface, surfaceCandidate, svgSurfaceCandidate, surfaceDevice } from './surface-video.mjs';
 import { render } from './render.mjs';
 
 test('surface AVC uses only compatible hardware MP4 presets and bounded frame clocks', () => {
@@ -63,12 +63,58 @@ test('sequential video uses the timeline cut boundaries and waits for the precis
   assert.equal(backgroundTimes({ ...clip, span: { from: 0, to: .4, speed: .5, lastSeek: .399 } }, 24, 66, 30, 3)
     .times.at(-1), 399001);
   let requests = 0;
+  assert.equal(surfaceCandidate(119, 30000 / 1001, 1), false);
+  assert.equal(surfaceCandidate(120, 30000 / 1001, 32), true);
+  assert.equal(surfaceCandidate(120, 30, 33), false);
   const options = { film: { page: { evaluate: () => { requests++; return []; } } }, root: '.', entry: 'film.html',
     a: 0, b: 30, fps: 30, plain: new Set(['camera.mov']) };
   assert.equal(await preferSurface(options), false);
   assert.equal(requests, 0);
   assert.equal(await preferSurface({ ...options, b: 300 }), false);
   assert.equal(requests, 1);
+});
+
+test('unpaced SVG video requires a compatible clock and enough pictures in the final part', () => {
+  assert.equal(svgSurfaceCandidate(4, 30, false), false);
+  assert.equal(svgSurfaceCandidate(3, 30, 'auto'), false);
+  assert.equal(svgSurfaceCandidate(3, 30, true), true);
+  assert.equal(svgSurfaceCandidate(4, 30000 / 1001, 'auto'), true);
+  assert.equal(svgSurfaceCandidate(4.1, 30, 'auto', 3), false);
+  assert.equal(svgSurfaceCandidate(4.1, 30, 'auto', 1), true);
+  assert.equal(svgSurfaceCandidate(4 + 8 / 30, 30, 'auto', 3), true);
+});
+
+test('packet cuts use the sampled clock on both sides of each worker boundary', () => {
+  const chunks = [{ a: 0, b: 60 }, { a: 60, b: 120 }];
+  const fit = (cuts, limit = 4) => fitsBackgroundCuts(cuts, chunks, 30, 4, limit);
+  assert.ok(fit([1, 2, 3], 2));
+  assert.ok(!fit([1, 2, 3], 1));
+  assert.ok(!fit([1, 1.9, 3])); // three frames left before the seam
+  assert.ok(!fit([1, 2.1, 3])); // three frames left after the seam
+  assert.ok(fit([7.01 / 30, 2, 112 / 30]));
+  assert.ok(!fit([7 / 30, 2, 112 / 30]));
+  assert.ok(!fit([8 / 30, 2, 112.01 / 30]));
+  assert.ok(fitsBackgroundCuts([1, 2, 3], chunks, 30000 / 1001, 4, 2));
+});
+
+test('packet backgrounds require a complete partition with one stamp per frame and distinct clips', () => {
+  const span = (id, first, last) => ({ id, first, last, input: { stamps: Array(last - first).fill(0) } });
+  const first = span('a', 0, 10), last = span('c', 20, 30);
+  assert.ok(completeBackground([first, span('b', 10, 20), last], 30));
+  for (const middle of [span('b', 9, 19), span('b', 11, 21), span('a', 10, 20),
+    { ...span('b', 10, 20), input: { stamps: [] } }]) {
+    assert.ok(!completeBackground([first, middle, last], 30));
+  }
+  assert.ok(!completeBackground([first, last], 30));
+  assert.ok(!completeBackground([first, span('b', 10, 17)], 17));
+  assert.ok(!completeBackground([first], 11));
+});
+
+test('an unpaced surface refuses missing packet video before seeking the DOM', async () => {
+  const signal = new AbortController().signal;
+  await assert.rejects(encodeSurface({ signal, requireBackground: true, a: 30, b: 60,
+    seek() { assert.fail('DOM presentation needs a paced browser'); } }),
+  error => error instanceof SurfaceError && error.message === 'incomplete video background');
 });
 
 test('an unavailable default browser encoder can use a separate NVIDIA D3D12 worker only while needed', async () => {

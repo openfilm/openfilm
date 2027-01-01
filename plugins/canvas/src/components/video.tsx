@@ -1,6 +1,7 @@
 import React from 'react';
 import { Camera, Loader2, Pause, Play, VideoOff, Volume2, VolumeX } from 'lucide-react';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
+import { isTextField, projectTakesKey } from 'openfilm/studio/ui';
 import type { ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { useBoard } from './board';
 import { frameOf } from './pixels';
@@ -133,7 +134,7 @@ export function CanvasVideo({ id, file, selected }: { id: string; file: Workspac
   React.useEffect(() => {
     const key = (event: KeyboardEvent) => {
       if (event.code !== 'Space' || event.repeat || event.metaKey || event.ctrlKey || event.altKey || !pointerInside.current) return;
-      if ((event.target as HTMLElement | null)?.closest?.('input, textarea, [contenteditable="true"]')) return;
+      if (!projectTakesKey(event, player.current) || isTextField(event.target) || (event.target as Element | null)?.closest?.('input')) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       toggleNow.current();

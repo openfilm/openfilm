@@ -22,27 +22,61 @@ import s from './Participation.module.css';
 
 watchKeepsakeScope(clearDrafts);
 
-function Referral({en, open}: {en:boolean; open:boolean}) {
+function Invitation({en, url}: {en:boolean; url:string}) {
+  const t = festivalLabels(en);
+  const message = useRef<HTMLDivElement>(null);
+  const link = useRef<HTMLSpanElement>(null);
+  const [status, setStatus] = useState<'ready' | 'message' | 'link' | 'manual'>('ready');
+  const copy = async (part: 'message' | 'link') => {
+    try {
+      await navigator.clipboard.writeText(part === 'message' ? t.inviteDraft + '\n' + url : url);
+      setStatus(part);
+    } catch {
+      const text = part === 'message' ? message.current : link.current;
+      if (text) window.getSelection()?.selectAllChildren(text);
+      setStatus('manual');
+    }
+  };
+  return <div className={s.info}>
+    <h3>{t.invitation}</h3>
+    <div className={s.inviteText} ref={message}>{t.inviteDraft + '\n'}<span ref={link}>{url}</span></div>
+    <div className={s.actions}>
+      <button type="button" className={s.primary} onClick={() => void copy('message')}>
+        {status === 'message' ? <Check size={14}/> : <Copy size={14}/>}{t.copyInvite}
+      </button>
+      <button type="button" onClick={() => void copy('link')}>
+        {status === 'link' ? <Check size={14}/> : <Copy size={14}/>}{t.copyLinkOnly}
+      </button>
+    </div>
+    <p role="status">{status === 'manual' ? t.copyManually : status === 'message' ? t.inviteCopied
+      : status === 'link' ? t.linkCopied : t.draftHelp}</p>
+  </div>;
+}
+
+function Referral({en, open, updating, refreshContest}: {
+  en:boolean; open:boolean; updating:boolean; refreshContest:()=>void;
+}) {
   const words = participationLabels(en);
   const {data, busy, error, run} = useRecord<Perks>('perks', en);
-  const [copied, set] = useState('');
-  const t = festivalLabels(en);
   return <>
     <Notice en={en} error={error} busy={busy} refresh={run}/>
     {data && <>
+      {!open ? <p>{words.invitationsClosed}</p> : data.inviteUrl
+        ? <Invitation key={data.inviteUrl} en={en} url={data.inviteUrl}/> : <p>{words.signIn}</p>}
       {data.previewRequiresSignIn && <p role="status">{words.refreshSession}</p>}
+      <div className={s.publishHead}>
+        <h3>{words.referrals}</h3>
+        {!error && <button type="button" disabled={busy || updating} onClick={() => {
+          void run();
+          refreshContest();
+        }}><RotateCw size={14}/>{words.refresh}</button>}
+      </div>
       <div className={s.stats}>
         <div><b>{data.registrations}</b><small>{words.signups}</small></div>
         <div><b>{data.creations}</b><small>{words.creations}</small></div>
         <div><b>{data.subscriptions}</b><small>{words.subscriptions}</small></div>
         <div><b>{(data.signupCredits + data.subscriptionCredits).toLocaleString()}</b><small>{words.credits}</small></div>
       </div>
-      {!open ? <p>{words.invitationsClosed}</p> : data.inviteUrl ? <div className={s.info}>
-        <p>{t.inviteDraft}</p><div>{data.inviteUrl}</div>
-        <div className={s.actions}><button className={s.primary} onClick={async () => {
-          try { await navigator.clipboard.writeText(t.inviteDraft + '\n' + data.inviteUrl); set('ok'); } catch { set('manual'); }
-        }}>{copied === 'ok' ? <Check size={14}/> : <Copy size={14}/>}{copied === 'ok' ? t.copied : copied ? t.copyManually : t.copyInvite}</button></div>
-      </div> : <p>{words.signIn}</p>}
       <small>{words.ranking}</small>
     </>}
   </>;
@@ -255,7 +289,7 @@ export function ContestPanel({id, en, title, open, close}: {id:string; en:boolea
     : [{id:'example:preview/night', kind:'example', state:'listed', title:words.sampleEntry}];
   const choices = id === 'contribute' ? contributionWorks(works, data?.entries ?? [], current) : works;
   return <Participation en={en} title={title} close={close}>
-    {invite && <Referral key={phase} en={en} open={open && data?.open !== false}/>}
+    {invite && <Referral key={phase} en={en} open={open && data?.open !== false} updating={busy} refreshContest={run}/>}
     {share && <>
       <div className={s.info}>
         <h3>{words.rewardedFilms} {Math.min(3, data?.entries.length ?? 0)} / 3</h3>
@@ -293,10 +327,10 @@ export function ContestPanel({id, en, title, open, close}: {id:string; en:boolea
           </>}
         </div>}
       </article>)}
-      <div className={s.actions}>
+      {!invite && <div className={s.actions}>
         <button disabled={busy} onClick={() => run()}><RotateCw size={14}/>{words.refresh}</button>
         {editable && id === 'contribute' && <button onClick={() => set('new')}>{words.addAnother}</button>}
-      </div>
+      </div>}
     </>}
     {data && form && owner && <EntryForm key={owner + ':' + id + ':' + (current?.id ?? 'new')} owner={owner} id={id} en={en} entry={current}
       works={choices} late={late} busy={busy} leave={close} refresh={() => run()} cancel={autoForm ? close : () => set(null)}

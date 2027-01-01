@@ -16,7 +16,7 @@ const defaults = {
   '@/lib/library-kinds': 'export const TOOL_PUBLISH="publish";',
   '../library-page/material-cells': 'export const publishMaterial=kind=>{window.materialKind=kind};',
   '../library-page/new-role': 'export const publishSubject=type=>{window.subjectType=type};',
-  '@/lib/activities': 'export const activityPicture=null,inLanguage=null,openActivity=null,withoutPicture=null;',
+  '@/lib/activities': 'export const useActivities=()=>[],activityPicture=null,inLanguage=null,openActivity=null,withoutPicture=null;',
   '@/i18n': 'export const useLanguage=()=>"en";',
   './FestivalArt': 'export const DoorTitle=()=>null, FilmTitle=DoorTitle, PoolLine=DoorTitle, WhaleMark=DoorTitle;',
   '../BrandLogo': 'export const BrandLogo=()=>null;',

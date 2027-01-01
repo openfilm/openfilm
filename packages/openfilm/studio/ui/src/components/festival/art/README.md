@@ -6,6 +6,7 @@ project's code; the photographs named below keep their own terms.
 | File | What it is |
 | --- | --- |
 | `film.webp`, `promo.webp`, `stills/invite.webp`, `stills/joint.webp`, `stills/rushes.webp`, `stills/share.webp`, `stills/voice.webp` | Pictures made for OpenFilm with an image model. They look like documentary photographs, but show no real person, place or event. |
+| `screening-wide-27.webp`, `screening-tall-27.webp` | OpenFilm’s private screening room, drawn in code. |
 | `midnight-press.webp`, `stills/letters.webp`, `red.webp`, `sale.webp`, `thanks.webp` | Illustrations made for OpenFilm, with an image model or drawn. |
 | `free.webp`, `gift.svg`, `gift-open.svg`, `grain.svg` | Drawn by OpenFilm's own code. |
 | `stills/first-solo.mp4`, `stills/first-solo-split.webm`, `stills/whale.webp` | *First Solo Flight*, OpenFilm's own film: modelled, animated and rendered in Blender, its music and effects made for it. |

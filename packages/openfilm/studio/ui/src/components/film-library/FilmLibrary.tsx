@@ -99,7 +99,7 @@ function Room({ side, voices, open, under, beside, headed, onClose, onWhole }: R
 
   /* in front, the keys, what is pasted and what is said are its; gone from there it holds nothing over the film */
   React.useLayoutEffect(() => (open ? bringToFront('film') : undefined), [open]);
-  /* and the keyboard, of the button that opened it: Space plays the film, and does not press that one again */
+  /* Move focus off the button that opened the Library so Space won't press it again. */
   React.useEffect(() => {
     const at = document.activeElement;
     if (!open) hush(); else if (at && at !== document.body && !isTextField(at)) root.current?.focus({ preventScroll: true });
@@ -143,6 +143,7 @@ function Room({ side, voices, open, under, beside, headed, onClose, onWhole }: R
   const placeholder = spot.kind === 'files' || looksHere(spot) ? undefined : fillIn(t('filmLibrary.searchKind'), { kind: t(`libraryKinds.${spot.kind}`) });
   return (
     <div ref={root} className={css.room} role="region" aria-label={t('desktopNavigation.library')} tabIndex={-1} data-film-library="" data-dropping={dropping || undefined} data-shown={open || undefined} style={{ bottom: beside, '--foot': `${under - beside}px`, '--under': `${under - beside}px` } as React.CSSProperties}
+      data-browsing-files={spot.kind === 'files' && !film && !pane ? '' : undefined}
       {...over} onDragStart={() => { if (pickedNow<Thing>().list.length) hand?.tryOut(null); }}>
       {headed ? <LibraryHead onClose={onClose} onWhole={onWhole} /> : null}
       <PoolContext.Provider value={pool}><div ref={columns} className={css.columns} {...drops}>

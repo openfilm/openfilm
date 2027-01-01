@@ -461,11 +461,20 @@ export function popupGate({ burst = 3, withinMs = 10_000, most = 12, now = Date.
   };
 }
 
-/**
- * The browser's name for itself to the sites, without the app's and Electron's names: sites serve what they serve
- * Chrome, and are not told which app the person uses.
- * @param {string} userAgent
- */
+/** @param {string} hostname A URL's normalized host name. */
+export function googleAccountHost(hostname) {
+  const host = hostname.replace(/\.$/, '');
+  return host === 'accounts.google.com' || host === 'accounts.youtube.com';
+}
+
+/** @param {string} address */
+export function googleSignIn(address) {
+  const url = URL.parse(address);
+  return url?.protocol === 'https:' && !url.port && googleAccountHost(url.hostname);
+}
+
+/** The usual web UA. Google Accounts needs the original Electron identity.
+ * @param {string} userAgent */
 export function plainUserAgent(userAgent) {
   return String(userAgent).replace(/\s(?!Chrome\/|Safari\/|Mozilla\/|AppleWebKit\/|Edg\/)[A-Za-z][\w.-]*\/[\w.+-]+(?=\s(?:Chrome|Safari)\/)/g, '').replace(/\sElectron\/[\w.+-]+/g, '');
 }

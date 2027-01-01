@@ -624,6 +624,7 @@
     "presetCustom": "Personalizado",
     "presetCustomHint": "Ajustes modificados. Puedes seguir editando o elegir otro preajuste.",
     "presetDefault": "Predeterminado",
+    "previewRefreshing": "Se está actualizando la vista previa. Comprueba que es la versión que quieres y luego exporta.",
     "projectFolder": "Carpeta",
     "projectFolderHint": "Una copia de la carpeta del proyecto, lista para abrir.",
     "projectHint": "Las cachés nunca se incluyen: OpenFilm las vuelve a crear al abrir el proyecto.",
@@ -778,6 +779,14 @@
     "close": "Cerrar"
   },
   "exportTray": {
+    "compositionRoutes": {
+      "native": "Compositor nativo",
+      "layers": "Compositor por capas",
+      "direct": "Lectura directa del material",
+      "saved": "Segmentos ya renderizados",
+      "browser": "Navegador",
+      "grade": "Corrección de color con {name}"
+    },
     "encoderReasons": {
       "rateSoftware": "En macOS, el modo automático usa codificación por software para limitar la tasa de bits.",
       "required": "Solo hardware de Apple, sin cambiar a software.",

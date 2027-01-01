@@ -9,6 +9,7 @@ import { openPlugins } from './plugins-window.ts';
 import { SourceError } from './project-sources.ts';
 import { requireAccount } from './sign-in-gate.ts';
 import { byOwner } from './community-feed.ts';
+import type { SubjectType } from './subject-types';
 
 /** A person's page in the Community; `id` is their account's UID (a number anyone may see, never changed). */
 /**
@@ -30,19 +31,21 @@ export interface CommunityProfileWords { name?: string; displayName?: string; av
 export type ShareProblem = 'not-media' | 'nested' | 'format' | 'too-big' | 'too-long' | 'codec' | 'too-large' | 'no-film' | 'outside' | 'no-look';
 /** A library file as it would be shared; `problem`: why the Community would not take it as it is. */
 /** `part`: the folder it is in, inside a pack of one's own shared whole: a part of the pack (a tab over what it holds) */
-export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string;
+export interface Shareable { path: string; media: 'video' | 'image' | 'audio' | null; ext: string; bytes: number; mtimeMs?: number; durationMs: number; name: string; title: string; problem?: ShareProblem; part?: string;
   /** the name it went out under before (kept beside it): shared again under it, its next version */
   shared?: string }
 export type ShareSource = { kind: 'own' } | { kind: 'ai'; tool: string } | { kind: 'cc0'; url: string };
 export interface ShareRequest {
   language: string;
   agreed: true;
-  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string; /** a style for words that has no file: its values */ vars?: Record<string, string> }[];
+  /** Record a new version only for a whole folder, never for an ad hoc selection. */
+  folder?: string | null;
+  items: { path: string; name: string; title: string; about: string; tags: string[]; source: ShareSource; part?: string; bytes?: number; mtimeMs?: number; /** a style for words that has no file: its values */ vars?: Record<string, string> }[];
   /** `cover`: one of its items' paths, the picture its cover is drawn from (none: its first picture or video) */
   pack?: { name: string; title: string; about: string; cover?: string };
   /** what changed, when it is shared again */
   notes?: string;
-  /** what it is in the Community: pictures and videos (media), or a material of the kind (sticker, music, sound, filter, text, template, effect, transition) */
+  /** Media can mix photos, video and audio. The other kinds use their own publishing rules. */
   category?: string;
   /** its licence: CC0 when not said, or CC BY 4.0 (a film using it credits its maker; not for a CC0 work from elsewhere) */
   license?: 'CC0-1.0' | 'CC-BY-4.0';
@@ -50,6 +53,8 @@ export interface ShareRequest {
 export type SubmissionState = 'uploading' | 'reviewing' | 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawing' | 'withdrawn';
 export interface Submission {
   id: string; state: SubmissionState; title: string;
+  by?: string; category?: string; subjectKind?: SubjectType | 'brand';
+  mediaKinds?: ('image' | 'video' | 'audio')[];
   /** its first item (the list asks for no more), and how many it holds */
   items: { id: string; title: string; version: number }[]; itemCount?: number;
   pack?: { id: string; title: string }; film?: { id: string; title: string; version: number }; review?: string; note?: string; createdAt: string; updatedAt: string;
@@ -132,9 +137,10 @@ export interface ShareJob {
 }
 export type ShareKind = 'pack' | 'code' | 'tutorial' | 'film';
 
-async function call<T>(path: string, method = 'GET', json?: unknown): Promise<T> {
-  const res = await fetch(`/api/${path}`, { method, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });
+async function call<T>(path: string, method = 'GET', json?: unknown, signal?: AbortSignal): Promise<T> {
+  const res = await fetch(`/api/${path}`, { method, signal: signal ?? null, ...(json === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) }) });
   const body = await res.json().catch(() => ({}));
+  signal?.throwIfAborted();
   if (!res.ok) throw new SourceError(String(body.error ?? `Studio answered ${res.status}`), res.status, typeof body.code === 'string' ? body.code : null);
   return body as T;
 }
@@ -168,13 +174,13 @@ export const shareApi = {
       .catch((): { profile: CommunityProfile | null; unreached?: true } => ({ profile: null, unreached: true }));
   },
   /** what would go, and for a folder shared before, the pack's name it went out under (`pack`) */
-  check: (paths: string[], category?: string) => call<{ items: Shareable[]; folder?: string; pack?: string }>('community/share/check', 'POST', { paths, ...(category ? { category } : {}) }),
+  check: (paths: string[], category?: string) => call<{ items: Shareable[]; folder?: string; pack?: string; overflow?: boolean }>('community/share/check', 'POST', { paths, ...(category ? { category } : {}) }),
   /** the kinds the Community takes now, as its service says */
   takes: () => call<{ takes: string[] }>('community/share/kinds').then((r) => r.takes),
   share: (request: ShareRequest) => call<{ job: string }>('community/share', 'POST', request),
-  job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`),
+  job: (id: string) => call<ShareJob>(`community/share/${encodeURIComponent(id)}`, 'GET', undefined, AbortSignal.timeout(10_000)),
   /** every share Studio knows, newest first: on its way, failed until put away, done in the last two minutes */
-  jobs: () => call<{ shares: Array<ShareJob & { id: string }> }>('community/share').then((r) => r.shares),
+  jobs: () => call<{ shares: Array<ShareJob & { id: string }> }>('community/share', 'GET', undefined, AbortSignal.timeout(10_000)).then((r) => r.shares),
   /** one that failed begun again as it was asked: only what the service still lacks is sent */
   again: (id: string) => call<{ job: string }>(`community/share/${encodeURIComponent(id)}/again`, 'POST'),
   /** one that ended put out of the list (its card closed) */
@@ -221,11 +227,11 @@ const tell = () => { for (const fn of listeners) fn(); };
    what they asked carries on (lib/sign-in-gate). */
 
 /** Share these library files (or the files of this folder): opens the Community window's Publish page on them. */
-export function askShare(paths: string[]) {
-  if (!requireAccount('publish', () => askShare(paths))) return;
+export function askShare(paths: string[], sub: string | null = null) {
+  if (!requireAccount('publish', () => askShare(paths, sub))) return;
   if (!paths.length) return;
   /* a pack (a folder of one's own) or files of the library: published on a page of its own (library/PackPublishPage) */
-  openPlugins({ line: packPublishLine(paths) });
+  openPlugins({ line: packPublishLine(paths), sub });
 }
 
 /** The Community's place a pack is published on (library/PackPublishPage): the library's paths it shares, said in it. */
@@ -311,6 +317,9 @@ export const nameTyped = (typed: string): string => typed.toLowerCase().replace(
  */
 export interface Work {
   key: string; entry: string | null; kind: 'pack' | 'media' | 'film' | 'tutorial' | 'skill' | 'workbench' | 'connector';
+  /** Category of the first asset, or 'subject' for a subject's pack. Absent in older cached results. */
+  category?: string; by?: string; subjectKind?: SubjectType | 'brand';
+  mediaKinds?: ('image' | 'video' | 'audio')[];
   title: string; state: 'listed' | 'reviewing' | 'changes' | 'rejected' | 'withdrawn' | 'uploading' | 'interrupted'; pending: 'reviewing' | 'changes' | 'rejected' | 'uploading' | 'interrupted' | null;
   note: string | null; version: number; at: string; likes: number; comments: number; items: number; latest: string;
   versions: Array<{ id: string; version: number; state: SubmissionState; note?: string; at: string }>;

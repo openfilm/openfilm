@@ -65,8 +65,52 @@ function FilmDate(...a){const d=a.length?new D(...a):new D(calendarTime());retur
 // grid would round to half as much again, or to nothing.
 // Not reached from here: a 2D context in a worker, and DOM text, whose `font-size` takes the same road.
 export const FONT_GRID = `(()=>{const SIZE=/^((?:[^"'(),\\/]*?\\s)?)\\+?((?:\\d+\\.?\\d*|\\.\\d+)(?:e[+-]?\\d+)?)px(?=[\\s\\/"'])/i;for(const C of[self.CanvasRenderingContext2D,self.OffscreenCanvasRenderingContext2D]){const d=C&&Object.getOwnPropertyDescriptor(C.prototype,'font');if(!d||!d.set||d.set.__film)continue;const set=function(v){const s=String(v),m=SIZE.exec(s);d.set.call(this,m&&m[2]>=1?m[1]+Math.round(m[2]*32)/32+'px'+s.slice(m[0].length):s)};set.__film=true;Object.defineProperty(C.prototype,'font',{configurable:true,enumerable:true,get:d.get,set})}})();`;
-// Before any page script: the host flag, the seek fix, the clock and the font sizes above.
-export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'},reuseWakeFrame:${process.platform === 'win32'},videoOnDemand:${process.platform === 'win32'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}`;
+// A title can wait on fonts.load in film.ready. Chromium rejects it when none of a face's
+// local() names are installed, even though CSS can still draw the title in its next font.
+// Treat only that case as no matching face. A bad URL, missing file or other rejected promise
+// must still stop the edit. The same script runs in Studio, exports and the Community inspector.
+function localFontFallback() {
+  const fonts = document.fonts;
+  if (!fonts?.load || fonts.load.__film) return;
+  const load = fonts.load;
+  const family = name => name.replace(/^["']|["']$/g, '').toLowerCase();
+  function localOnly(query) {
+    const style = document.createElement('span').style;
+    style.font = query;
+    const name = family(style.fontFamily);
+    if (!name || name.includes(',')) return false;
+    const faces = [...fonts].filter(face => family(face.family) === name);
+    if (!faces.some(face => face.status === 'error')) return false;
+    // FontFace doesn't expose its source. Account for every face in the family, including
+    // imported rules. If a script added a face or a sheet is unreadable, keep the error.
+    const sources = [];
+    const seen = new Set();
+    function visit(sheet) {
+      if (!sheet || seen.has(sheet)) return;
+      seen.add(sheet);
+      for (const rule of sheet.cssRules) {
+        if (rule.type === CSSRule.FONT_FACE_RULE && family(rule.style.fontFamily) === name) {
+          sources.push(rule.style.getPropertyValue('src'));
+        } else if (rule.type === CSSRule.IMPORT_RULE) visit(rule.styleSheet);
+        else if (rule.cssRules) visit(rule);
+      }
+    }
+    for (const sheet of [...document.styleSheets, ...document.adoptedStyleSheets]) visit(sheet);
+    return faces.length === sources.length && sources.every(src =>
+      /^local\("[^"]*"\)(?:,\s*local\("[^"]*"\))*$/i.test(src));
+  }
+  fonts.load = function (query, ...rest) {
+    return load.call(this, query, ...rest).catch(error => {
+      if (this === fonts && error?.name === 'NetworkError' && typeof query === 'string') {
+        try { if (localOnly(query)) return []; } catch { /* Keep the original exception. */ }
+      }
+      throw error;
+    });
+  };
+  fonts.load.__film = true;
+}
+// Before any page script: the host flag, the seek fix, the clock and font handling above.
+export const HOST_FLAG = `window.filmHost={version:'0.1',name:'film',seekNudge:${SEEK_NUDGE_SECONDS},pictureClock:${process.platform === 'darwin'},reuseWakeFrame:${process.platform === 'win32'},videoOnDemand:${process.platform === 'win32'}};${SEEK_INSIDE_FRAME}${FILM_CLOCK}${FONT_GRID}(${localFontFallback})();`;
 // For a host that keeps a film's pages open while a person watches (Studio's preview), after HOST_FLAG: how many WebGL
 // contexts the page has made, as `filmHost.gl`. A browser gives one process only so many (16), and takes the oldest
 // away past that, so the timeline keeps few of the pages that draw in 3D open at once, and many more of those that made
@@ -1142,9 +1186,9 @@ export class FilmPage {
    * `timeoutMs` (one that says nothing of how far it is, `timeoutMs` after it began; see whileMoving). The page is
    * told which picture of the frame this is (SPEC §2): `sample` of `samples` the host averages (motion blur), and
    * whether it is a `preview` (a quick look: Studio's, `look`'s) rather than the film's own picture.
-   * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
+   * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean, svg: boolean }>} resource waits and eligibility to reuse SVG warm-ups
    */
-  async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false, captureNext = false, surface = null } = {}) {
+  async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false, captureNext = false, svgOverlay = false, surface = null } = {}) {
     this.drawnOnce = true;
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
@@ -1264,8 +1308,11 @@ export class FilmPage {
       // A fresh video callback plus an immediate CDPScreenshotNewSurface capture needs no intervening
       // layout frame if the surrounding layers have already painted this exact state. Commit flat changes
       // once and keep both waits for filters, 3D, an author's loop or a layer just coming into view.
-      const ready = captureNext && !asked && !waited.size && (captureNext === 'canvas'
-        ? window.__filmPresentedCanvas?.() : window.__filmPresentedVideo?.(stillPictures, true));
+      const canPresent = captureNext && !asked && !waited.size;
+      const svg = canPresent && captureNext !== 'canvas' && !unseen && window.__filmPresentedSvg?.();
+      const overlay = captureNext === 'svg-video' && !unseen;
+      const ready = svg || (canPresent && (captureNext === 'canvas'
+        ? window.__filmPresentedCanvas?.() : window.__filmPresentedVideo?.(stillPictures, true, overlay)));
       // A drawable canvas signals its own completed paint. A synchronous,
       // same-origin card can wait for that exact record instead of polling
       // the display twice. Leave the media and author-loop waits intact.
@@ -1291,8 +1338,9 @@ export class FilmPage {
       const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
       const late = lateEntries.length > 0;
       const lateFile = lateEntries.some((entry) => !['css', 'video', 'audio'].includes(entry.initiatorType));
-      return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size, asked, late, lateFile };
-    }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : 'video'),
+      return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size,
+        asked, late, lateFile, svg: overlay ? ready === 'svg-video' : svg };
+    }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : svgOverlay ? 'svg-video' : 'video'),
       captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface, !!this.context.unseen]).catch((e) => {
       throw new FrameError(describe(e.message));
     });
@@ -1325,7 +1373,7 @@ export class FilmPage {
         throw new FrameError(`this browser never showed the film's video frames (${videos.unshown} sought), so its picture would be black. On Windows, updating the graphics driver can help.`);
       }
     }
-    return { asked: result?.asked === true, late: result?.late === true, lateFile: result?.lateFile === true };
+    return { asked: result?.asked === true, late: result?.late === true, lateFile: result?.lateFile === true, svg: result?.svg === true };
   }
 
   /**
@@ -1337,15 +1385,19 @@ export class FilmPage {
    * nothing while it draws and is drawn once, as before.
    */
   async seek(t, options = {}) {
+    this.svgReady = false;
     for (let round = 0; ; round++) {
       const before = this.asked;
-      const { asked, late, lateFile } = await this.drawOnce(t, options);
+      const { asked, late, lateFile, svg } = await this.drawOnce(t, options);
       /* what this drawing asked for and did not wait for: a font still loading when frame(t) returned, or a file it
          began while it drew that was not through by then (one still on its way is in `loading`; one it waited for
          came in before frame(t) returned and is neither). A page that loads inside frame(t) and waits for it, which
          SPEC §2 allows, is drawn once. */
       const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
-      if (round >= 1 || !(asked || late || onItsWay.length > 0)) return;
+      if (round >= 1 || !(asked || late || onItsWay.length > 0)) {
+        this.svgReady = svg && !round && !this.pageReveals;
+        return;
+      }
       const file = lateFile || onItsWay.some(([r]) => !['font', 'media'].includes(r.resourceType()));
       if (round === 0 && (asked || file)) this.redrawn?.push({ t, font: asked, file });
       /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */

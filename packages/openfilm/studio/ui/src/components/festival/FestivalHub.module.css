@@ -9,6 +9,12 @@
 }
 .hub button { color: inherit; }
 .hub button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.offline {
+  grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center;
+  color: var(--on, var(--text)); font-size: 14px; line-height: 1.5; margin: 16px 0; padding: 14px 18px;
+  background: color-mix(in srgb, currentColor 5%, transparent); border-radius: 14px;
+}
+.offline button { color: inherit; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 
 .sky {
   position: relative; isolation: isolate; overflow: hidden; display: grid; align-content: center;

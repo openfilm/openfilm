@@ -35,6 +35,12 @@ const SOUND_EXTENSIONS = new Set(['mp3', 'm4a', 'qta', 'wav', 'aac', 'ogg', 'oga
 const MAC_CAMERA_EXTENSIONS = new Set(['mts', 'm2ts', 'm2t', 'dv', 'mpg', 'mpeg']);
 const VIDEO_EXTENSIONS = new Set(['mp4', 'm4v', 'mov', 'webm', 'mkv', 'avi', 'ogv']);
 
+/** A named audio file, including when the system supplies no MIME type for a drop. */
+export function isSoundFile(/** @type {string} */ name) {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && SOUND_EXTENSIONS.has(name.slice(dot + 1).toLowerCase());
+}
+
 /**
  * What a file is, from its name (a clip's `src`): a web page, a video, a still picture or a sound; null when it is none
  * of them.

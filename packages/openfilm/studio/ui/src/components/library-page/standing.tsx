@@ -5,7 +5,9 @@ import { worksApi, type Work } from '@/lib/community-share';
 import { sharedNameOf, useOwnPacks } from '@/lib/own-packs';
 import { packName } from '@/lib/subject-share';
 import { isKeptLook } from './kept-look';
-import type { Thing } from './things';
+import { materialOf, type Thing } from './things';
+import { namesOf, profilesSeen, useOwnProfileSeen } from '@/lib/community-profiles';
+import { localAssetKey, workType } from '../library/my-works';
 
 let works: readonly Work[] = [];
 let readAt = 0;
@@ -13,7 +15,7 @@ let reading: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 /** Asked again (one was just given, or taken back). */
 export function worksAgain(): Promise<void> {
-  reading ??= worksApi.mine().then((read) => { works = read.works.filter(({ kind }) => kind === 'media'); }, () => { /* signed out, or no line: as if none were there */ })
+  reading ??= worksApi.mine().then((read) => { works = read.works.filter(w => w.kind === 'media' || workType(w) === 'subject'); }, () => { /* signed out, or no line: as if none were there */ })
     .finally(() => { readAt = Date.now(); reading = null; for (const fn of listeners) fn(); });
   return reading;
 }
@@ -25,7 +27,10 @@ export const keptLookName = (id: string): string => `look-${id.split('/').at(-1)
 export const givenAs = (thing: Thing): string | undefined => (thing.kind === 'role' && !thing.role.ready ? packName(thing.role.id) : thing.kind === 'brand' && !thing.brand.ready ? packName(thing.brand.id) : thing.kind === 'file' ? sharedNameOf(thing.file.path) : thing.kind === 'item' && isKeptLook(thing) ? keptLookName(thing.item.id) : undefined);
 
 /** The names of all one has given, so that something new does not become the next version of another. */
-export const givenNames = (): ReadonlySet<string> => new Set(works.map(({ key }) => key.slice(key.lastIndexOf('/') + 1)));
+export const givenNames = (): ReadonlySet<string> => {
+  const owners = namesOf(profilesSeen.own()?.profile);
+  return new Set(works.map(({ key, by }) => localAssetKey(key, owners, by).split('/').at(-1)!));
+};
 
 export function useStanding(thing: Thing): { work: Work; word: string } | null {
   const t = useT();
@@ -34,7 +39,14 @@ export function useStanding(thing: Thing): { work: Work; word: string } | null {
   const name = givenAs(thing);
   const all = React.useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, () => works, () => works);
   React.useEffect(() => { if (name && Date.now() - readAt > OLD_MS) void worksAgain(); }, [name]);
-  const work = name ? all.find(({ key }) => key.slice(key.lastIndexOf('/') + 1) === name) : undefined;
+  const profile = useOwnProfileSeen()?.profile;
+  const subject = thing.kind === 'role' || thing.kind === 'brand';
+  const category = subject ? 'packs' : materialOf(thing);
+  const work = React.useMemo(() => {
+    if (!name || !category) return;
+    const owners = namesOf(profile);
+    return all.find(row => (workType(row) === 'subject') === subject && localAssetKey(row.key, owners, row.by) === category + '/' + name);
+  }, [all, category, name, profile, subject]);
   return work ? { work, word: t(`homeTools.made_${work.state === 'listed' && work.pending ? `next_${work.pending}` : work.state}`) } : null;
 }
 export function Standing({ thing, className }: { thing: Thing; className?: string }) {

@@ -1,0 +1,67 @@
+/* Same surface and divider as the library inspector, with its own scroll area. */
+.guide {
+  --rule: color-mix(in srgb, var(--text) 12%, transparent);
+  --inset: clamp(18px, 1.4cqi, 24px);
+  grid-area: 1 / 3 / -1 / 4;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  width: clamp(268px, 23cqi, 316px);
+  border-left: 1px solid var(--frame-line);
+  color: var(--text);
+  background: var(--side);
+}
+.head, .launch { display: flex; flex: none; align-items: center; min-height: var(--file-top, 48px); }
+.head {
+  padding: 0 calc(10px + var(--titlebar-right-x, 0px)) 0 var(--inset);
+  justify-content: space-between;
+  gap: 6px;
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+.head h2 { font-size: 13px; font-weight: 500; line-height: 20px; text-wrap: balance; }
+.head button, .launch button { -webkit-app-region: no-drag; app-region: no-drag; }
+.guide button:focus-visible, .launch button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+.scroll { min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 0 var(--inset) 6px; }
+.art { width: min(100%, 226px); margin: 6px auto 22px; display: block; pointer-events: none; }
+.steps { padding: 0; margin: 0; list-style: none; }
+.steps li { position: relative; display: flex; gap: 12px; align-items: flex-start; }
+.steps li + li { margin-top: 20px; }
+.steps li:not(:last-child)::before {
+  content: ''; position: absolute; left: 10px; top: 27px; bottom: -14px; width: 1px;
+  background: var(--rule);
+}
+.number {
+  display: grid; place-items: center; flex: none; width: 21px; height: 21px; border-radius: 50%;
+  color: var(--text); background: color-mix(in srgb, var(--text) 8%, transparent);
+  font: 500 11.5px/1 var(--figures); font-variant-numeric: tabular-nums;
+}
+.steps li > div { min-width: 0; overflow-wrap: anywhere; }
+.steps h3 { margin: 0; font-size: 13.5px; font-weight: 600; line-height: 21px; }
+.steps p { margin: 4px 0 0; font-size: 12.5px; line-height: 1.65; color: var(--text-muted); text-wrap: pretty; }
+.action { flex: none; padding: 16px var(--inset); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.action > button:first-child { width: 100%; min-height: 36px; font-weight: 500; white-space: normal; }
+
+.launch {
+  grid-area: 1 / 3 / 2 / 4;
+  gap: 8px; padding-right: calc(10px + var(--titlebar-right-x, 0px));
+}
+.launch > [data-publish-pack] { padding: 0 10px; height: 28px; font-size: 12.5px; border-radius: 6px; }
+.sheet {
+  position: fixed; inset: 0 0 0 auto; padding: 0; border: 0; margin: 0; width: min(312px, 100vw); height: 100dvh;
+  max-width: none; max-height: none; background: var(--side, var(--bg-panel)); box-shadow: -8px 0 32px rgb(0 0 0 / 12%);
+}
+.sheet::backdrop { background: rgb(0 0 0 / 28%); }
+.sheet .guide { width: 100%; height: 100%; }
+[data-film-library] .launch { justify-content: end; padding: 0; }
+
+@media (max-height: 720px) {
+  .art { width: 180px; margin-block: 0 12px; }
+  .steps li + li { margin-top: 13px; }
+  .steps li:not(:last-child)::before { bottom: -7px; }
+  .action { padding-block: 10px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .scroll, .launch > [data-publish-pack] { animation: reveal .16s ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: translateX(5px); } }
+}

@@ -20,7 +20,6 @@ import { SAVED, useStarredSaved } from '@/lib/saved';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Unfold } from '../Unfold';
 import { useBoardText } from '@/i18n/library-boards';
-import { useColumnText } from '@/i18n/library-columns';
 import { boardMenu } from './Boards';
 import { newBoard, openBoard } from './board-put';
 import { ColumnMark } from './asset-marks';
@@ -36,6 +35,7 @@ import { likeCell } from './moments';
 import { nameHere } from './naming';
 import { newFolderFor } from './own-files';
 import { useSpaceText } from '@/i18n/library-files';
+import { useColumnText } from '@/i18n/library-columns';
 import { useDrops } from './use-drops';
 
 /** Go to a place among one's files, whatever was looked for. */
@@ -63,8 +63,8 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
   const t = useT();
   const wall = useLibraryWall();
   const words = useSpaceText();
-  const boardWords = useBoardText();
   const columnWords = useColumnText();
+  const boardWords = useBoardText();
   const boards = useBoards() ?? [];
   const folders = useFolders();
   const { colors } = useLibraryPlaces();
@@ -131,7 +131,7 @@ export function FolderColumn({ lit: shown, onOver }: { lit: string | null; onOve
   return (
     <Column box={box} label={t('libraryPage.folders')} go={goTo} {...drops} foot={<>
       {row(SITES, { name: words('sites'), mark: <ColumnMark name="sites" />, title: words('sitesSay') })}
-      {row(COMMUNITY, { name: columnWords('community'), mark: <CommunityMark /> })}
+      {row(COMMUNITY, { name: columnWords('community'), title: words('communityPacks'), mark: <CommunityMark /> })}
     </>}
       more={menu ? <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} /> : null}>
       {wall.ready ? <>

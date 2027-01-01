@@ -6,6 +6,7 @@ export const BROWSER_WORDS = {
   en: {
     previewFailed: 'Could not load this file. It may be damaged or unsupported.',
     defaultBrowser: 'Default browser', browserFailed: 'Could not open the page in this browser',
+    newTab: 'New Tab', copyAddress: 'Copy Address', signIn: 'Sign in to Google in This Tab',
     ask: {
       camera: 'Let {host} use your camera?',
       microphone: 'Let {host} use your microphone?',
@@ -21,6 +22,7 @@ export const BROWSER_WORDS = {
   'zh-CN': {
     previewFailed: '文件加载失败，文件可能已损坏或格式不受支持。',
     defaultBrowser: '系统默认浏览器', browserFailed: '无法在该浏览器中打开网页',
+    newTab: '新建标签页', copyAddress: '复制网址', signIn: '在此标签页登录 Google',
     ask: {
       camera: '允许 {host} 使用摄像头吗？',
       microphone: '允许 {host} 使用麦克风吗？',
@@ -36,6 +38,7 @@ export const BROWSER_WORDS = {
   ja: {
     previewFailed: 'ファイルを読み込めませんでした。',
     defaultBrowser: '既定のブラウザ', browserFailed: 'このブラウザでページを開けませんでした',
+    newTab: '新しいタブ', copyAddress: 'アドレスをコピー', signIn: 'このタブで Google にログイン',
     ask: {
       camera: '{host} にカメラの使用を許可しますか？',
       microphone: '{host} にマイクの使用を許可しますか？',
@@ -51,6 +54,7 @@ export const BROWSER_WORDS = {
   ko: {
     previewFailed: '파일을 불러올 수 없습니다.',
     defaultBrowser: '기본 브라우저', browserFailed: '이 브라우저에서 페이지를 열 수 없습니다',
+    newTab: '새 탭', copyAddress: '주소 복사', signIn: '이 탭에서 Google에 로그인',
     ask: {
       camera: '{host}이(가) 카메라를 쓰도록 허용할까요?',
       microphone: '{host}이(가) 마이크를 쓰도록 허용할까요?',
@@ -66,6 +70,7 @@ export const BROWSER_WORDS = {
   es: {
     previewFailed: 'No se pudo cargar el archivo.',
     defaultBrowser: 'Navegador predeterminado', browserFailed: 'No se pudo abrir la página en este navegador',
+    newTab: 'Nueva pestaña', copyAddress: 'Copiar dirección', signIn: 'Iniciar sesión en Google en esta pestaña',
     ask: {
       camera: '¿Permitir que {host} use tu cámara?',
       microphone: '¿Permitir que {host} use tu micrófono?',

@@ -10,6 +10,7 @@ import { refreshSaved, savedActions, savedSources } from '@/lib/saved';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Popover } from '../Popover';
+import { RightSidebarToggle } from '../library-page/RightSidebarToggle';
 import { fileTint } from './fileTint';
 import './LibraryInspector.css';
 
@@ -196,7 +197,7 @@ export function LibraryInspector({ files, meta, shelf, projectId, inProject, tag
       <div className="library-details-head">
         <h2>{files.length <= 1 ? t('desktopNavigation.libDetailsPane') : t('desktopNavigation.libSelected').replace('{n}', String(files.length))}</h2>
         {auto ? <AutoOpen on={auto.on} onToggle={auto.onToggle} /> : null}
-        <button type="button" className="side-page-icon" aria-label={t('switcher.close')} onClick={onClose}><X size={16} aria-hidden /></button>
+        <RightSidebarToggle open onClick={onClose} />
       </div>
       {error ? <div role="alert" className="library-file-error">{error}<button type="button" aria-label={t('switcher.close')} onClick={() => setError(null)}><X size={14} /></button></div> : null}
       {!files.length ? <div className="files-details-empty">

@@ -279,8 +279,8 @@ const APP_PARTS = /** @type {const} */ ([
   ['drafts', ['drafts']],
   ['logs', ['logs']],
 ]);
-/** The cache's folders made again when next needed (an example fetched again, a picture drawn again, a video taken apart again). */
-const APP_CLEARABLE = ['examples', 'looks', 'community-pictures', 'watched'];
+/** Disposable copies, including local previews of movies already sent for review. */
+const APP_CLEARABLE = ['examples', 'looks', 'community-pictures', 'watched', 'film-previews'];
 
 /**
  * The app area's parts, the biggest first: each its key, bytes, the folders it is (`paths`), what it holds (`items`:

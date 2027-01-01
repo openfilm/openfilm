@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync, writeFileSync } from 'node:fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -76,4 +76,20 @@ test('two OpenFilm processes changing the library at once keep each other\'s tag
   await both;
   const stored = JSON.parse(await readFile(join(env.OPENFILM_SAVED, '.openfilm-library.json'), 'utf8'));
   assert.deepEqual(stored.items['saved/race.png']?.tags?.sort(), ['alpha', 'beta']);
+});
+
+test('a library record cut short is kept beside the new one before it is written over', async () => {
+  await mkdir(env.OPENFILM_SAVED, { recursive: true });
+  for (const name of ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'TRASH_DIR']) process.env[`OPENFILM_${name}`] = env[`OPENFILM_${name}`];
+  const { editAssets } = await import('./asset-library.mjs');
+  const at = join(env.OPENFILM_SAVED, '.openfilm-library.json');
+  await writeFile(join(env.OPENFILM_SAVED, 'a.png'), 'x');
+  await editAssets({ paths: ['saved/a.png'], tags: { add: ['trip'] } });
+  const damaged = (await readFile(at, 'utf8')).slice(0, -8);
+  await writeFile(at, damaged);
+  await editAssets({ paths: ['saved/a.png'], tags: { add: ['home'] } });
+  assert.deepEqual(JSON.parse(await readFile(at, 'utf8')).items['saved/a.png'].tags, ['home']);
+  const aside = (await readdir(env.OPENFILM_SAVED)).filter((name) => name.startsWith('.openfilm-library.json.damaged-'));
+  assert.equal(aside.length, 1);
+  assert.equal(await readFile(join(env.OPENFILM_SAVED, aside[0]), 'utf8'), damaged);
 });

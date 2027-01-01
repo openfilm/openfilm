@@ -228,9 +228,15 @@ async function call<T>(path: string, method = 'GET', json?: unknown, timeout?: n
  * place as each is read again, rather than the cards coming in one read at a time and moving as the next comes.
  */
 const HOME_KEPT = 'openfilm.community.home';
-interface HomeKept { examples?: Example[]; featured?: Featured; skills?: SkillEntry[]; catalog?: string; stats?: Record<string, { installs: number }> }
+interface HomeKept { films?: Example[]; featured?: Featured; skills?: SkillEntry[]; catalog?: string; stats?: Record<string, { installs: number }> }
 const homeKept: HomeKept = (() => {
-  try { return typeof localStorage === 'undefined' ? {} : (JSON.parse(localStorage.getItem(HOME_KEPT) ?? 'null') as HomeKept | null) ?? {}; } catch { return {}; }
+  try {
+    const kept = JSON.parse(localStorage.getItem(HOME_KEPT) ?? 'null') as (HomeKept & { examples?: unknown }) | null;
+    if (!kept || typeof kept !== 'object') return {};
+    /* Older lists carry immutable poster URLs and placeholders made before Studio checked the downloads. */
+    delete kept.examples;
+    return kept;
+  } catch { return {}; }
 })();
 let keeping = 0;
 function keepHome(part: HomeKept): void {
@@ -244,7 +250,7 @@ function keepHome(part: HomeKept): void {
 
 /* what the galleries read last: shown at once when one opens, and asked for again behind it */
 const seen: { examples: Example[] | null; featured: Featured | null; skills: Map<string, SkillEntry[]>; catalog: string | null; replaced: Record<string, string>; stats: Record<string, { installs: number }> | null } = {
-  examples: homeKept.examples ?? null, featured: homeKept.featured ?? null, skills: new Map(homeKept.skills ? [['', homeKept.skills]] : []),
+  examples: homeKept.films ?? null, featured: homeKept.featured ?? null, skills: new Map(homeKept.skills ? [['', homeKept.skills]] : []),
   catalog: homeKept.catalog ?? null, replaced: {}, stats: homeKept.stats ?? null,
 };
 /*
@@ -342,7 +348,7 @@ export const sourcesApi = {
       if (!current()) return seen.examples ?? [];
       heardTotals('films', r.more);
       seen.examples = withExtra('films', r.examples);
-      keepHome({ examples: r.examples });
+      keepHome({ films: r.examples });
       return seen.examples;
     }),
     () => seen.examples ?? []),

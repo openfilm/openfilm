@@ -35,6 +35,8 @@
  *   projects/<p>/exports[/…]     its exports (exports.mjs): GET (`view` queue, timelines, captions, project, settings, else all),
  *                                POST one or `{ jobs }`; DELETE exports/<id>; POST exports/<id>/reveal or open. Each
  *                                change of one is told its pages as `{ type: 'export', job }` (the film library's event)
+ *   festival/screening-projects  GET the listed films available for a private screening
+ *   festival/screening-export/<p> POST a temporary movie, GET progress while it renders
  *   projects/<p>/community[/…]   the film as it would be shared with the Community (GET), its render for that (POST
  *                                render: a video into the project's folder) and sharing it (POST share → { job })
  *   films/new                    GET ?since=<ms> → { films }: those of every project changed since, newest first
@@ -78,8 +80,10 @@ import { cutoutRequest, stopTracking } from './server/cutout.mjs';
 import { filmChanges, newFilms } from './server/new-films.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
 import { reviewPreview } from './server/review-preview.mjs';
+import { folderServer } from 'openfilm/kernel/folder-server';
 import { noteExported } from './server/exported.mjs';
 import { exportVolumeSpace } from './server/export-volume.mjs';
+import { screeningRoutes } from './server/screening.mjs';
 import { folderMoved as personEditsMoved, forgetWithin as forgetPersonEdits } from './server/person-edits.mjs';
 import { readMarkers, writeMarkers } from './markers.mjs';
 import { copyTimeline } from './server/timeline-copy.mjs';
@@ -425,7 +429,10 @@ export default (studio) => {
      hidden folder of it holding the render under its own name */
   /** @type {Map<string, { root: string, aside: string }>} */
   const rendersAside = new Map();
-  const exports = exportQueue = createExports({ waitForFfmpeg: studio.waitForFfmpeg, onChange: (job) => {
+  const exports = exportQueue = createExports({ waitForFfmpeg: studio.waitForFfmpeg,
+    /* no page shows it as an export: told for the app alone, which keeps the computer awake meanwhile */
+    onTemporary: (project, id, active) => studio.emit(project.path, { type: 'private-film', id, active }),
+    onChange: (job) => {
     const at = exportRoots.get(job.project);
     if (at) {
       studio.emit(at, { type: 'export', job });
@@ -545,6 +552,7 @@ export default (studio) => {
     });
   };
   return {
+    ...screeningRoutes(exports),
     /* exports (what one asks: see exports.mjs). GET also says where they go by default, what this machine encodes and
        how many subtitle cues the film has (the subtitle choices need some), and how big the project and its parts are */
     'GET /projects/:project/exports': async ({ params, url, res }) => {
@@ -665,10 +673,19 @@ export default (studio) => {
     },
     /* Only a verified local export or a submission that kept the listed video. */
     'GET /community/preview': async ({ url }) => {
-      const source = await reviewPreview(url.searchParams.get('film') ?? '', url.searchParams.get('submission') ?? '', projectById);
+      const film = url.searchParams.get('film') ?? '', submission = url.searchParams.get('submission') ?? '';
+      const source = await reviewPreview(film, submission, projectById);
       if (!source || source === 'listed') return { source };
+      if ('cached' in source) return { source: `/api/plugins/film/community/preview/video?${new URLSearchParams({ film, submission })}` };
       const folder = await studio.folderOf(await studio.project(source.project));
       return { source: `${folder}${encodeURIComponent(source.name)}?of-original=1&v=${source.sha256}` };
+    },
+    /* Keep the movie behind the same account and submission check, including every seek. */
+    'GET /community/preview/video': async ({ req, res, url }) => {
+      const source = await reviewPreview(url.searchParams.get('film') ?? '', url.searchParams.get('submission') ?? '', projectById);
+      if (!source || source === 'listed' || !('cached' in source)) throw new studio.HttpError(404, 'No review video.');
+      const send = folderServer(dirname(source.cached), { headers: { 'cross-origin-resource-policy': 'same-origin', 'x-content-type-options': 'nosniff' } });
+      if (!send(req, res, basename(source.cached))) throw new studio.HttpError(404, 'No review video.');
     },
     /* a film the Community lists changed in its words alone, with no project (community-film.mjs startFilmEdit): its
        files, render and playback stay as listed, its poster too unless a new one is sent → { job }, followed as any share */

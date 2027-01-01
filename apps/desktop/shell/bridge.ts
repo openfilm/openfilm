@@ -11,6 +11,7 @@
  */
 import { flushSync } from 'react-dom';
 import type { HostSkillElsewhere, HostSkillKept, HostSkillLook } from 'openfilm/studio-ui/lib/host.ts';
+import { keyAction } from 'openfilm/studio-ui/lib/keymap-store.ts';
 import { parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import { fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart } from 'openfilm/studio-ui/lib/references.ts';
 import { answerPartTabs, partTabs, setPartAim, setRunningTurns, showPart, type PartAimBy, type PartTabsAsk, type PartTabsShown, type PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
@@ -541,6 +542,18 @@ function showWorkbench(id: string, name: string) {
 workbench.on(showPendingWorkbench);
 if (!ownWindow) native.browser?.onShow?.((shown) => {
   if (typeof shown?.projectId === 'string') showWorkbench(shown.projectId, 'browser');
+});
+// Use the same project routing as a browser request from chat. This also
+// brings a detached browser to the front without creating a second one.
+if (!ownWindow && native.browser) addEventListener('keydown', (event) => {
+  if (event.defaultPrevented || event.isComposing || event.repeat || !event.shiftKey || event.altKey || event.code !== 'KeyB') return;
+  if (native.platform === 'darwin' ? !event.metaKey || event.ctrlKey : !event.ctrlKey || event.metaKey) return;
+  const current = workbench.get();
+  if (!current || current.projectId !== projectId() || !current.available.includes('browser') || document.querySelector(':modal')) return;
+  // In two of its schemes Cut splits every track with these keys, and had them first.
+  if (current.current === 'cut' && keyAction(event)) return;
+  event.preventDefault();
+  showWorkbench(current.projectId, 'browser');
 });
 /** what the message being written points at, as last told (draftInStudio) */
 let drafted: Reference[] = [];

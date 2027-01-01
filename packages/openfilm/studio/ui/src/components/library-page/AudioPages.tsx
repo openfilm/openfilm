@@ -65,8 +65,8 @@ export function MusicPage() {
     <Frame at={`music:${part}:${only.pace ?? ''}:${only.length ?? ''}`} title={t('libraryKinds.music')} more={<MaterialImports kind="music" />} order={order}
       chips={chips} chip={part} onChip={(id) => showPart('music', id)} listed
       tools={!tools || part === 'mine' ? undefined : <SongFilter only={only} close={close} />}>
-      {!all ? <Waiting as="rows" />
-        : part === 'mine' ? mine.length ? <Mine kind="music" things={mine} /> : <NoneOfOwn kind="music" />
+      {part === 'mine' ? mine.length ? <Mine kind="music" things={mine} /> : <NoneOfOwn kind="music" />
+        : !all ? <>{first.head}<Waiting as="rows" /></>
         : all.length && !parted.order.length ? <Blank title={t('libraryPage.noSong')} actions={<button type="button" className={`${page.button} ${page.soft}`} onClick={() => onlyCell.set({})}>{t('libraryPage.showAll')}</button>}>{t('libraryPage.noSongNote')}</Blank>
         : <>
           {first.head}
@@ -112,7 +112,9 @@ export function SoundPage() {
   return (
     <Frame at={`sound:${part}`} title={t('libraryKinds.sound')} more={<MaterialImports kind="sound" />} order={part === 'mine' ? mine : [...first.shown, ...parted.order]}
       chips={useOwnChips('sound', shelves)} chip={part} onChip={(id) => showPart('sound', id)} listed>
-      {!all ? <Waiting as="rows" /> : part === 'mine' ? mine.length ? <Mine kind="sound" things={mine} /> : <NoneOfOwn kind="sound" /> : <>{first.head}{parted.flat ? first.rest : null}{parted.body}</>}
+      {part === 'mine' ? mine.length ? <Mine kind="sound" things={mine} /> : <NoneOfOwn kind="sound" />
+        : !all ? <>{first.head}<Waiting as="rows" /></>
+        : <>{first.head}{parted.flat ? first.rest : null}{parted.body}</>}
     </Frame>
   );
 }

@@ -17,7 +17,8 @@ import { browseMaterials, browsePlugins, browseTools, closePlugins, COLLECTION_P
 import { CommunitySearchMenu } from './CommunitySearchMenu';
 import { orderSearchGroups, searchHits, type CommunitySearchState, type SearchCreator } from '@/lib/community-search';
 import { ExamplePage } from './ExamplePage';
-import { connectorIdOf, isPlugin, pluginOfSkill } from '@/lib/project-plugins';
+import { connectorIdOf, isPlugin, pluginOfSkill, toolKindOfSkill } from '@/lib/project-plugins';
+import { subjectOfPack } from '@/lib/subject-share';
 import { authorOf, communityOf, forgetSeenSkills, makerOf, ownCopyOf, seenExamples, seenFeatured, seenSkills, seenStats, replacedWith, sourcesApi, SourceError, watchSkills, type Example, type SelfUpdate, type SkillEntry } from '@/lib/project-sources';
 import type { Featured } from '@/lib/community-featured';
 import { installError } from '@/lib/install-error';
@@ -68,6 +69,8 @@ import { GUIDE_KINDS, PublishGuide, type GuidePage } from './PublishGuide';
 import { ReportDialog } from './ReportDialog';
 import { TutorialShareFlow } from './CommunityShare';
 import { MyWorksPage, type WorkLook } from './MyWorks';
+import { workFilterForFocus, workType } from './my-works';
+import { usePackText } from '@/i18n/media-packs';
 import { PublishWindow } from './PublishFlows';
 import { ENTRY_TAG, shareApi, useAskedShare, type CommunityProfile, type CommunityProfileWords, type Work } from '@/lib/community-share';
 import { articleEntry, articleTitle, hasPicture, tutorialsApi, useArticles, type CommunityTutorial } from '@/lib/community-tutorials';
@@ -143,6 +146,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
 }) {
   const festival = useFestival();
   const t = useT();
+  const packText = usePackText();
   const managing = toolFilter !== undefined;
   const filmKind = useFilmKind();
   /* drawn as the desktop sidebar's page (components/CommunityFrame): its first page and its own places are laid out
@@ -538,7 +542,9 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
   const ownBench = (p: Plugin) => Boolean(p.workbench || p.tab || isConnector(p));
 
   /* a pack's line under its name: its kinds and how many things it holds */
-  const packMeta = (p: LibraryPack, n: number) => t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(n || p.count));
+  const fileCount = (n: number) => t(n === 1 ? 'libraryPage.inFolder_one' : 'libraryPage.inFolder_many').replace('{n}', n.toLocaleString(lang));
+  const packMeta = (p: LibraryPack, n: number) => isMediaPack(p) ? fileCount(n || p.count)
+    : t('communityHome.packMeta').replace('{kinds}', p.cats.map((c) => t(`assetDrawer.cat_${c}`)).join(t('assetDrawer.listSep'))).replace('{n}', String(n || p.count));
   /* a work of the person's as the Community lists it (its name in their language, its picture, its page), for 作品管理 */
   const lookOfWork = (w: Work): WorkLook => {
     const entry = w.entry?.toLowerCase() ?? null;
@@ -548,7 +554,17 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       const sub = entry.startsWith('asset:') ? entry.slice('asset:'.length) : null;
       const thing = sub ? (library?.items ?? []).find((it) => { const id = it.id.toLowerCase(); return id === sub || id.startsWith(`community/v1/${sub}-v`) || id.startsWith(`community/v2/${sub}-v`); }) : undefined;
       const p = (library?.packs ?? []).find((x) => packEntry(x) === entry) ?? (thing ? packOf(library, thing) : undefined);
-      if (p && !p.lone) { const held = packItems(library, p); return { title: nameOf(p.name, lang), entry: packEntry(p), cover: <PackCover pack={p} first={held[0]} lang={lang} />, meta: packMeta(p, held.length), gets: stats[p.id]?.installs ?? null, onView: () => open(`${PACK_PAGE}${p.id}`) }; }
+      if (p && !p.lone) {
+        const held = packItems(library, p);
+        const subjectKind = w.subjectKind ?? subjectOfPack([{ tags: held[0]?.tags ?? [] }]);
+        const filePack = !subjectKind && isMediaPack(p);
+        return {
+          title: nameOf(p.name, lang), entry: packEntry(p), cover: <PackCover pack={p} first={held[0]} lang={lang} />,
+          ...(subjectKind ? { subjectKind } : { meta: packMeta(p, held.length) }),
+          ...(filePack && !w.mediaKinds ? { mediaKinds: [...new Set(held.flatMap(item => item.media ?? []))] } : {}),
+          gets: stats[p.id]?.installs ?? null, onView: () => open(`${PACK_PAGE}${p.id}`),
+        };
+      }
       if (thing) return { title: nameOf(thing.name, lang), cover: <AssetCover item={thing} lang={lang} />, meta: t(`assetDrawer.cat_${thing.cat}`) };
     }
     if (w.kind === 'film' && entry) {
@@ -565,7 +581,8 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       if (k) return { title: words(k).title, gets: stats[k.uid]?.installs ?? null, onView: () => open(k.uid),
         cover: <span className="absolute inset-0 grid place-items-center bg-[var(--bg-field)]">{isPlugin(k) ? <WorkbenchMark plugin={pluginOfSkill(k)} size={36} /> : <SkillMark skill={k} size={36} />}</span> };
     }
-    return { title: w.title, cover: <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Boxes size={20} aria-hidden /></span> };
+    return { title: w.title, ...(workType(w) === 'pack' && w.items > 0 ? { meta: fileCount(w.items) } : {}),
+      cover: <span className="absolute inset-0 grid place-items-center text-[var(--text-faint)]"><Boxes size={20} aria-hidden /></span> };
   };
 
   /* Publish: library files a menu asked to share are shared here, with the person's OpenFilm account (ShareFlow);
@@ -577,7 +594,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const ownSkills = skills.filter((k) => k.source === 'mine' && !k.core);
     const ended = () => { endSharing(); setShared((n) => n + 1); };
     const closed = () => { endSharing(); };
-    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, plugin: isPlugin(k) }));
+    const asOwn = ownSkills.map((k) => ({ uid: k.uid, name: k.name, title: words(k).title, tool: toolKindOfSkill(k) } as const));
     const body = (
       <>
         <MyWorksPage stamp={shared} focus={sub} look={lookOfWork} ownSkills={asOwn} onShareSkill={(uid) => showPluginsLine(`code-publish:${uid}`)} onFocus={(key) => showPluginsLine('publish', key)} {...(onWorkTitle ? { onTitle: onWorkTitle } : {})} />
@@ -588,7 +605,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
       </>
     );
     /* in the desktop's page: the creator studio's Works (its side, Publish in it) */
-    return <CreatorStudio section="works" profile={me.profile} noHead={Boolean(sub)}>{body}</CreatorStudio>;
+    return <CreatorStudio section="works" profile={me.profile} title={packText('mine')} noHead={workFilterForFocus(sub) === undefined}>{body}</CreatorStudio>;
   }
 
   // Local publishing works before sign-in. Only the community sections below depend on the profile.
@@ -1113,7 +1130,7 @@ function PluginsPaneBody({ line, sub = null, query, onQuery, projectId, opened, 
     const edited = editedFilm(line);
     return edited ? <FilmEditPage key={line} owner={edited.owner} name={edited.name} /> : <FilmPublishPage key={line} projectId={line.slice('film-publish:'.length)} entry={sub?.startsWith(ENTRY_TAG) ? sub.slice(ENTRY_TAG.length) : null} />;
   }
-  if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line} paths={paths} /> : null; }
+  if (line.startsWith('pack-publish:')) { const paths = packPublishPaths(line); return paths ? <PackPublishPage key={line + (sub ?? '')} paths={paths} sub={sub ?? null} /> : null; }
   /* a plugin or a skill published: which one first (`code-publish:plugin`, `code-publish:skill`), then its page (its uid) */
   if (line.startsWith('code-publish:')) {
     const what = line.slice('code-publish:'.length);

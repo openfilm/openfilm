@@ -10,10 +10,10 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
-import { readStoreSync } from '../../src/store-file.mjs';
+import { readStoreSync, setAsideSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{ path: string, file: string }} PresetFile `path` its place in a project; `file` its name in the store
@@ -92,9 +92,8 @@ export function readColorPresets(forWrite = false) {
   try { raw = JSON.parse(text); } catch { /* the list can still be shown as empty */ }
   const list = raw?.presets;
   const presets = colorPresetsOf(list);
-  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) {
-    throw new Error('Cannot safely read the saved color presets. The file was left unchanged.');
-  }
+  /* what could not be read of it is kept beside it before the list is written anew, and the files it may name stay */
+  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) setAsideSync(listFile());
   return presets;
 }
 
@@ -105,8 +104,10 @@ function writeColorPresets(presets) {
   const at = `${listFile()}.${process.pid}.tmp`;
   writeFileSync(at, `${JSON.stringify({ presets: next }, null, 2)}\n`);
   renameSync(at, listFile());
+  const files = readdirSync(folder());
+  if (files.some((file) => file.startsWith(`${basename(listFile())}.damaged-`))) return next;
   const named = new Set(next.flatMap((p) => p.after.map((f) => f.file)));
-  for (const file of readdirSync(folder())) if (STORED.test(file) && !named.has(file)) rmSync(join(folder(), file), { force: true });
+  for (const file of files) if (STORED.test(file) && !named.has(file)) rmSync(join(folder(), file), { force: true });
   return next;
 }
 

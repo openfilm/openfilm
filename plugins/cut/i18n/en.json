@@ -779,6 +779,14 @@
     "close": "Close"
   },
   "exportTray": {
+    "compositionRoutes": {
+      "native": "Native compositor",
+      "layers": "Layer compositor",
+      "direct": "Direct footage",
+      "saved": "Saved segments",
+      "browser": "Browser",
+      "grade": "{name} grade"
+    },
     "encoderReasons": {
       "rateSoftware": "Automatic mode uses software for constrained bitrate on macOS.",
       "required": "Apple hardware encoding required. Software fallback disabled.",

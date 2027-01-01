@@ -104,7 +104,7 @@ test('a beauty preset list that cannot be read keeps every preset and fails the 
   }
 });
 
-test('a truncated beauty list blocks a save and a legacy array can still be edited', (t) => {
+test('a truncated beauty list is kept beside the new one, and a legacy array can still be edited', (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'openfilm-damaged-beauty-'));
   const was = process.env.OPENFILM_HOME;
   process.env.OPENFILM_HOME = dir;
@@ -117,8 +117,10 @@ test('a truncated beauty list blocks a save and a legacy array can still be edit
   const { presets } = saveBeautyPreset(input);
   const damaged = JSON.stringify({ presets }).slice(0, -1);
   fs.writeFileSync(at, damaged);
-  assert.throws(() => saveBeautyPreset(input), /left unchanged/);
-  assert.equal(readFileSync(at, 'utf8'), damaged);
+  assert.equal(saveBeautyPreset({ ...input, name: 'After' }).presets.length, 1);
+  const aside = fs.readdirSync(dir).filter((name) => name.startsWith('beauty-presets.json.damaged-'));
+  assert.equal(aside.length, 1);
+  assert.equal(readFileSync(join(dir, aside[0]), 'utf8'), damaged);
   fs.writeFileSync(at, JSON.stringify(presets));
   assert.equal(saveBeautyPreset({ ...input, name: 'Second' }).presets.length, 2);
 });

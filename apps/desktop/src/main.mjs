@@ -376,8 +376,7 @@ const agentDoors = new Set();
 /** @type {ReturnType<typeof createBrowserDoor> | null} */
 let browserDoor = null;
 /** The browser of the page in front, where that page says; `raise`: above the page just brought to the front. */
-function placeBrowser(raise = false) {
-  const id = pagePresentation?.currentId() ?? null;
+function placeBrowser(id = pagePresentation?.currentId() ?? null, raise = false) {
   const site = librarySites?.boundsOf(id);
   if (site) { browser?.place(SITES, windowRect(site, views.get(id ?? '')?.webContents.getZoomFactor() ?? 1), { raise }); return; }
   const projectId = id && id !== HOME ? tabs?.get(id)?.projectId ?? null : null;
@@ -390,6 +389,14 @@ function placeBrowser(raise = false) {
 function placeBenchBrowser(bench) {
   if (bench.window.isDestroyed() || bench.view.webContents.isDestroyed()) return;
   browser?.place(bench.projectId, bench.browserAt && windowRect(bench.browserAt, bench.view.webContents.getZoomFactor()), { window: bench.window });
+}
+
+/** The editor document owns its layout. The web tabs themselves survive a reload. */
+function forgetBrowserBounds(id) {
+  if (!browserBounds.has(id) && !librarySites?.boundsOf(id)) return;
+  browserBounds.delete(id);
+  librarySites?.gone(id);
+  if (id === pagePresentation?.currentId()) placeBrowser(id);
 }
 
 /** Forget the last placement too, so resizing the window cannot reopen a closed browser. */
@@ -514,6 +521,19 @@ const fromPage = (event) => (tabOf(event.sender) != null || benchOf(event.sender
 
 function watchPage(v, detached = false) {
   const contents = v.webContents;
+  // Replacing the Studio document can skip the workbench's disconnectedCallback.
+  // A same-document navigation or a navigation inside the guest keeps its toolbar.
+  const releaseBrowser = () => {
+    if (quitting) return;
+    const page = pageOf(contents);
+    if (page?.tab) forgetBrowserBounds(page.tab);
+    if (page?.bench?.browserAt) {
+      page.bench.browserAt = null;
+      placeBenchBrowser(page.bench);
+    }
+  };
+  contents.on('did-navigate', releaseBrowser);
+  contents.on('render-process-gone', releaseBrowser);
   recoveries.set(v, watchRenderer(contents, {
     quitting: () => quitting,
     onExit({ reason, exitCode }) {
@@ -541,7 +561,7 @@ async function offerRecovery(v, oom) {
   const language = appLanguage(state.language, app.getPreferredSystemLanguages());
   const words = RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en;
   const [, , retry, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
-  const safe = page.projectId && (!page.bench || page.bench.workbench === 'cut');
+  const safe = page.projectId && (!page.bench || page.bench.workbench === 'cut') && !pausedPreviews.has(previewOwner(contents));
   const leave = page.bench ? words.close : page.projectId ? words.projects : dismiss;
   const buttons = safe ? [words.safe, retry, leave] : [retry, leave];
   const { response } = await dialog.showMessageBox(page.window, {
@@ -633,7 +653,12 @@ function presentation() {
      project opened late, with nothing to show the click was taken (River, 2026-12-12: "why does opening a project take
      so long with nothing happening, shouldn't a double click open it at once", then "click and it goes at once; what
      has not loaded yet holds its place with a loading hint") */
-  const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : `[data-project-navigation-ready="${tabs?.get(id)?.projectId}"], [data-page-ready="error"]` });
+  const frameOptions = id => {
+    if (id === HOME) return { readySelector: '[data-titlebar]' };
+    // Studio can still be retrying a slow project read when the native frame wait expires.
+    const project = tabs?.get(id)?.projectId;
+    return { readySelector: `[data-project-navigation-ready="${project}"], [data-project-opening="${project}"], [data-page-ready="error"]` };
+  };
   const stage = (id, v, paint) => {
     // Restoring a hidden NSView invalidates its old surface. Refresh it underneath the outgoing page first.
     win.contentView.addChildView(v, 0);
@@ -674,8 +699,9 @@ function presentation() {
       tellTabs();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
       for (const page of views.values()) if (page !== v && !page.webContents.isDestroyed() && !page.webContents.isCrashed()) page.webContents.send('desktop:tabs:covered');
-      /* the page raised lies over everything: its project's browser goes back above it, the others' out of sight */
-      placeBrowser(true);
+      // The presentation commits currentId only after present returns. Use
+      // the incoming page here or we raise the outgoing browser over it.
+      placeBrowser(id, true);
     },
     discard: destroyView,
     onError: reportPageFailure,
@@ -698,16 +724,19 @@ function reportPageFailure(error, id, retained) {
   const controller = new AbortController();
   pageFailureDialog = controller;
   const retry = id === HOME && !retained;
-  const project = id !== HOME && tabs?.get(id)?.projectId;
+  const tab = id === HOME ? null : tabs?.get(id);
+  const paused = tab && pausedPreviews.has(tab);
+  const canSkip = tab && !paused;
   const language = appLanguage(state.language, app.getPreferredSystemLanguages());
   const [message, detail, tryAgain, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
+  const words = RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en;
   // A window-owned sheet lets the main process continue preparing the fallback.
   void dialog.showMessageBox(win, {
-    type: 'warning', title: PRODUCT_NAME, message, detail, signal: controller.signal,
-    buttons: project ? [(RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en).safe, dismiss] : retry ? [tryAgain, dismiss] : [dismiss],
-    cancelId: project || retry ? 1 : 0,
+    type: 'warning', title: PRODUCT_NAME, message, detail: paused ? words.failedWithoutPreview : detail, signal: controller.signal,
+    buttons: canSkip ? [words.safe, dismiss] : retry ? [tryAgain, dismiss] : [dismiss],
+    cancelId: canSkip || retry ? 1 : 0,
   }).then(({ response }) => {
-    if (project && response === 0 && !quitting && tabs?.get(id)) newTab(project, true);
+    if (canSkip && response === 0 && !quitting && tabs?.get(id) === tab) newTab(tab.projectId, true);
     if (retry && response === 0 && !quitting && pagePresentation?.wantedId() === HOME && pagePresentation.currentId() !== HOME) void showPage(HOME);
   }).catch(error => timedLog(`page: could not show recovery dialog (${error.message})\n`)).finally(() => {
     if (pageFailureDialog === controller) pageFailureDialog = null;
@@ -760,9 +789,7 @@ function destroyView(id) {
   const v = views.get(id);
   if (!v) return;
   views.delete(id);
-  /* a page gone says nothing of where its browser goes: said again when it is back */
-  browserBounds.delete(id);
-  librarySites?.gone(id);
+  forgetBrowserBounds(id);
   win?.contentView.removeChildView(v);
   if (!v.webContents.isDestroyed()) v.webContents.close();
 }
@@ -2058,6 +2085,7 @@ async function start() {
   browserHandle('desktop:browser:open', (projectId, { text }) => browser.open(projectId, typeof text === 'string' ? text.slice(0, 4000) : null));
   browserHandle('desktop:browser:go', (projectId, opts) => browser.go(projectId, tabId(opts), String(opts.text ?? '').slice(0, 4000)));
   browserHandle('desktop:browser:open-with', (projectId, opts) => browser.openWith(projectId, tabId(opts), opts.destination));
+  browserHandle('desktop:browser:menu', (projectId, opts) => browser.menu(projectId, tabId(opts)));
   browserHandle('desktop:browser:close', (projectId, opts) => { const id = tabId(opts); if (id) browser.close(projectId, id); return { ok: true }; });
   browserHandle('desktop:browser:close-tabs', closeBrowserTabs);
   browserHandle('desktop:browser:select', (projectId, opts) => { const id = tabId(opts); if (id) browser.select(projectId, id); return { ok: true }; });

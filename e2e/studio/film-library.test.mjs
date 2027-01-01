@@ -504,7 +504,83 @@ test('said to the AI: a thing becomes a tag that says what it is and how to use 
   });
 });
 
-test('the keys are the film\'s until the Library is in hand: Space plays it, the arrows go from one thing to the next, ⌘F looks for one, Escape steps back and closes', { skip, timeout: 150_000 }, async () => {
+for (const mode of ['chat', 'studio']) {
+  test(`${mode}: Space previews the selected file in Assets and controls the film again after leaving Assets`, { skip, timeout: 120_000 }, async () => {
+    await withFilm({ mode }, async ({ page }) => {
+      const bar = page.locator(mode === 'chat' ? '[data-screening-controls]' : '[data-project-player]');
+      const play = bar.locator('button[aria-label="Play"]');
+      const pause = bar.locator('button[aria-label="Pause"]');
+      await bar.filter({ hasText: /0:09/ }).waitFor();
+      await page.keyboard.press('Space');
+      await pause.waitFor();
+      await page.locator('[data-navigation-page="library"]').click();
+      const assets = page.locator('[data-library-page]');
+      const photo = assets.locator('[data-thing="f:saved/Harbour/boats.jpg"]');
+      await play.waitFor({ state: 'attached' });
+      await assets.locator('[data-library-body]').press('Space');
+      assert.equal(await page.locator('[data-asset-viewer]').count(), 0, 'no selection');
+      assert.equal(await pause.count(), 0);
+      const search = assets.locator('[data-library-search]');
+      await search.press('Space');
+      assert.equal(await search.inputValue(), ' ');
+      await search.fill('');
+      await photo.click();
+      const viewer = page.locator('[data-asset-viewer="saved/Harbour/boats.jpg"]');
+      await page.keyboard.down('Space');
+      await until(async () => await viewer.count() || await pause.count(), 'Space was handled');
+      assert.equal(await pause.count(), 0, 'the project behind Assets must stay paused');
+      await viewer.waitFor();
+      await page.keyboard.down('Space');
+      await page.keyboard.up('Space');
+      assert.equal(await viewer.isVisible(), true, 'holding Space keeps the preview open');
+      await page.keyboard.press('Space');
+      await viewer.waitFor({ state: 'detached' });
+      await assets.locator('[data-thing="f:saved/Harbour/talk.m4a"]').click();
+      await page.keyboard.press('Space');
+      const audio = page.locator('[data-asset-viewer="saved/Harbour/talk.m4a"] [data-viewer-sound]');
+      await audio.waitFor();
+      assert.equal(await pause.count(), 0);
+      await page.keyboard.press('Escape');
+      await audio.waitFor({ state: 'detached' });
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await assets.waitFor({ state: 'detached' });
+      await page.keyboard.press('Space');
+      await pause.waitFor();
+      await page.keyboard.press('Space');
+      await play.waitFor();
+    });
+  });
+
+  test(`${mode}: Space in the file library beside a project previews the file, including when the source monitor is open`, { skip, timeout: 120_000 }, async () => {
+    const before = at => ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=10:duration=20', '-pix_fmt', 'yuv420p', at('saved/Harbour/sail.mp4'));
+    await withFilm({ mode, before }, async ({ page, open, kind, thing, view }) => {
+      await open();
+      await kind('files');
+      await thing('boats.jpg').click();
+      await view.waitFor();
+      await page.keyboard.press('Space');
+      const viewer = page.locator('[data-asset-viewer="saved/Harbour/boats.jpg"]');
+      await viewer.waitFor();
+      await page.keyboard.press('Space');
+      await viewer.waitFor({ state: 'detached' });
+      await thing('sail.mp4').click();
+      await view.locator('video').waitFor();
+      await page.keyboard.press('Space');
+      const clip = page.locator('[data-asset-viewer="saved/Harbour/sail.mp4"] [data-viewer-clip] video');
+      await clip.waitFor();
+      await until(() => clip.evaluate(video => !video.paused), 'the selected video plays in the preview');
+      await page.keyboard.press('Space');
+      await until(() => clip.evaluate(video => video.paused), 'only the preview pauses');
+      await page.keyboard.press('Escape');
+      await clip.waitFor({ state: 'detached' });
+      assert.equal(await page.locator('[data-screening-controls], [data-project-player]').locator('[aria-label="Pause"]').count(), 0);
+      assert.equal(await page.locator('[data-film-library][data-shown]').count(), 1);
+    });
+  });
+}
+
+test('the library keys: the arrows go from one thing to the next, ⌘F looks for one, Escape steps back and closes', { skip, timeout: 150_000 }, async () => {
   await withFilm({}, async ({ page, room, open, kind, body, film }) => {
     const was = await film();
     await open();

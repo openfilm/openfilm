@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canContinue, forgetFiles, keepFile, keptFile, largest, sendFile, smallest, type Slot } from './festival-upload.ts';
+import { acceptsMedia, canContinue, forgetFiles, keepFile, keptFile, largest, sendFile, smallest, type Slot } from './festival-upload.ts';
 
 const film = (bytes: number, name = 'film.mp4') => new File([new Uint8Array(bytes).map((_, i) => i % 251)], name, { lastModified: 1 });
 const ref = 'private:mp4:1:x';
@@ -34,6 +34,50 @@ function chosen(bytes: number): Slot {
   keepFile('mika', 'film', 'work', film(bytes));
   return keptFile('mika', 'film', 'work')!;
 }
+
+test('private films accept 4 GiB inclusive and process pictures keep their separate limit', () => {
+  const video = (size: number) => acceptsMedia({ name: 'cut.MP4', size }, false);
+  const proof = (size: number) => acceptsMedia({ name: 'steps.webp', size }, true);
+  assert.equal(video(0), false);
+  assert.equal(video(100_000_001), true);
+  assert.equal(video(4_294_967_296), true);
+  assert.equal(video(4_294_967_297), false);
+  assert.equal(proof(10_000_000), true);
+  assert.equal(proof(10_000_001), false);
+  assert.equal(acceptsMedia({ name: 'cut.mov', size: 20 }, false), false);
+  assert.equal(acceptsMedia({ name: 'cut.mp4', size: 20 }, true), false);
+});
+
+test('a 4 GiB upload resumes above the signed 32-bit range and retries the last part alone', async () => {
+  const total = 4_294_967_296, offset = total - 3;
+  const slot = chosen(3);
+  const tail = slot.file.slice();
+  Object.defineProperty(slot.file, 'size', { value: total });
+  slot.file.slice = (start = 0, end = total) => {
+    assert.equal(start, offset);
+    assert.ok(end - start <= largest);
+    return tail;
+  };
+  slot.next = offset;
+  const { on, held, calls } = line(call => call === 1 ? 'answer lost' : null);
+  held.set(slot.upload, offset);
+  assert.equal(await sendFile(slot, on), ref);
+  assert.deepEqual(calls, [[offset, 3], [offset, 3]]);
+  assert.equal(slot.next, total);
+});
+
+test('a gateway timeout during final checks polls the same upload with bounded backoff', async () => {
+  const busy = { code: 'upload_busy', status: 409 };
+  const slot = chosen(10);
+  const { on, calls, waits } = line(call => call === 1 ? { status: 504 } : call < 14 ? busy : null);
+  assert.equal(await sendFile(slot, on), ref);
+  assert.equal(calls.length, 14);
+  assert.ok(calls.every(([offset]) => offset === 0));
+  assert.equal(waits.at(-1), 30_000);
+  const stuck = line(() => busy);
+  await assert.rejects(sendFile(chosen(10), stuck.on), { code: 'upload_paused' });
+  assert.equal(stuck.waits.reduce((n, delay) => n + delay, 0), 15 * 60_000);
+});
 
 test('a good line sends the whole file in growing parts, and a finished one is not sent again', async () => {
   const slot = chosen(10_000_000), { on, calls, waits } = line();

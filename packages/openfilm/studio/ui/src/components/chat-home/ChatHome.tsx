@@ -380,7 +380,7 @@ export function ChatHome({ onOpenProject }: {
           <OpenSource dressed={look} />
           <HomeStyle dressed={look} there={there} season={newYear !== null} />
           <div className={styles.home} lang={language} data-chat-home-page="" data-bare={PARTS.every((part) => part === 'wishes' || !shown(part) || !there.includes(part)) || undefined}>
-            {festivalEnabled && <FestivalBanner dressed={look} />}
+            <FestivalBanner dressed={look} />
             {now.wall === 'default' ? <HomeAir snowing={snow !== null || now.scene === 'none'} /> : null}
             <div className={styles.hero} data-top={now.top} data-font={now.font} data-weight={now.weight}>
               <HomeTop top={now.top} words={now.words} halves={now.halves} />

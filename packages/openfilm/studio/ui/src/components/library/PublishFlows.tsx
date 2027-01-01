@@ -17,6 +17,7 @@ import { OWN_KINDS, packTitle, useOwnPacks } from '@/lib/own-packs';
 import { importIntoSaved, pickFromComputer, savedActions } from '@/lib/saved';
 import { api, type Project } from '@/api';
 import { FIELD, PublishBusy } from './CommunityShare';
+import { MediaPackStart } from './MediaPackStart';
 
 const LABEL = 'mb-1.5 block text-[13px] font-medium text-[var(--text)]';
 const HINT = 'mt-1.5 text-[12.5px] leading-relaxed text-[var(--text-faint)]';
@@ -242,6 +243,7 @@ export function PublishWindow({ asked, onClose, onDone, renderTutorial }: {
   const t = useT();
   const now = asked;
   if ('pick' in now) {
+    if (now.pick === 'pack' && now.sort === 'media') return <MediaPackStart onClose={onClose} />;
     /* a pack is published on its own page (library/PackPublishPage), picked or made here first */
     if (now.pick === 'pack') return <PickPack sort={now.sort} onPicked={(paths) => { onClose(); askShare(paths); }} onClose={onClose} />;
     /* a film is published on its own page (library/FilmPublishPage) */

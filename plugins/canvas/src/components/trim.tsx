@@ -5,6 +5,7 @@
 import React from 'react';
 import { Check, LoaderCircle, Pause, Play } from 'lucide-react';
 import { useT, useVideoPlayback } from 'openfilm/studio/react';
+import { projectTakesKey } from 'openfilm/studio/ui';
 import type { MediaSources, ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import { tenthsClock } from '../lib/clock';
 import { CanvasModal } from './libraries';
@@ -93,7 +94,7 @@ export function TrimEditor({ file, sources, frameAt, onClose, onDone }: {
     const key = (event: KeyboardEvent) => {
       if (event.isComposing || (event.target as HTMLElement).closest('input, textarea')) return;
       const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
-      if (event.code === 'Space') take(play);
+      if (event.code === 'Space' && projectTakesKey(event, video.current)) take(() => { if (!event.repeat) play(); });
       else if (event.key === 'Enter') take(() => { void done(); });
       else if (event.key === 'i' || event.key === 'I') take(() => setPart(([, b]) => [Math.min(at, b - MIN_PART), b]));
       else if (event.key === 'o' || event.key === 'O') take(() => setPart(([a]) => [a, Math.max(at, a + MIN_PART)]));

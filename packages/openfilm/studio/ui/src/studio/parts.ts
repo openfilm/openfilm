@@ -17,6 +17,8 @@
  *   library.onPicture   a transition or a motion of the Library played on a picture
  *   project.create      what a new project is made with beside its name (Studio's `created` hooks read it)
  *   film.takeOff        clips taken off a film that is not open here, by their ids (what was put on it a moment before)
+ *   festival.screening  local projects with a film, and a private export uploaded by Studio for the signed-in
+ *                       account. Only the resulting media reference goes back to the page.
  *   community.film      a project made a film of the Community (its kind `film`): what of it would go (`read`), the
  *                       project here a film was shared from (`bound`), its
  *                       render made (`render`, told how far, stopped by its signal), what is played of it cut ahead
@@ -47,6 +49,10 @@ export interface Parts {
   'library.onPicture': React.ComponentType<{ item: unknown; picture?: string; playing: boolean; live?: boolean; blur?: number; onEnded?: () => void }>;
   'project.create': () => Record<string, unknown>;
   'film.takeOff': (projectId: string, clips: readonly string[]) => Promise<void>;
+  'festival.screening': {
+    list: (signal?: AbortSignal) => Promise<{ id: string; name: string; current: boolean }[]>;
+    share: (projectId: string, owner: string, onProgress: (fraction: number) => void, signal: AbortSignal) => Promise<string>;
+  };
   'community.film': {
     /** The film's own file, as `read` names it (`detail`) when a clip or caption of the film lacks its source: else a page of it does. */
     file?: string;

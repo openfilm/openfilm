@@ -40,6 +40,22 @@ export function browserLimit(count, storage, sample, each) {
     && (gpu.compute ?? 100) < 70 && gpu.decoder < 75 && (gpu.memory ?? 100) < 75 ? 5 : count;
 }
 
+/** Limit concurrent WebCodecs encoders, never the number of AVC segments.
+ * Even a four-second export can have two sets of DOM references to capture.
+ * A third renderer only helps if it removes a whole round of encoding.
+ * @param {number} frames @param {number} fps @param {number} parts
+ * @param {Load | undefined} sample @param {{pair?:number,third?:number}} [seconds] */
+export function surfaceWorkerLimit(frames, fps, parts, sample, { pair = 4, third = 24 } = {}) {
+  if (parts < 2 || frames < Math.round(pair * fps)) return 1;
+  const gpu = sample?.gpu;
+  if (!gpu) return 2;
+  if (gpu.free < 1536 || gpu.encoder >= 80 || gpu.decoder >= 80 ||
+      (gpu.compute ?? 0) >= 90 || (gpu.memory ?? 0) >= 85) return 1;
+  return frames >= Math.round(third * fps) && Math.ceil(parts / 3) < Math.ceil(parts / 2)
+    && gpu.free >= 4096 && gpu.encoder < 50 && gpu.decoder < 50
+    && (gpu.compute ?? 100) < 60 && (gpu.memory ?? 100) < 60 ? 3 : 2;
+}
+
 /** Defer a recording only if every prospective painter has a complete
  * window of work before first use. Otherwise preparation just shifts
  * the same wait into the busiest part of the render.
@@ -84,8 +100,8 @@ export function pageQueues(chunks, workers, fps, timeline) {
 /** Leave active encoders alone. Only pause admission to the next chunk under
  * pressure. Always let one worker run, even if GPU statistics disappear.
  * @param {number} workers @param {AbortSignal} signal
- * @param {{read:()=>Load,close:()=>void}} [budget] */
-export function drawingGate(workers, signal, budget = watchReadBudget(signal)) {
+ * @param {{read:()=>Load,close:()=>void}} [budget] @param {boolean} [surface] */
+export function drawingGate(workers, signal, budget = watchReadBudget(signal), surface = false) {
   let active = 0, waits = 0;
   /** @type {(() => void)[]} */
   const pending = [];
@@ -101,9 +117,12 @@ export function drawingGate(workers, signal, budget = watchReadBudget(signal)) {
     if (!pending.length) return;
     if (signal.aborted) { wake(); return; }
     const { available, gpu, load } = budget.read();
+    // During a render the sample includes our own work. Only drain a lane
+    // at saturation, and let the next completion recheck the live sample.
+    const saturated = surface && gpu && Math.max(gpu.encoder, gpu.decoder, gpu.memory ?? 0) >= 96;
     const limit = available < 1.5 * GiB || (gpu && gpu.free < 384) ? 1
       : available < 2.5 * GiB || (gpu && gpu.free < 768) ? 2
-      : (load >= 0.94 && performance.now() - started >= 250) || (gpu && (gpu.compute ?? 0) >= 96) ? workers - 1 : workers;
+      : saturated || (load >= 0.94 && performance.now() - started >= 250) || (gpu && (gpu.compute ?? 0) >= 96) ? workers - 1 : workers;
     while (pending.length && active < Math.max(1, limit)) { active++; pending.shift()?.(); }
   };
   return {
@@ -115,8 +134,8 @@ export function drawingGate(workers, signal, budget = watchReadBudget(signal)) {
       });
     },
     release() { active--; pump(); },
-    /** One worker more than it began with. */
-    join() { workers++; pump(); },
+    /** @param {number} count Live workers after a departure or a new admission. */
+    resize(count) { workers = count; pump(); },
     close() { signal.removeEventListener('abort', wake); budget.close(); return waits; },
   };
 }

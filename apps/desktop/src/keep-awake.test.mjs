@@ -81,3 +81,17 @@ test('notify only live successful exports, including concurrent jobs, independen
   assert.deepEqual(finished, ['film', 'other']);
   assert.deepEqual(activity, [true, false, true, false, true, false]);
 });
+
+test('a film made and sent for a private screening keeps the computer awake, and its end is announced to nobody', () => {
+  const activity = [], finished = [];
+  const watch = watchExportActivity(value => activity.push(value), project => finished.push(project));
+  const say = (data) => watch({ type: 'plugin', plugin: 'film', data });
+  say({ type: 'private-film', id: '4', active: true });
+  say({ type: 'export', job: { id: 'one', status: 'running', project: 'film' } });
+  say({ type: 'private-film', id: '4', active: false });
+  assert.deepEqual(activity, [true]);
+  say({ type: 'export', job: { id: 'one', status: 'done', project: 'film' } });
+  say({ type: 'private-film', id: '5', active: true }); say({ type: 'private-film', id: '5', active: false });
+  assert.deepEqual(activity, [true, false, true, false]);
+  assert.deepEqual(finished, ['film']);
+});

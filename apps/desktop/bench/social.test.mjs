@@ -11,10 +11,14 @@ import { creatorPartition } from '../src/creator-browser.mjs';
 import { launcherEnvironment, loginShellEnvironment } from '../src/environment.mjs';
 import { ffmpegDir } from '../src/ffmpeg-runtime.mjs';
 import { DESKTOP, prepare } from './app.mjs';
+import { signedInDesktop } from '../../../e2e/studio/community-account.mjs';
 import { biliProfile, douyinProfile, redProfile } from './fixtures/creator-profiles.mjs';
 import { domesticCases, domesticRejections } from './fixtures/creator-profiles-cn.mjs';
 import { globalCases, globalRejections } from './fixtures/creator-profiles-global.mjs';
 import { metaCases, metaRejections } from './fixtures/creator-profiles-meta.mjs';
+
+/* whose drafts and channels these are: the made-up account of signedInDesktop (social/store useOwner) */
+const OWNER = 'user:editor@example.test';
 
 async function until(read, ms = 30_000) {
   const end = Date.now() + ms;
@@ -77,7 +81,7 @@ async function verifyProjectVersions({ page, draft, capture, job, originalCover 
   await modal.locator('[data-social-project-apply]').click();
   await modal.waitFor({state:'hidden'});
   await page.locator('[data-social-saved=true]').waitFor();
-  const record = await page.evaluate(async id => Object.values(await window.openfilmNative.social.load('local'))
+  const record = await page.evaluate(async id => Object.values(await window.openfilmNative.social.load(OWNER))
     .map(v => JSON.parse(v)).find(d => d.source?.jobId === id), job.id);
   const note = record.targets.find(t => t.account.id === 'xiaohongshu');
   assert.ok(note.video.jobId && note.video.jobId !== job.id);
@@ -202,7 +206,7 @@ async function installMemberSite(app) {
     </div></section>`;
   await installFixture(app, {
     name: 'memberFixture', origin: 'https://member.bilibili.com',
-    partition: creatorPartition('local', 'bilibili'),
+    partition: creatorPartition(OWNER, 'bilibili'),
     pages: {
       [uploadPath]: `<!doctype html><body data-fixture="${uploadPath}" style="margin:0">
         <iframe src="/form" style="width:100%;height:95vh;border:0"></iframe>`,
@@ -225,7 +229,7 @@ async function installDouyinSite(app, alias) {
     </article>`;
   await installFixture(app, {
     name: alias ? 'aliasFixture' : 'douyinFixture', origin: 'https://creator.douyin.com',
-    partition: creatorPartition('local', alias ?? 'douyin', 'douyin'),
+    partition: creatorPartition(OWNER, alias ?? 'douyin', 'douyin'),
     pages: {
       '/': '<!doctype html><body data-fixture="/"><script>localStorage.setItem("benchProfile","main")</script>',
       [dyUpload]: await readFile(new URL('fixtures/locales/zh-CN/douyin-upload.html', import.meta.url), 'utf8'),
@@ -237,7 +241,7 @@ async function installDouyinSite(app, alias) {
 async function installXiaohongshuSite(app) {
   await installFixture(app, {
     name: 'xiaohongshuFixture', origin: 'https://creator.xiaohongshu.com',
-    partition: creatorPartition('local', 'xiaohongshu', 'xiaohongshu'),
+    partition: creatorPartition(OWNER, 'xiaohongshu', 'xiaohongshu'),
     pages: {
       '/': '<!doctype html><body data-fixture="/"><script>localStorage.setItem("benchProfile","note")</script>',
       [redUpload]: await readFile(new URL('fixtures/locales/zh-CN/xiaohongshu-upload.html', import.meta.url), 'utf8'),
@@ -546,7 +550,7 @@ async function prepareBilibili({ app, page, second, job, cover, capture }) {
 }
 
 async function readDouyin({ app, page, saved, capture }) {
-  const before = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  const before = await page.evaluate(() => window.openfilmNative.social.load(OWNER));
   const { accounts, reports } = JSON.parse(before.accounts);
   const alias = accounts.find(a => a.platform === 'douyin' && a.label === 'Second account');
   assert.ok(alias);
@@ -591,14 +595,14 @@ async function readDouyin({ app, page, saved, capture }) {
   await pressStrip(app, dyManager, 'action', 'douyinFixture');
   await preview.waitFor();
   assert.deepEqual(await preview.locator('dd').allTextContents(), ['3,456', '93', '0', '11', '29']);
-  assert.deepEqual(await page.evaluate(() => window.openfilmNative.social.load('local')), before);
+  assert.deepEqual(await page.evaluate(() => window.openfilmNative.social.load(OWNER)), before);
   await pressStrip(app, dyManager, 'close', 'douyinFixture');
   await capture(page, 'douyin-preview');
   await page.locator('[data-social-douyin-save]').click();
   await page.locator('[data-social-lookup-result="' + dyId + '"]').waitFor();
   await page.locator('[data-social-lookup-export="' + saved.id + '"]').waitFor();
   await page.locator('[data-social-saved="true"]').waitFor();
-  const after = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  const after = await page.evaluate(() => window.openfilmNative.social.load(OWNER));
   assert.equal(after[saved.id], before[saved.id]);
   assert.doesNotMatch(after.accounts, /Unselected ride|98765/);
   const [result, ...prior] = JSON.parse(after.accounts).reports;
@@ -650,7 +654,7 @@ async function revisitDouyin({ app, page, home, studio, saved, after, capture })
   assert.equal(await home.locator('[data-social-lookup-account]').getAttribute('data-value'), 'douyin');
   assert.equal(await result.locator('h3').innerText(), 'After the rain');
   assert.match(await result.innerText(), /3,456/);
-  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), after);
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load(OWNER)), after);
   await capture(home, 'douyin-saved');
 
   // Reading from the linked export requires a separate confirmation and only appends to its history.
@@ -660,11 +664,11 @@ async function revisitDouyin({ app, page, home, studio, saved, after, capture })
   await pressStrip(app, dyManager, 'action', 'douyinFixture');
   await row.locator('[data-social-douyin-preview]').waitFor();
   await pressStrip(app, dyManager, 'close', 'douyinFixture');
-  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), after);
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load(OWNER)), after);
   await row.locator('[data-social-douyin-save]').click();
   await row.locator('[data-social-douyin-preview]').waitFor({ state: 'detached' });
   await home.locator('[data-social-saved="true"]').waitFor();
-  const final = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  const final = await home.evaluate(() => window.openfilmNative.social.load(OWNER));
   assert.equal(final.accounts, after.accounts);
   const target = JSON.parse(final[saved.id]).targets.find(t => t.account.id === 'douyin');
   assert.deepEqual(target.observations.map(r => r.source), ['manual', 'csv', 'studio']);
@@ -683,7 +687,7 @@ async function readDouyinCards({ app, home, studio, capture }) {
     const { site } = await globalThis.douyinFixture.view(path);
     return site.executeJavaScript('window.fixtureClicks.slice()');
   }, dyManager);
-  const load = () => home.evaluate(() => window.openfilmNative.social.load('local'));
+  const load = () => home.evaluate(() => window.openfilmNative.social.load(OWNER));
   const before = await load();
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
@@ -744,7 +748,7 @@ async function readDouyinCards({ app, home, studio, capture }) {
 }
 
 async function readXiaohongshu({ app, home, studio, saved, capture }) {
-  const load = () => home.evaluate(() => window.openfilmNative.social.load('local'));
+  const load = () => home.evaluate(() => window.openfilmNative.social.load(OWNER));
   const before = await load();
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
@@ -802,7 +806,7 @@ async function readXiaohongshuCards({ app, home, studio, capture }) {
   await app.evaluate((_, { path, html }) => {
     globalThis.xiaohongshuFixture.pages[path] = html;
   }, { path: redManager, html });
-  const before = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  const before = await home.evaluate(() => window.openfilmNative.social.load(OWNER));
   await home.locator('[data-social-section="accounts"]').click();
   await home.locator('[data-social-lookup-open]').click();
   await choose(home.locator('[data-social-lookup-platform]'), 'xiaohongshu');
@@ -821,7 +825,7 @@ async function readXiaohongshuCards({ app, home, studio, capture }) {
   const key = await selected.getAttribute('data-social-lookup-card');
   assert.ok(key && key !== id);
   assert.equal(await home.locator('[data-social-lookup-id]').inputValue(), '');
-  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), before);
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load(OWNER)), before);
   await capture(home, 'xiaohongshu-cards');
 
   const { after } = await saveXiaohongshuNote({
@@ -836,7 +840,7 @@ async function readXiaohongshuCards({ app, home, studio, capture }) {
 }
 
 async function saveXiaohongshuNote({ app, home, studio, before, selected, id, title, values }) {
-  const load = () => home.evaluate(() => window.openfilmNative.social.load('local'));
+  const load = () => home.evaluate(() => window.openfilmNative.social.load(OWNER));
   await selected.click();
   const preview = home.locator('[data-social-xiaohongshu-preview]');
   assert.equal(await preview.count(), 0);
@@ -911,17 +915,23 @@ async function startStudio(t) {
   });
   const context = app.context();
   context.setDefaultTimeout(10_000);
-  await context.addInitScript(() => {
+  await context.addInitScript(owner => {
     localStorage.setItem('openfilm.language', 'zh-CN');
     localStorage.setItem('openfilm.first-time', '{}');
-  });
+    /* the same name in the page, for what these tests evaluate there */
+    window.OWNER = owner;
+  }, OWNER);
   const run = await until(async () => JSON.parse(await readFile(join(dir, 'home/run.json'), 'utf8')));
   const pageAt = path => until(async () => context.pages().find(p => p.url().startsWith(run.origin) && new URL(p.url()).pathname === path));
   const home = await pageAt('/');
   current = home;
   await home.locator('[data-chat-home-page]').waitFor();
+  // Community asks whoever is signed out to sign in. The pages read a made-up account; Studio itself has no key, so
+  // nothing leaves this computer.
+  await signedInDesktop(context);
+  await home.reload();
+  await home.locator('[data-chat-home-page]').waitFor();
   const studio = async page => {
-    // These fixtures exercise local drafts without an OpenFilm account, so use the desktop bridge.
     await page.evaluate(() => window.openfilmDesktop.showExamples({ kind: 'community', tab: 'studio' }));
     await page.locator('[data-creator-studio]').waitFor();
   };
@@ -929,7 +939,7 @@ async function startStudio(t) {
 }
 
 async function savedAccounts(page) {
-  const { accounts } = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  const { accounts } = await page.evaluate(() => window.openfilmNative.social.load(OWNER));
   return accounts ? JSON.parse(accounts).accounts.filter(a => a.id !== a.platform) : [];
 }
 
@@ -1266,7 +1276,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   assert.doesNotMatch((await posts.allInnerTexts()).join(' '), /761|1,234/);
   assert.equal(await lookup.inputValue(), '');
   assert.equal(await home.locator('[data-social-bili-preview]').count(), 0);
-  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), {});
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load(OWNER)), {});
   await capture(home, 'standalone-picker');
   await home.locator('[data-social-lookup-post="BV1ab411c7XZ"]').click();
   assert.equal(await home.locator('[data-social-bili-preview]').count(), 0);
@@ -1275,13 +1285,13 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await sample.waitFor();
   assert.match(await sample.innerText(), /761/);
   assert.doesNotMatch(await sample.innerText(), /1,?234/);
-  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load('local')), {});
+  assert.deepEqual(await home.evaluate(() => window.openfilmNative.social.load(OWNER)), {});
   await capture(home, 'standalone-preview');
   await pressStrip(app, reportPath, 'close');
   await home.locator('[data-social-bili-save]').click();
   await home.locator('[data-social-lookup-result="BV1ab411c7XZ"]').waitFor();
   await home.locator('[data-social-saved="true"]').waitFor();
-  const initialRecords = await home.evaluate(() => window.openfilmNative.social.load('local'));
+  const initialRecords = await home.evaluate(() => window.openfilmNative.social.load(OWNER));
   assert.deepEqual(Object.keys(initialRecords), ['accounts']);
   const [standaloneReport] = JSON.parse(initialRecords.accounts).reports;
   assert.equal(standaloneReport.bvid, 'BV1ab411c7XZ');
@@ -1296,7 +1306,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
     // Old drafts still use the default platform partition. Adding a new
     // account via the directory always allocates its own, distinct partition.
     const opened = await home.evaluate(platform => window.openfilmNative.social.bilibili({
-      op: 'login', owner: 'local', platform, accountId: platform,
+      op: 'login', owner: OWNER, platform, accountId: platform,
     }), platform);
     assert.equal(opened.status, 'opened');
     await pressStrip(app, '/', 'close', platform + 'Fixture');
@@ -1426,7 +1436,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-social-accounts]').getByText('Second account').waitFor();
   assert.equal((await savedAccounts(page)).find(a => a.id === alias.id).label, 'Second account');
   await capture(page, 'accounts');
-  const data = await page.evaluate(() => window.openfilmNative.social.load('local'));
+  const data = await page.evaluate(() => window.openfilmNative.social.load(OWNER));
   const saved = Object.values(data).map(v => JSON.parse(v)).find(d => d.source?.jobId === job.id);
   if (shots) {
     // Keep only the synthetic 2-second project for optional, user-led site compatibility checks.
@@ -1449,7 +1459,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
   await page.locator('[data-social-export="' + job.id + '"]').click();
   await second.locator('[data-social-launch]').waitFor();
   assert.equal(await first.locator('[data-social-link]').inputValue(), dyLink);
-  assert.equal(Object.keys(await page.evaluate(() => window.openfilmNative.social.load('local'))).filter(k => k !== 'accounts').length, 1);
+  assert.equal(Object.keys(await page.evaluate(() => window.openfilmNative.social.load(OWNER))).filter(k => k !== 'accounts').length, 1);
   await second.locator('[data-social-launch]:enabled').waitFor();
   await prepareBilibili({ app, page, second, job, cover: saved.common.cover, capture });
   // Remount a fresh review from disk. Do not send either file a second time.
@@ -1470,7 +1480,7 @@ test('Creator Studio: real timeline and export, manual and assisted handoffs, an
 
   // The user recorded a permalink. Reading the management page still requires review before persistence.
   const readings = async () => {
-    const records = await page.evaluate(() => window.openfilmNative.social.load('local'));
+    const records = await page.evaluate(() => window.openfilmNative.social.load(OWNER));
     return JSON.parse(records[saved.id]).targets.find(t => t.account.id === 'bilibili').observations;
   };
   await page.locator('[data-social-section="analytics"]').click();
@@ -1662,7 +1672,7 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     const item = '<a href="' + origin + post + '">Coast at dusk</a>' +
       '<div class="metric"><span class="label">Video views</span><span class="value">' + views + '</span></div>' +
       '<div title="Likes">0</div><div aria-label="Comments">7</div>';
-    await installFixture(app, { name, origin, partition: creatorPartition('local', name, name), pages: {
+    await installFixture(app, { name, origin, partition: creatorPartition(OWNER, name, name), pages: {
       [upload]: styles + '<body data-fixture="' + upload + '">' + form.replace('{file}', file) +
         '<button type="submit">Publish</button><script>window.sent=0;document.addEventListener("click",()=>sent++);' +
         'document.querySelector("input").onchange=()=>{document.querySelector("[role=status]").textContent="Upload complete"}</script>',
@@ -1702,7 +1712,7 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
   await group('clear');
   await draft.locator('[data-social-tags]').fill('');
   for (const { name } of sites) await draft.locator('[data-social-target="' + name + '"] input').check();
-  const videos = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load('local'))
+  const videos = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load(OWNER))
     .map(v => JSON.parse(v)).find(d => d.common?.title === 'Coast at dusk').targets.filter(t => t.selected).map(t => t.video));
   await draft.locator('[data-social-adapt]').click();
   const dialog = home.locator('[data-social-version-dialog]');
@@ -1846,7 +1856,7 @@ async function globalDistribution({ app, home, dir, job, studio, capture }) {
     await saved();
   }
   await home.locator('[data-social-row=instagram] [data-social-view-results]').click();
-  const records = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load('local'))
+  const records = () => home.evaluate(async () => Object.values(await window.openfilmNative.social.load(OWNER))
     .map(v => JSON.parse(v)).find(d => d.common?.title === 'Coast at dusk').targets.filter(t => t.selected));
   await start.click();
   for (const { manager, name } of sites) {
@@ -1944,11 +1954,11 @@ test('Creator Studio: channel choice, reuse, rename and removal in a draft', { t
     const draft = { id, revision: 1, createdAt: Date.now(), updatedAt: Date.now(), targets: [],
       source: { name: 'Test.mp4', path: '/missing/test.mp4', bytes: 12, modified: 54, duration: 1 },
       common: { title: 'Test', body: '', tags: '', cover: '', time: '' } };
-    return await window.openfilmNative.social.save('local', id, 0, JSON.stringify(draft)) && id;
+    return await window.openfilmNative.social.save(OWNER, id, 0, JSON.stringify(draft)) && id;
   });
   assert.ok(id);
   const selected = () => home.evaluate(async id => {
-    const rows = await window.openfilmNative.social.load('local');
+    const rows = await window.openfilmNative.social.load(OWNER);
     return JSON.parse(rows[id]).targets.filter(t => t.selected).map(t => t.account);
   }, id);
   await home.reload();

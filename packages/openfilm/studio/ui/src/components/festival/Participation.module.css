@@ -65,6 +65,8 @@
 .tabs button { flex:1; background:transparent; padding:6px 8px; white-space:nowrap; }
 .info { background:var(--wash); padding:14px 16px; border-radius:12px; overflow-wrap:anywhere; display:grid; gap:9px; }
 .info + .info { margin-top:6px; }
+.inviteText { white-space:pre-wrap; user-select:text; }
+.inviteText span { font-weight:500; }
 .body .error { color:light-dark(#a93312,#ffae99); }
 .error button { padding:4px 10px; }
 .stats { display:flex; flex-wrap:wrap; justify-content:space-between; gap:10px; padding-block:6px; }

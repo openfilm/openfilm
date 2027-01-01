@@ -3,13 +3,13 @@ import { useT } from '@/i18n';
 import { useActivities, type Activity } from '@/lib/activities';
 import { useFestival } from '../festival/campaign';
 import { outsideFestival } from '../festival/catalog';
-import { FestivalHub } from '../festival/FestivalHub';
+import { FestivalHub, FestivalUnavailable } from '../festival/FestivalHub';
 import { ActivityCard, ActivityTile } from './ActivityCards';
 import styles from './ActivitiesPage.module.css';
 
 export function ActivitiesPage() {
   const t = useT(), all = useActivities();
-  const { visible: festivalEnabled } = useFestival();
+  const { visible: festivalEnabled, offlineBanner } = useFestival();
   const of = (state: Activity['state']) => all?.filter(one => one.state === state && (!festivalEnabled || outsideFestival(one))) ?? [];
   const on = festivalEnabled ? [] : of('on');
   const history = (['judging', 'over'] as const).map((state) => {
@@ -25,9 +25,10 @@ export function ActivitiesPage() {
     <div className={styles.page} data-community-scroll="" data-activities-page="" aria-busy={!all}>
       <div className={styles.column}>
         {festivalEnabled ? <FestivalHub all={all}>{history}</FestivalHub> : <header className={styles.head}><h1>{t('activity.creative')}</h1><p>{t('activity.about')}</p></header>}
+        {!festivalEnabled && offlineBanner && <FestivalUnavailable />}
         {on.length ? <section aria-label={t('activity.running')} className={styles.on} data-activities="on">{on.map((one) => <ActivityCard key={one.id} activity={one} />)}</section> : null}
         {!festivalEnabled && history}
-        {!festivalEnabled && all && !all.length ? <p role="status" className={styles.none}>{t('activity.none')}</p> : null}
+        {!festivalEnabled && !offlineBanner && all && !all.length ? <p role="status" className={styles.none}>{t('activity.none')}</p> : null}
       </div>
     </div>
   );

@@ -11,6 +11,7 @@ import {
   revealExport, notifyExportSeek, type ExportJob,
 } from '@openfilm/film/page';
 import { captionSourceMessage } from '../../lib/video-sidecar';
+import { compositionText } from '../../lib/composition-text';
 import { capCutDraftHints } from '../../lib/nle-settings';
 import { destinationAccessKey } from '../../lib/destination-access';
 
@@ -348,7 +349,7 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
               {(job.encoder || job.composition || job.encoderReason) && (
                 <div className="mt-1 break-words text-[11.5px] leading-snug text-[var(--text-muted)]">
                   {[job.encoder && `${t('plugin.cut.exportTray.encoder')} · ${job.encoder}`,
-                    job.composition && `${t('plugin.cut.exportTray.composition')} · ${job.composition}`].filter(Boolean).join('  /  ')}
+                    job.composition && `${t('plugin.cut.exportTray.composition')} · ${compositionText(job.composition, t)}`].filter(Boolean).join('  /  ')}
                   {job.encoderReason && <p>{t('plugin.cut.exportTray.encoderReason')} · {reasonText(job.encoderReason, t)}</p>}
                 </div>
               )}

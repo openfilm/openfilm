@@ -38,9 +38,10 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { setMaxListeners } from 'node:events';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { sharedHome } from '../../src/locations.mjs';
+import { writeAtomic } from './atomic.mjs';
 import { tutorialCoverAddress } from './fetch-hosted.mjs';
 import { serviceFetch } from './service-fetch.mjs';
 
@@ -69,6 +70,7 @@ export function jpegShape(jpeg) {
 const WIDTH = 1280;
 const FRESH_MS = 6 * 3600_000;
 const MAX_BYTES = 25 * 1024 * 1024;
+const sha256 = (/** @type {Uint8Array} */ bytes) => createHash('sha256').update(bytes).digest('hex');
 /* fetched ahead at once: over the one connection to the Community's media, drawn DRAWING at a time */
 const AHEAD = 6;
 /* how many pictures are drawn at once (three ffmpegs each) */
@@ -78,8 +80,9 @@ const DRAWING = 3;
 function ffmpeg(/** @type {string[]} */ args, /** @type {AbortSignal} */ signal) {
   if (signal.aborted) return Promise.resolve(null);
   return /** @type {Promise<Buffer | null>} */ (new Promise((resolve) => {
-    execFile('ffmpeg', ['-v', 'error', ...args], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 30_000, signal },
-      (error, stdout) => resolve(error || !(stdout instanceof Buffer) || !stdout.length ? null : stdout));
+    /* A partial JPEG can produce a full frame padded with green and an exit code of zero. */
+    execFile('ffmpeg', ['-v', 'error', '-err_detect', 'explode', ...args], { encoding: 'buffer', maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 30_000, signal },
+      (error, stdout, stderr) => resolve(error || stderr.length || !(stdout instanceof Buffer) || !stdout.length ? null : stdout));
   }));
 }
 
@@ -105,8 +108,8 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   /* each picture coming and each ffmpeg listens to it: a list's two dozen at once is no leak (Node 22 warns past 10) */
   setMaxListeners(0, signal);
 
-  /** @type {Map<string, PictureLook | null>} each kept one's look, once read (null: it has none) */
-  const looks = new Map();
+  /** @type {Map<string, { cardSha256: string, look: PictureLook | null }>} */
+  const records = new Map();
   /** @type {Map<string, Promise<Buffer | null>>} what is being fetched, so one is fetched once however often it is asked for */
   const fetching = new Map();
   /** @type {Array<{ key: string, address: PictureAddress }>} */
@@ -126,9 +129,9 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   async function drawn(/** @type {Buffer} */ raw) {
     await drawTurn();
     if (signal.aborted) { drawDone(); return null; }
-    await mkdir(folder, { recursive: true });
     const from = join(folder, `.raw-${randomUUID()}`);
     try {
+      await mkdir(folder, { recursive: true });
       await writeFile(from, raw);
       const card = await ffmpeg(['-i', from, '-frames:v', '1', '-vf', `scale='min(${WIDTH},iw)':-2`, '-f', 'image2pipe', '-vcodec', 'mjpeg', '-pix_fmt', 'yuvj420p', '-q:v', '4', '-'], signal);
       if (!card) return null;
@@ -141,43 +144,51 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
       return { card, look };
     } finally {
       /* on Windows a file another program has just let go of may still be held a moment (an antivirus reading it) */
-      await rm(from, { force: true, recursive: true, maxRetries: 5, retryDelay: 50 });
-      drawDone();
+      await rm(from, { force: true, recursive: true, maxRetries: 5, retryDelay: 50 }).finally(drawDone);
     }
   }
 
-  /* its bytes, fetched (following where it is sent), from its own address first when it has one; null when it cannot be had */
-  async function download(/** @type {PictureAddress} */ address, /** @type {string | undefined} */ direct) {
-    if (direct) {
-      const raw = await bytesFrom(direct).catch(() => null);
-      if (raw || signal.aborted) return raw;
-    }
-    const at = typeof address === 'string' ? address : await address();
-    if (!at || signal.aborted) return null;
-    return bytesFrom(at);
-  }
-
-  /* OpenFilm's service and its media over their kept connections; anywhere else they send, by fetch */
-  async function bytesFrom(/** @type {string} */ at) {
+  /* Compare the original bytes, before ffmpeg changes them. A decoded response may have a compressed wire length. */
+  async function bytesFrom(/** @type {string} */ at, /** @type {string | undefined} */ expected) {
     const res = await serviceFetch(at, { redirect: 'follow', signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]) });
-    if (!res.ok) { await res.body?.cancel().catch(() => {}); return null; }
+    const length = res.headers.has('content-encoding') ? null : res.headers.get('content-length');
+    if (res.status !== 200 || res.headers.has('content-range') || Number(length) > MAX_BYTES) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
     const raw = Buffer.from(await res.arrayBuffer());
-    return raw.length && raw.length <= MAX_BYTES ? raw : null;
+    if (!raw.length || raw.length > MAX_BYTES || (length !== null && raw.length !== Number(length))) return null;
+    if (expected && sha256(raw) !== expected) return null;
+    /* Older indexes have no digest. Even a clean cut between JPEG scans can decode without an error. */
+    if (raw[0] === 0xff && raw[1] === 0xd8 && !raw.includes(Buffer.from([0xff, 0xd9]))) return null;
+    return raw;
+  }
+
+  /* Try the CDN first, then the service. Without a CDN address, retry a broken transfer once. */
+  async function fetchAndDraw(/** @type {string} */ key, /** @type {PictureAddress} */ address) {
+    const direct = directs.get(key);
+    const expected = /@([a-f0-9]{64})$/.exec(key)?.[1];
+    for (let attempt = 0; attempt < 2 && !signal.aborted; attempt++) {
+      const at = attempt === 0 && direct ? direct : typeof address === 'string' ? address : await unless(address(), signal);
+      if (!at || signal.aborted) return null;
+      const raw = await unless(bytesFrom(at, expected), signal).catch(() => null);
+      if (!raw || signal.aborted) continue;
+      const made = await drawn(raw);
+      if (made) return made;
+    }
+    return null;
   }
 
   /* fetched, drawn and kept: the JPEG, null when it cannot be had or Studio closed meanwhile */
   async function fetched(/** @type {string} */ key, /** @type {PictureAddress} */ address) {
     /* waiting for it is given up at once when Studio closes: it holds no file */
-    const raw = await unless(download(address, directs.get(key)), signal);
-    if (!raw || signal.aborted) return null;
-    const made = await drawn(raw);
+    const made = await fetchAndDraw(key, address);
     if (!made || signal.aborted) return null;
     const file = fileOf(key);
-    const part = `${file}.${randomUUID()}.part`;
-    await writeFile(part, made.card);
-    await rename(part, `${file}.jpg`);
-    await writeFile(`${file}.json`, JSON.stringify({ key, look: made.look, at: new Date().toISOString() }));
-    looks.set(key, made.look);
+    const record = { cardSha256: sha256(made.card), look: made.look };
+    await writeAtomic(`${file}.jpg`, made.card);
+    await writeAtomic(`${file}.json`, JSON.stringify({ key, ...record, at: new Date().toISOString() }));
+    records.set(key, record);
     return made.card;
   }
 
@@ -191,6 +202,31 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
     return going;
   }
 
+  /* Old thumbnails can be valid JPEGs of a failed decode, including their blurred placeholders. Only reuse
+     records written after the source was checked. An interrupted write of either file is a cache miss too. */
+  async function recordOf(/** @type {string} */ key) {
+    const known = records.get(key);
+    if (known) return known;
+    const said = await readFile(`${fileOf(key)}.json`, 'utf8').then((s) => JSON.parse(s)).catch(() => null);
+    if (said?.key !== key || typeof said.cardSha256 !== 'string' || !/^[a-f0-9]{64}$/.test(said.cardSha256)) return null;
+    const look = typeof said.look?.color === 'string' && typeof said.look.lqip === 'string' ? said.look : null;
+    const record = { cardSha256: said.cardSha256, look };
+    records.set(key, record);
+    return record;
+  }
+
+  /** @param {string} key @param {PictureAddress} address @param {boolean} versioned */
+  async function readKept(key, address, versioned) {
+    const file = `${fileOf(key)}.jpg`;
+    const [record, kept] = await Promise.all([recordOf(key), readFile(file).catch(() => null)]);
+    if (!record || !kept || sha256(kept) !== record.cardSha256) {
+      records.delete(key);
+      return null;
+    }
+    if (!versioned && Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) > FRESH_MS) void fetchOnce(key, address);
+    return kept;
+  }
+
   /**
    * A picture kept, or fetched and kept the first time: its JPEG; null when it cannot be had. `versioned`: its key
    * names its version, so what is kept is never stale; else one kept longer than six hours is read again in the
@@ -198,11 +234,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
    * @param {{ versioned?: boolean }} [o] @returns {Promise<Buffer | null>}
    */
   async function picture(key, address, { versioned = false } = {}) {
-    const file = `${fileOf(key)}.jpg`;
-    const kept = await readFile(file).catch(() => null);
-    if (!kept) return fetchOnce(key, address);
-    if (!versioned && Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) > FRESH_MS) void fetchOnce(key, address);
-    return kept;
+    return await readKept(key, address, versioned) ?? fetchOnce(key, address);
   }
 
   /**
@@ -212,12 +244,8 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
    * @returns {Promise<{ jpeg: Buffer } | { at: string } | null>}
    */
   async function keptOrAt(key, address, { versioned = false } = {}) {
-    const file = `${fileOf(key)}.jpg`;
-    const kept = await readFile(file).catch(() => null);
-    if (kept) {
-      if (!versioned && Date.now() - ((await stat(file).catch(() => null))?.mtimeMs ?? 0) > FRESH_MS) void fetchOnce(key, address);
-      return { jpeg: kept };
-    }
+    const kept = await readKept(key, address, versioned);
+    if (kept) return { jpeg: kept };
     const at = directs.get(key);
     if (at) { void fetchOnce(key, address); return { at }; }
     const jpeg = await fetchOnce(key, address);
@@ -226,20 +254,13 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
 
   /** A kept picture's look (its colour, itself 16 wide, its shape); null when none is kept yet. @param {string} key @returns {Promise<PictureLook | null>} */
   async function lookOf(key) {
-    if (looks.has(key)) return looks.get(key) ?? null;
-    const said = await readFile(`${fileOf(key)}.json`, 'utf8').then((s) => JSON.parse(s), () => null);
-    if (!said) return null;
-    /* one kept before its shape was: read from the kept JPEG's header */
-    const shape = typeof said.look?.shape === 'number' ? said.look.shape : jpegShape(await readFile(`${fileOf(key)}.jpg`).catch(() => new Uint8Array()));
-    const look = typeof said.look?.color === 'string' && typeof said.look?.lqip === 'string' ? { color: said.look.color, lqip: said.look.lqip, ...(shape ? { shape } : {}) } : null;
-    looks.set(key, look);
-    return look;
+    return (await recordOf(key))?.look ?? null;
   }
 
   /** Fetches ahead, two at a time, the pictures given that are not kept yet: the next time they are shown, they are here. @param {Array<{ key: string, address: PictureAddress }>} pictures */
   function warm(pictures) {
     if (signal.aborted) return;
-    for (const p of pictures) if (!fetching.has(p.key) && !queue.some((q) => q.key === p.key) && !existsSync(`${fileOf(p.key)}.jpg`)) queue.push(p);
+    for (const p of pictures) if (!fetching.has(p.key) && !queue.some((q) => q.key === p.key)) queue.push(p);
     pump();
   }
 
@@ -247,7 +268,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
     while (running < AHEAD && queue.length && !signal.aborted) {
       const next = /** @type {{ key: string, address: PictureAddress }} */ (queue.shift());
       running += 1;
-      void fetchOnce(next.key, next.address).finally(() => { running -= 1; pump(); });
+      void picture(next.key, next.address, { versioned: true }).finally(() => { running -= 1; pump(); });
     }
   }
 
@@ -284,7 +305,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
   /**
    * Articles as their cards show them: each with its cover's look once it is kept (its cover is asked for by its
    * version, `cover?v=`); the first of them not kept yet are fetched ahead (reading each, which says where its cover is).
-   * @template {{ owner: string, name: string, version?: number | undefined }} T
+   * @template {{ owner: string, name: string, version?: number | undefined, coverSha256?: string }} T
    * @param {T[]} tutorials @param {(owner: string, name: string) => Promise<string | null | undefined>} coverAt
    * @returns {Promise<Array<T & { look?: PictureLook }>>}
    */
@@ -294,7 +315,7 @@ export function communityPictures(folder = join(sharedHome(), 'cache', 'communit
     const out = await Promise.all(tutorials.map(async (t, i) => {
       /* a post of words only: no cover to fetch */
       if ('cover' in t && t.cover === false) return t;
-      const key = tutorialPictureKey(t.owner, t.name, t.version);
+      const key = tutorialPictureKey(t.owner, t.name, t.coverSha256 ?? t.version);
       const look = await lookOf(key);
       if (!look && i < AHEAD_OF_LIST) ahead.push({ key, address: () => coverAt(t.owner, t.name) });
       return look ? { ...t, look } : t;
@@ -332,12 +353,14 @@ export async function tutorialCover(owner, name, read) {
 }
 
 /**
- * A cover can change without a new manifest. The index has its digest even before playback has a CDN address.
+ * The original digest doubles as the version. It reaches a cold Studio even when a saved card asks before
+ * the index arrives. Both forms give the browser a new URL to bypass older immutable responses.
  * @param {{ id: string, url?: string, posterFile?: string | null, posterSha256?: string }} film
  */
 export function filmPictureKey(film) {
-  const picture = film.posterFile ?? film.posterSha256;
-  return `film:${film.id}@${versionOf(picture ? `${film.url} ${picture}` : film.url)}`;
+  const digest = film.posterSha256 ?? /\/picture-([a-f0-9]{64})\.jpg$/.exec(film.posterFile ?? '')?.[1];
+  const version = digest && /^[a-f0-9]{64}$/.test(digest) ? digest : versionOf(`checked ${film.url} ${film.posterFile ?? ''}`);
+  return `film:${film.id}@${version}`;
 }
 
 /** An article's cover: kept by its owner, name and version. @param {string} owner @param {string} name @param {number | string | null | undefined} version */

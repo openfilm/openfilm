@@ -13,7 +13,7 @@ import { heldAs } from '@/lib/held-files';
 import { skillsFor } from '@/lib/library-skills';
 import { roleActions } from '@/lib/library-roles';
 import { savedActions, useStarredSaved } from '@/lib/saved';
-import { shareApi } from '@/lib/community-share';
+import { askShare, shareApi } from '@/lib/community-share';
 import { say, sayError } from '@/lib/library-undo';
 import { useLibraryFavorites } from '@/lib/library';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
@@ -109,6 +109,7 @@ function Opened({ open: { x, y, things, of, end, top, trigger, filePanel } }: { 
   /* what is ready-made is put among one's own */
   const keeps = things.every((thing) => thing.kind !== 'file' && thing.kind !== 'stock');
   const material = one && materialOf(one);
+  const canPack = own && !desk.beside && files.every(file => !materialOf(file) && ['image', 'video', 'audio'].includes(file.file.kind));
   const waits = standing?.work.state === 'reviewing' || standing?.work.pending === 'reviewing';
   const pack = one?.kind === 'item' && !one.item.group.startsWith(`${BUILT_IN}:`) ? one.item.cat !== 'media' ? packs?.[one.item.cat]?.find((group) => group.id === one.item.group) : undefined : undefined;
   const role = one?.kind === 'role' ? one.role : null;
@@ -134,6 +135,8 @@ function Opened({ open: { x, y, things, of, end, top, trigger, filePanel } }: { 
     ...(one?.kind === 'skill' ? [{ id: 'use', icon: <Sparkles size={14} />, label: t('libraryPage.useSkill'), onSelect: () => void openSkill(one.skill, []) }] : []),
     ...(made.length ? [{ id: 'made', icon: <Sparkles size={14} />, label: t(one ? 'libraryPage.makeOfIt' : 'libraryPage.makeOfThem'), submenu: made.map((skill): ContextMenuEntry => ({ id: skill.id, label: skill.look ? skill.gist : skill.title, onSelect: () => void openSkill(skill, files) })) }] : []),
     ...(starable ? [{ id: 'star', icon: keeps ? starred ? <Minus size={14} /> : <Plus size={14} /> : starred ? <HeartOff size={14} /> : <Heart size={14} />, label: t(keeps ? starred ? 'homeTools.unkeepIt' : 'homeTools.keepIt' : starred ? 'assetDrawer.unstar' : 'assetDrawer.star'), onSelect: () => desk.star(things) }] : []),
+    ...(canPack ? [{ id: 'share-pack', icon: <Upload size={14} />, label: files.length > 200 ? t('publish.checkTooMany').replace('{n}', '200') : words('publishPack'),
+      disabled: files.length > 200, onSelect: () => askShare(files.map(it => it.file.path), 'media') }] : []),
     ...(material && one && canGive(one) ? [waits && standing
       ? { id: 'take-back', icon: <Undo2 size={14} />, label: t('homeTools.takeBack'), onSelect: () => void takeBack(standing.work.latest, t) }
       : { id: 'publish', icon: <Upload size={14} />, label: t(standing?.work.state === 'listed' ? 'homeTools.publishNext' : 'homeTools.toCommunity'), onSelect: () => publishMaterial(material, one) }] : []),

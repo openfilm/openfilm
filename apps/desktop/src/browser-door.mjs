@@ -41,6 +41,7 @@ const SHOW_EVERY_MS = 30_000;
 /** what one call may read of a page, by default and at most */
 const READ_CHARS = 30_000;
 const READ_MOST = 100_000;
+const SIGN_IN = 'This tab is private during sign-in. Ask the person to finish signing in themselves and tell you when to continue. Do not repeat the action.';
 
 /** What the door tells the agent once, as it starts: what the tools are, and what is the person's. */
 export const INSTRUCTIONS = [
@@ -109,7 +110,7 @@ function failure(/** @type {Reason} */ reason, /** @type {string} */ text) {
 
 /**
  * @typedef {{ id: string, title: string, loading: boolean, crashed: boolean, address: { text: string, host: string, state: string },
- *   failed: { code: number | string, text: string, address: string } | null, back: boolean, forward: boolean, held?: boolean }} TabState
+ *   failed: { code: number | string, text: string, address: string } | null, back: boolean, forward: boolean, held?: boolean, signingIn?: boolean }} TabState
  * @typedef {{
  *   state: (projectId: string) => { active: string | null, tabs: TabState[] },
  *   open: (projectId: string, text?: string | null, o?: { front?: boolean }) => string | null,
@@ -157,7 +158,11 @@ export function createBrowserDoor(o) {
 
   /* ── the tabs of the door's project, and nothing else ── */
   const stateOf = (/** @type {string} */ projectId) => o.browser.state(projectId);
-  const line = (/** @type {TabState} */ t, /** @type {string | null} */ active) => `- ${t.id}${t.id === active ? ' (in front)' : ''}: ${t.address.text || (t.failed ? t.failed.address : 'empty tab')}${t.loading ? ' · loading' : ''}${t.crashed ? ' · its page stopped' : ''}${t.failed ? ` · not opened (${t.failed.code === 'refused' ? 'refused' : t.failed.text})` : ''}${t.held ? ' · the person took it over' : ''}`;
+  const line = (/** @type {TabState} */ t, /** @type {string | null} */ active) => {
+    const prefix = `- ${t.id}${t.id === active ? ' (in front)' : ''}: `;
+    if (t.signingIn) return prefix + SIGN_IN;
+    return prefix + `${t.address.text || (t.failed ? t.failed.address : 'empty tab')}${t.loading ? ' · loading' : ''}${t.crashed ? ' · its page stopped' : ''}${t.failed ? ` · not opened (${t.failed.code === 'refused' ? 'refused' : t.failed.text})` : ''}${t.held ? ' · the person took it over' : ''}`;
+  };
   /** The tab a call names (none: the one in front) in the door's project, its page, and its driver. */
   function tabOf(/** @type {string} */ projectId, /** @type {unknown} */ id, { page = true } = {}) {
     const s = stateOf(projectId);
@@ -167,6 +172,7 @@ export function createBrowserDoor(o) {
       if (typeof id === 'string' && id) throw new Said('tabGone', `There is no tab "${id.slice(0, 80)}" in this project.${s.tabs.length ? ` Its tabs:\n${s.tabs.map((x) => line(x, s.active)).join('\n')}` : ' It has no tabs: open one with open_tab.'}`);
       throw new Said('noTab', 'No tab is open in this project: open one with open_tab.');
     }
+    if (t.signingIn) throw new Said('held', SIGN_IN);
     const contents = page ? o.browser.pageOf(projectId, t.id) : null;
     if (page && (!contents || contents.isDestroyed?.())) throw new Said('tabGone', 'That tab is gone.');
     if (page && t.failed) throw new Said(t.failed.code === 'refused' ? 'refused' : 'load', `The tab holds no page: ${t.failed.code === 'refused' ? 'its address was refused' : `it did not open (${t.failed.text})`}. Send it somewhere with navigate.`);
@@ -180,6 +186,7 @@ export function createBrowserDoor(o) {
   const status = (/** @type {string} */ projectId, /** @type {string} */ tabId) => {
     const t = now(projectId, tabId);
     if (!t) return 'The tab is gone.';
+    if (t.signingIn) throw new Said('held', SIGN_IN);
     const s = stateOf(projectId);
     return `Tab ${line(t, s.active).slice(2)}${t.title ? `\nIts title (the page's): ${JSON.stringify(t.title.slice(0, 200))}` : ''}`;
   };
@@ -188,11 +195,13 @@ export function createBrowserDoor(o) {
   async function settle(/** @type {Call} */ c, /** @type {string} */ tabId, ms = loadMs) {
     const end = Date.now() + ms;
     await sleep(Math.min(ms, 120), undefined, { signal: c.signal });
-    while (now(c.projectId, tabId)?.loading) {
+    for (;;) {
+      const current = now(c.projectId, tabId);
+      if (current?.signingIn) throw new Said('held', SIGN_IN);
+      if (!current?.loading) return true;
       if (Date.now() >= end) return false;
       await sleep(100, undefined, { signal: c.signal });
     }
-    return true;
   }
 
   /**
@@ -202,9 +211,10 @@ export function createBrowserDoor(o) {
   function drive(/** @type {Call} */ c, /** @type {string} */ tabId, { act = true } = {}) {
     const { projectId, agent } = c;
     c.door.tab = tabId;
-    if (stateOf(projectId).active !== tabId) o.browser.select(projectId, tabId);
+    const state = stateOf(projectId);
+    if (state.active !== tabId) o.browser.select(projectId, tabId);
     if (!act) return;
-    o.browser.drivenBy?.(projectId, tabId, agent);
+    if (!state.tabs.some((t) => t.id === tabId && t.signingIn)) o.browser.drivenBy?.(projectId, tabId, agent);
     const last = shown.get(projectId);
     if (last?.tabId === tabId && Date.now() - last.at < SHOW_EVERY_MS) return;
     shown.set(projectId, { tabId, at: Date.now() });
@@ -242,7 +252,7 @@ export function createBrowserDoor(o) {
       signal.throwIfAborted();
       const state = stateOf(projectId);
       const current = state.tabs.find((tab) => tab.id === t.id);
-      if (state.active !== t.id || !current || current.held || current.crashed || current.failed || current.address.text !== t.address.text) {
+      if (state.active !== t.id || !current || current.held || current.signingIn || current.crashed || current.failed || current.address.text !== t.address.text) {
         throw new Said('moved', 'The target page changed. Check the current tab before continuing.');
       }
     };
@@ -288,7 +298,7 @@ export function createBrowserDoor(o) {
       const { projectId } = c;
       const s = stateOf(projectId);
       if (!s.tabs.length) return 'This project has no tabs open. Open one with open_tab.';
-      return `This project's tabs (titles are the pages' own):\n${s.tabs.map((t) => `${line(t, s.active)}${t.title ? ` · ${JSON.stringify(t.title.slice(0, 120))}` : ''}`).join('\n')}`;
+      return `This project's tabs (titles are the pages' own):\n${s.tabs.map((t) => `${line(t, s.active)}${!t.signingIn && t.title ? ` · ${JSON.stringify(t.title.slice(0, 120))}` : ''}`).join('\n')}`;
     },
 
     async open_tab(c, { url }) {
@@ -384,6 +394,7 @@ export function createBrowserDoor(o) {
       const { t, contents, driver } = tabOf(projectId, args.tab);
       drive(c, t.id, { act: false });
       const shot = await driver.screenshot({ hidden: !(o.browser.isShown?.(projectId, t.id) ?? false) });
+      c.signal.throwIfAborted();
       c.door.shots.set(contents, { scale: shot.scale, view: shot.view });
       return [
         { type: 'image', data: shot.data, mimeType: shot.mimeType },
@@ -477,6 +488,16 @@ export function createBrowserDoor(o) {
   async function call(/** @type {Door} */ door, /** @type {string} */ name, /** @type {any} */ given, signal = door.controller.signal) {
     const run = tools[name];
     if (!run || !Object.hasOwn(tools, name)) return failure('invalid', `There is no tool "${String(name).slice(0, 60)}".`);
+    let target = '';
+    /** @type {AbortSignal | undefined} */
+    let heldControl;
+    const interrupted = () => {
+      if (target && now(door.projectId, target)?.signingIn) return failure('held', SIGN_IN);
+      if (signal.aborted || (heldControl && heldControl !== o.browser.controlSignal?.(door.projectId, target))) {
+        return failure('stopped', 'Browser action stopped. The request ended, the tab closed or the person took this tab over. Check the current state before continuing.');
+      }
+      return null;
+    };
     const job = async () => {
       signal.throwIfAborted();
       const refusal = await o.may?.(door.projectId);
@@ -488,19 +509,24 @@ export function createBrowserDoor(o) {
       const mine = door.tab && stateOf(door.projectId).tabs.some((t) => t.id === door.tab) ? door.tab : null;
       if (mine && OWN_TAB.has(name) && !(typeof args.tab === 'string' && args.tab)) args = { ...args, tab: mine };
       const requestSignal = signal;
-      if (ACTS.has(name)) {
+      if (ACTS.has(name) || OWN_TAB.has(name)) {
         const s = stateOf(door.projectId);
-        const id = typeof args?.tab === 'string' && args.tab ? args.tab : s.active;
-        if (id && s.tabs.some((t) => t.id === id && t.held)) {
+        target = typeof args?.tab === 'string' && args.tab ? args.tab : s.active ?? '';
+        const t = s.tabs.find((tab) => tab.id === target);
+        if (t?.signingIn) throw new Said('held', SIGN_IN);
+        if (t?.held && ACTS.has(name)) {
           throw new Said('held', 'The person took this tab over: they are using it themselves. Leave it to them; open another tab if you need one, or ask them in the chat.');
         }
-        const control = id && name !== 'close_tab' && o.browser.controlSignal?.(door.projectId, id);
-        if (control) signal = AbortSignal.any([signal, control]);
+        // Reading a held tab is allowed. Its signal is already aborted, but entering sign-in replaces it.
+        const control = t && name !== 'close_tab' ? o.browser.controlSignal?.(door.projectId, target) : undefined;
+        if (t?.held) heldControl = control;
+        else if (control) signal = AbortSignal.any([signal, control]);
       }
       signal.throwIfAborted();
       const context = { projectId: door.projectId, agent: door.agent, door, signal };
       const out = await run(context, args);
-      signal.throwIfAborted();
+      const stop = interrupted();
+      if (stop) return stop;
       const content = typeof out === 'string' ? [{ type: 'text', text: out }] : out;
       // Stay in this project's queue. A failed observation must never replay a completed action.
       if (args.observe === true && door.tab && OBSERVABLE.has(name)) {
@@ -508,11 +534,12 @@ export function createBrowserDoor(o) {
         let feedback;
         try {
           const { t, driver } = tabOf(door.projectId, tab);
+          const control = o.browser.controlSignal?.(door.projectId, tab);
           const stable = !t.held && await driver.settleView();
           const refused = await o.may?.(door.projectId);
           const available = () => {
             const current = now(door.projectId, tab);
-            return !signal.aborted && current && !current.held && current.address.text === t.address.text && stateOf(door.projectId).active === tab;
+            return !signal.aborted && !control?.aborted && current && !current.held && !current.signingIn && current.address.text === t.address.text && stateOf(door.projectId).active === tab;
           };
           if (!refused && available()) {
             const outline = await tools.read_page(context, { tab, filter: 'compact', max_chars: 4000 });
@@ -521,7 +548,7 @@ export function createBrowserDoor(o) {
         } catch { /* The action already succeeded. Do not report it as failed. */ }
         // A closed tab or takeover stops observation only. Still honor cancellation of the request itself.
         requestSignal.throwIfAborted();
-        content.push({ type: 'text', text: signal.aborted
+        content.push({ type: 'text', text: now(door.projectId, tab)?.signingIn ? SIGN_IN : signal.aborted
           ? 'Page unavailable. The tab closed or the person took it over. Do not repeat the action.'
           : feedback ?? 'Page unavailable. Check its state before taking another action.' });
       }
@@ -536,7 +563,8 @@ export function createBrowserDoor(o) {
     try {
       return await mine;
     } catch (error) {
-      if (signal.aborted) return failure('stopped', 'Browser action stopped. The request ended, the tab closed or the person took this tab over. Check the current state before continuing.');
+      const stop = interrupted();
+      if (stop) return stop;
       if (error instanceof Said) return failure(error.reason, error.message);
       const message = error instanceof Error ? error.message : String(error);
       log(`browser door: ${name} failed (${message})`);

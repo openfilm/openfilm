@@ -2,7 +2,7 @@
 import { prompts } from './i18n/examples.ts';
 import type { Box, Contest, Entry, Payload, Perks } from './festival-client';
 
-const screenings = new Map<string,Array<{id:string;to:string;note:string;url:string;createdAt:string}>>();
+const screenings = new Map<string,Array<{id:string;to:string;note:string;url:string;createdAt:string;hosted:boolean;passwordProtected:boolean}>>();
 const wishes = new Map<string, Box['mine']>();
 const gifts = new Set<string>();
 const entries = new Map<string, Contest>();
@@ -16,7 +16,11 @@ export function preview(path: string, data: Payload | undefined, method: string,
   }
   if (path === 'screenings') {
     let items = [...(screenings.get(owner) ?? [])];
-    if (data?.action === 'create') items.unshift({id:crypto.randomUUID(),to:String(data.to),note:String(data.note),url:'',createdAt:new Date().toISOString()});
+    if (data?.action === 'create') items.unshift({id:crypto.randomUUID(),to:String(data.to),note:String(data.note),hosted:true,passwordProtected:!!data.password,url:'',createdAt:new Date().toISOString()});
+    if (data?.action === 'edit') items = items.map(item => item.id === data.id ? {
+      ...item, to: String(data.to), note: String(data.note),
+      passwordProtected: data.password === undefined ? item.passwordProtected : !!data.password,
+    } : item);
     if (data?.action === 'revoke') items = items.filter(item => item.id !== data.id);
     screenings.set(owner, items);
     return {items};

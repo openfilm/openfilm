@@ -64,3 +64,55 @@
 .none { margin: 0; color: var(--text-faint); font-size: 14px; }
 .page > .none { padding: 96px 24px; text-align: center; }
 @container (max-width: 860px) { .head { grid-template-columns: minmax(0, 1fr); gap: 24px; } .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Put the same clock beside the brief in both the signed-in and visitor catalogs. */
+.page { --gold: light-dark(#93510e, #efb679); }
+.page[data-activity-state="judging"] .when > b {
+  display: inline-flex; align-items: center; gap: 7px; color: var(--gold);
+  background: color-mix(in srgb, var(--gold) 11%, transparent);
+}
+.page[data-activity-state="judging"] .when > b::before {
+  content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor;
+}
+.details {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(310px, 31%);
+  align-items: start; gap: clamp(28px, 5cqw, 84px); margin-top: 38px; padding-top: 36px;
+  border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+}
+.details .body { min-width: 0; }
+.details .body > :first-child > :first-child { margin-top: 0; }
+.schedule {
+  grid-column: 2; grid-row: 1; box-sizing: border-box; padding: 22px 24px;
+  border: 1px solid color-mix(in srgb, var(--text) 11%, transparent); border-radius: 16px;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--gold) 5%, transparent), transparent 72%), color-mix(in srgb, var(--text) 3%, transparent);
+}
+.schedule h2 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.schedule h2 small { color: var(--text-muted); font-weight: 400; font-size: 12px; }
+.schedule dl { margin: 22px 0 0; }
+.schedule dl > div { display: flex; position: relative; align-items: baseline; justify-content: space-between; gap: 10px; padding-left: 21px; line-height: 21px; font-size: 13px; }
+.schedule dl > div:not(:last-child) { padding-bottom: 20px; }
+.schedule dl > div:not(:last-child)::after {
+  content: ''; position: absolute; top: 16px; bottom: -5px; left: 4px; width: 1px;
+  background: color-mix(in srgb, var(--text) 16%, transparent);
+}
+.schedule dl > div::before {
+  content: ''; position: absolute; top: 7px; left: 1px; width: 7px; height: 7px; border-radius: 50%;
+  box-sizing: border-box; border: 1px solid var(--text-muted);
+}
+.schedule dl > div[data-past]::before { background: var(--text-muted); opacity: .65; }
+.schedule dl > div[aria-current]::before { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 0 4px color-mix(in srgb, var(--gold) 14%, transparent); }
+.schedule dt { font-weight: 500; white-space: pre; font-variant-numeric: tabular-nums; }
+.schedule dd { margin: 0; color: var(--text-muted); text-align: right; }
+.schedule [aria-current] :is(dt, dd) { font-weight: 600; color: var(--gold); }
+.schedule p { padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--text) 9%, transparent); margin: 18px 0 0; font-size: 13px; color: var(--text-muted); line-height: 1.75; text-wrap: pretty; }
+@container (max-width: 860px) {
+  .details { grid-template-columns: minmax(0, 1fr); margin-top: 28px; padding-top: 0; border: none; }
+  .schedule { grid-column: 1; }
+}
+@container (max-width: 480px) {
+  .column { padding-inline: 16px; }
+  .schedule { padding: 18px; }
+  .schedule dl > div { flex-wrap: wrap; row-gap: 2px; }
+  .prizes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .prizes b { font-size: 20px; }
+}

@@ -12,6 +12,7 @@
 import React from 'react';
 import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { shareStatusUnknown } from '@/i18n/share-recovery';
 import {
   askEditFilm, askPublishKind, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
   type CommunityProfile, type ShareJob, type ShareProblem, type Submission, type SubmissionState,
@@ -151,65 +152,101 @@ export function useSharing(said: (code: string | null | undefined, message: stri
   const [id, setId] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const timer = React.useRef<number | undefined>(undefined);
-  React.useEffect(() => () => window.clearTimeout(timer.current), []);
-  const follow = (at: string) => {
-    void shareApi.job(at).then((next) => {
+  const t = useT();
+  const language = useLanguage();
+  const [cancelling, setCancelling] = React.useState(false);
+  const [restoring, setRestoring] = React.useState(() => Boolean(place?.line.startsWith('pack-publish:')
+    && Object.values(sharePlaces()).some(saved => samePlace(saved, place))));
+  const started = React.useRef(false);
+  const tracking = id !== null && (!job || !shareEnded(job.state));
+  const busy = restoring || starting || tracking;
+
+  // Poll the accepted job even before its first status arrives. Leaving the page, cancelling or
+  // changing jobs invalidates any pending response so it cannot restart a stale poll.
+  React.useEffect(() => {
+    if (!id || !tracking || cancelling) return;
+    let live = true;
+    let timer: number | undefined;
+    let misses = 0;
+    const follow = async () => {
+      let next: ShareJob | undefined;
+      try {
+        next = await shareApi.job(id);
+      } catch (error) {
+        if (!live) return;
+        const terminal = error instanceof SourceError && error.status >= 400 && error.status < 500 && ![408, 425, 429].includes(error.status);
+        if (!terminal) {
+          if (++misses <= 4) {
+            setJob(last => ({ ...(last ?? { state: 'preparing', sent: 0, total: 0 }), reconnecting: true }));
+            timer = window.setTimeout(follow, 750 * 2 ** (misses - 1));
+            return;
+          }
+          // A status request can fail while the desktop still sees the upload in the list.
+          next = await shareApi.jobs().then(all => all?.find(one => one.id === id), () => undefined);
+        }
+      }
+      if (!live) return;
+      if (!next?.state) {
+        setId(null);
+        setJob(null);
+        setError(shareStatusUnknown[language].replace('{works}', t('studio.works')));
+        tellShares();
+        return;
+      }
+      misses = 0;
       setJob(next);
-      sawShare(at, next.state);
+      sawShare(id, next.state);
       if (next.state === 'failed') { setError(said(next.code, next.error ?? '', next.item, next.detail)); tellShares(); }
-      else if (next.state === 'cancelled') { shareDropped(at); setId(null); setJob(null); tellShares(); }
+      else if (next.state === 'cancelled') { shareDropped(id); setId(null); setJob(null); tellShares(); }
       else if (next.state === 'done') {
-        shareDone(at);
+        shareDone(id, next.submission);
         /* seen through here: no card for it in the sidebar */
-        void shareApi.putAway(at).catch(() => {}).finally(tellShares);
-      } else timer.current = window.setTimeout(() => follow(at), 500);
-    }, (e) => { setJob(null); setError(e instanceof Error ? e.message : String(e)); });
-  };
-  const start = (asked: Promise<{ job: string }>, onDone?: () => void, then?: () => void) => {
-    /* the share that failed here before gives way to this one */
-    if (id && job?.state === 'failed') void shareApi.putAway(id).catch(() => {});
-    window.clearTimeout(timer.current);
-    setStarting(true); setError(null); setJob(null);
+        void shareApi.putAway(id).catch(() => {}).finally(tellShares);
+      } else timer = window.setTimeout(follow, 500);
+    };
+    void follow();
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [id, tracking, cancelling, language]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const start = (asked: Promise<{ job: string }>, onDone?: (submission: ShareJob['submission']) => void, then?: () => void) => {
+    started.current = true;
+    if (id && job?.state === 'failed') void shareApi.putAway(id).catch(() => {}).finally(tellShares);
+    setStarting(true); setError(null); setJob(null); setId(null);
     void asked.then(({ job: at }) => {
       if (place) keepSharePlace(at, place);
       if (onDone) onShareDone(at, onDone);
       setId(at);
       tellShares();
-      follow(at);
       then?.();
     }, (e) => setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)))).finally(() => setStarting(false));
   };
   /* stopped by the person: the page is as it was before Publish */
   const cancel = () => {
-    if (!id) return;
+    if (!id || cancelling) return;
     const at = id;
-    window.clearTimeout(timer.current);
+    setCancelling(true);
     void shareApi.cancel(at).then(() => { shareDropped(at); setId(null); setJob(null); setError(null); }, (e) => {
       setError(said(e instanceof SourceError ? e.code : null, e instanceof Error ? e.message : String(e)));
-      follow(at);
-    }).finally(tellShares);
+    }).finally(() => { setCancelling(false); tellShares(); });
   };
   /* opened again while its share is on its way, or after it failed: that one, followed here */
   const line = place?.line;
   const sub = place?.sub ?? null;
   React.useEffect(() => {
-    if (!line) return undefined;
+    if (!line) return;
     let live = true;
     void shareApi.jobs().then((all) => {
-      if (!live) return;
+      if (!live || started.current) return;
       const places = sharePlaces();
-      const mine = all.find((j) => !shareEnded(j.state) || j.state === 'failed' ? samePlace(places[j.id], { line, sub }) : false);
+      const mine = all?.find((j) => (!shareEnded(j.state) || j.state === 'failed') && samePlace(places[j.id], { line, sub }));
       if (!mine) return;
       setId(mine.id);
       setJob(mine);
       if (mine.state === 'failed') setError(said(mine.code, mine.error ?? '', mine.item, mine.detail));
-      else follow(mine.id);
-    }, () => {});
+    }, () => {}).finally(() => { if (live) setRestoring(false); });
     return () => { live = false; };
   }, [line, sub]); // eslint-disable-line react-hooks/exhaustive-deps
   React.useEffect(() => (id ? followShare(id) : undefined), [id]);
-  const busy = starting || (job !== null && !shareEnded(job.state));
   const tell = React.useContext(PublishBusy);
   React.useEffect(() => { tell(busy); return () => tell(false); }, [busy, tell]);
   /* the computer kept awake while files are on their way (a sleeping one drops them), let go when they arrive */
@@ -274,7 +311,7 @@ const Back = ({ onClick, disabled = false }: { onClick: () => void; /** a share 
  * A form's draft on this computer, by what it shares (`scope`): what was written, kept as it is written and given back
  * the next time the same thing is shared, until it is shared. Kept a week at most.
  */
-export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) => void; clear: () => void } {
+export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) => boolean; clear: () => void } {
   const at = `openfilm.share-draft:${scope}`;
   const kept = React.useMemo(() => {
     try {
@@ -284,7 +321,7 @@ export function useDraft<T>(scope: string): { kept: T | null; keep: (value: T) =
   }, [at]);
   return {
     kept,
-    keep: (value) => { try { localStorage.setItem(at, JSON.stringify({ at: Date.now(), value })); } catch { /* storage full or off: no draft */ } },
+    keep: (value) => { try { localStorage.setItem(at, JSON.stringify({ at: Date.now(), value })); return true; } catch { return false; } },
     clear: () => { try { localStorage.removeItem(at); } catch { /* off */ } },
   };
 }

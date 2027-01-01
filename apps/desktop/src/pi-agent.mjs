@@ -50,6 +50,7 @@ import { agentSessionsDir, openLog } from './chat-store.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
 import { deepSeekPause, freeDeepSeekTurn } from './deepseek-offer.mjs';
 import { modelLine } from './model-line.mjs';
+import { summarizeCommandErrors } from './pi-command-errors.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
 import { videoTool, videoTurn } from './video-read-tool.mjs';
 import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, connectionRetry, contextUsed, effortOption, fitImages, isBalanceError, isLineFailure, isModelConnectionError, modelOption, modelsJson, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
@@ -262,6 +263,8 @@ async function open(client, cwd, resumeId) {
           return why ? { block: true, reason: why } : undefined;
         });
         pi.on('tool_result', async (event, ctx) => {
+          // Shorten a new result once, before Pi saves it. Never rewrite earlier requests.
+          if (event.toolName === 'powershell' || event.toolName === 'bash') return summarizeCommandErrors(event.content);
           if (event.isError || !['read', 'edit', 'write'].includes(event.toolName) || typeof event.input?.path !== 'string') return undefined;
           await guard.saw(event.input.path, ctx?.cwd || cwd);
           return undefined;
@@ -674,8 +677,10 @@ async function resumeTurn(session, id) {
     session._omitRecoveryAttempt(last);
     last = session.agent.state.messages.at(-1);
   }
-  // Start the session's managed run with no new user message. Calling the underlying
-  // agent directly skips the session's post-run retry, compaction and cancellation.
+  // A resume skips before_agent_start. Use the same prompt here so Pi does not
+  // append the working directory and invalidate the cached conversation.
+  session._runSystemPromptOptions = { ...session._baseSystemPromptOptions, forceSystemPrompt: config.systemPrompt };
+  // Keep Pi's retry, compaction and cancellation without adding a user message.
   await session._runAgentPrompt([]);
 }
 

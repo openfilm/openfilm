@@ -33,6 +33,17 @@ test('a pack of one\'s own: made as the Community\'s are, named again, its files
   await assert.rejects(editOwnPack({ op: 'rename', id: '../x', name: 'y' }));
 });
 
+test('sound packs count supported audio extensions and use the first sound as the cover', async () => {
+  const made = await editOwnPack({ op: 'create', name: '我的音效', kind: 'sound' });
+  const dir = join(process.env.OPENFILM_SAVED, PACKS, made.id);
+  await mkdir(join(dir, 'A'));
+  const sounds = ['A/click.AIFC', 'drop.aif', 'rain.aiff', 'tap.caf', 'tick.oga', 'pop.weba', 'voice.qta', 'wind.wav'];
+  for (const name of [...sounds, 'wav', '.hidden.mp3', 'notes.txt']) await writeFile(join(dir, name), 'x');
+  const pack = (await ownPacks()).packs.find((p) => p.id === made.id);
+  assert.equal(pack?.count, sounds.length);
+  assert.equal(pack?.cover, `${made.path}/A/click.AIFC`);
+});
+
 test("the person's presets of a kind: one pack, made the first time, found again however it was renamed", async () => {
   const made = await editOwnPack({ op: 'presets', kind: 'text', name: '个人预设' });
   assert.equal(made.path, `saved/${PACKS}/个人预设`);

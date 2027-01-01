@@ -8,7 +8,7 @@ import { Tooltip } from '../Tooltip';
 import { Toast, useToast } from '../Toast';
 import type { Dressed } from '../chat-home/use-look';
 import looks from '../chat-home/Looks.module.css';
-import { demoMode, showFestival, useFestival, signInFromCatalog, useGuestPage } from './campaign';
+import { demoMode, showFestival, useFestival, signInFromCatalog, useGuestPage, useFestivalRetry } from './campaign';
 import { useFestivalEnglish } from './locale';
 import wrapped from './art/gift.svg';
 import opened from './art/gift-open.svg';
@@ -202,28 +202,32 @@ function NewYearMark() {
 export function FestivalBanner({ dressed }: { dressed: Dressed }) {
   const en = useFestivalEnglish();
   const t = festivalLabels(en);
-  const active = usePerks();
-  const { freeChat, sale } = useFestival();
-  const [dismissed, dismiss] = React.useState(false);
-  if (!active || dismissed) return null;
+  const { visible, phase, offlineBanner, freeChat, sale } = useFestival();
+  const { checking, retry } = useFestivalRetry();
+  const period = offlineBanner ?? phase;
+  const [dismissed, dismiss] = React.useState<typeof period | null>(null);
+  if ((period !== 'early' && period !== 'open') || dismissed === period) return null;
   const title = t.launchTitle;
-  const unlimited = t.freeDeepSeek;
+  const chatLabel = freeChat ? t.freeDeepSeek : offlineBanner ? t.chatPending : t.chatPaused;
+  const saleLabel = sale ? t.subscriptionOffer : offlineBanner ? t.salePending : t.salePaused;
   return (
-    <div className={styles.banner} lang={en ? 'en' : 'zh-CN'} data-tone={dressed.tone} data-walled={dressed.ground ? '' : undefined}>
+    <div className={styles.banner} lang={en ? 'en' : 'zh-CN'} data-tone={dressed.tone} data-walled={dressed.ground ? '' : undefined} data-offline={!visible || undefined}>
       <nav aria-label={title}>
-        <button type="button" className={styles.title} aria-label={title} onClick={() => showFestival('hub')}>
-          <NewYearMark /><span>OpenFilm 1.0</span>{t.festivalName}
+        <button type="button" className={styles.title} aria-label={title} disabled={!visible} onClick={() => showFestival('hub')}>
+          <NewYearMark /><span className={styles.brand}>OpenFilm 1.0</span><span className={styles.name}>{t.festivalName}{!visible && ' · ' + t.offline}</span>
         </button>
-        {freeChat && <button type="button" className={styles.offer} aria-label={unlimited} onClick={() => showFestival('free')}>
-          <span>{unlimited}</span><span>{t.freeDeepSeekShort}</span>
-        </button>}
-        {sale && <button type="button" className={styles.price} onClick={() => showFestival('sale')}>
-          {t.subscriptionOffer}
-        </button>}
-        <button type="button" className={styles.all} onClick={() => showFestival('hub')}>
-          {t.allEvents}<ChevronRight size={13} aria-hidden />
+        <button type="button" className={styles.offer} title={chatLabel} aria-label={chatLabel} disabled={!freeChat} onClick={() => showFestival('free')}>
+          <span>{chatLabel}</span><span>{freeChat ? t.freeDeepSeekShort : chatLabel}</span>
+          <span className={styles.compact}>{freeChat ? t.compactChat : offlineBanner ? t.compactChatPending : t.compactChatPaused}</span>
         </button>
-        <button type="button" className={styles.close} aria-label={t.dismissBanner} onClick={() => dismiss(true)}><X size={13} aria-hidden /></button>
+        <button type="button" className={styles.price} title={saleLabel} aria-label={saleLabel} disabled={!sale} onClick={() => showFestival('sale')}>
+          <span>{saleLabel}</span><span className={styles.compact}>{sale ? t.compactSale : offlineBanner ? t.compactSalePending : t.compactSalePaused}</span>
+        </button>
+        <button type="button" className={styles.all} disabled={!visible && checking} title={!visible ? t.festivalOffline : undefined}
+          onClick={() => visible ? showFestival('hub') : retry()}>
+          {visible ? t.allEvents : checking ? t.checking : t.retry}<ChevronRight size={13} aria-hidden />
+        </button>
+        <button type="button" className={styles.close} aria-label={t.dismissBanner} onClick={() => dismiss(period)}><X size={13} aria-hidden /></button>
       </nav>
     </div>
   );

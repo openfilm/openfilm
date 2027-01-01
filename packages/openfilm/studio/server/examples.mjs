@@ -112,14 +112,14 @@ export function exampleSeconds(value) {
  * @returns {string | null}
  */
 export function posterFileOf(poster, master) {
-  const sha = posterDigest(poster);
+  const sha = pictureDigest(poster);
   if (!sha || typeof master !== 'string') return null;
   const beside = /^(https:\/\/[^/?#]+\/films\/[^/?#]+\/[^/?#]+\/)v\d+\/[^?#]+$/.exec(master);
   return beside ? `${beside[1]}picture-${sha}.jpg` : null;
 }
 
 /** @param {unknown} poster */
-function posterDigest(poster) {
+function pictureDigest(poster) {
   const sha = poster && typeof poster === 'object' ? /** @type {{ sha256?: unknown }} */ (poster).sha256 : null;
   return typeof sha === 'string' && /^[a-f0-9]{64}$/.test(sha) ? sha : null;
 }
@@ -173,7 +173,7 @@ export function readExamples(raw) {
     const contents = parts.length || count(hosted.files) != null ? { parts, files: count(hosted.files), bytes: count(hosted.bytes) } : null;
     /* where anyone plays it, once the Community put it there (its HLS, a preview for its card, its frames for the bar) */
     const posterFile = posterFileOf(entry.poster, playback?.master);
-    const posterSha256 = posterDigest(entry.poster);
+    const posterSha256 = pictureDigest(entry.poster);
     const look = indexLook(entry.poster?.look);
     const readme = readmeOf(entry.readme);
     out.push({
@@ -405,7 +405,7 @@ export function readFeatured(raw) {
 /**
  * A tutorial the Community lists (its index's `tutorials`): its words, licence, how long it is and how many pictures
  * it holds, the film it goes with; its Markdown and pictures are fetched when it is opened (community-share.mjs).
- * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string, cover: boolean, coverDrawn?: boolean, look?: import('./community-pictures.mjs').PictureLook }} Tutorial
+ * @typedef {{ owner: string, name: string, title: string, description: string, words?: import('./community-words.mjs').Words, language: string, languages: string[], type: string, at?: string, tags: string[], license: string, version: number, length: number, pictures: number, film?: string, cover: boolean, coverSha256?: string, coverDrawn?: boolean, look?: import('./community-pictures.mjs').PictureLook }} Tutorial
  *   `cover`: false for a post of words only; `coverDrawn`: its cover is one of OpenFilm's drawn ones, not a picture of its own;
  *   `look`: its cover's look as the index carries it (indexLook), until Studio has drawn its own
  */
@@ -422,6 +422,7 @@ export function readTutorials(raw) {
   return list.flatMap((/** @type {any} */ t) => {
     if (t?.kind !== 'tutorial' || typeof t.owner !== 'string' || !/^[a-z0-9][a-z0-9_-]{0,38}$/.test(t.owner) || typeof t.name !== 'string' || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(t.name)
       || typeof t.title !== 'string' || !t.title.trim()) return [];
+    const coverSha256 = pictureDigest(t.cover);
     return [{
       owner: t.owner, name: t.name, title: t.title.slice(0, 80), description: typeof t.description === 'string' ? t.description.slice(0, 300) : '',
       language: typeof t.language === 'string' ? t.language : 'en',
@@ -430,6 +431,7 @@ export function readTutorials(raw) {
       license: typeof t.license === 'string' ? t.license.trim() : '', version: Number.isInteger(t.version) ? t.version : 1,
       length: Number.isInteger(t.length) ? t.length : 0, pictures: Number.isInteger(t.pictures) ? t.pictures : 0,
       ...(typeof t.film === 'string' && /^example:/.test(t.film) ? { film: t.film } : {}),
+      ...(coverSha256 ? { coverSha256 } : {}),
       ...(t.cover && indexLook(t.cover.look) ? { look: indexLook(t.cover.look) } : {}),
       ...(typeof t.at === 'string' && !Number.isNaN(Date.parse(t.at)) ? { at: t.at } : {}),
       ...(wordsOf(t.words) ? { words: wordsOf(t.words) } : {}),

@@ -77,6 +77,8 @@ try {
   page.setDefaultTimeout(10_000);
   const editor = page.locator('[data-prompt-editor]');
   await editor.waitFor();
+  // While the project opens a sheet lies over the whole page, the composer too, and would take the drop.
+  await page.locator('[data-project-navigation-ready="' + id + '"]').waitFor({ state: 'attached' });
   // Back the drag with real paths so Electron resolves folders the same way as a Finder drop.
   const local = join(dir, '外拍 #1', 'test');
   await mkdir(local, { recursive: true });
@@ -99,11 +101,7 @@ try {
     await route.continue();
   }, { times: 1 });
   await editor.click();
-  await page.keyboard.insertText('Use');
-  await page.locator('[data-prompt-shell] button[aria-haspopup="menu"]').first().click();
-  const at = page.getByRole('menuitem').filter({ hasText: '@' });
-  await at.click();
-  await page.keyboard.insertText('nested');
+  await page.keyboard.type('Use @nested');
   const folderChoice = page.getByRole('option').filter({ hasText: 'nested' }).filter({ has: page.locator('.lucide-folder') });
   await folderChoice.waitFor();
   await page.keyboard.press('Enter');

@@ -1,5 +1,49 @@
 # @openfilm/desktop
 
+## 1.0.0
+
+### Major Changes
+
+- OpenFilm 1.0.
+
+### Minor Changes
+
+- On Apple silicon, choose Apple hardware only for SDR H.264 and HEVC exports with a quality setting or an average bitrate target. Automatic selection remains the default. Exports show their encoder and composition path. Supported repeated camera cuts can now use Metal without opening a separate player for each shot.
+
+  Apple-only exports default to a single draw worker. Local Apple silicon builds can precompile the Metal helper once for multiple clean export profiles.
+
+- AtomCode joins the chat's agents: OpenFilm finds an installed `atomcode` or installs it under Settings → Agents. A film fetched from somebody else leaves AtomCode's own setup files out, as it does for the other agents.
+
+### Patch Changes
+
+- Assets opens the first file library in sidebar order. Pressing Space on a selected file opens its preview and leaves project playback alone.
+- Switching projects or workbenches and reloading Studio now hide the web page along with its toolbar. Returning to the Browser restores the same tab.
+- The festival’s Top Referrer panel can copy a ready-to-send invitation or just the personal link. It explains how friends confirm their signup and lets referrers refresh their totals.
+- See the submission deadline, review period and results date on a contest page. Entries appear only after the results are published.
+- Preview community file packs and save them with their folders intact. Combine photos, clips and audio from your library and computer, check exactly what will be shared, and track your submission. Find file packs, subjects, materials and tools together under Assets in My submissions, alongside Films and Articles.
+- Retrying a Community page after a stylesheet fails to load now restores the event layout, film grid and scrolling.
+- Libraries used for model connections, file matching and app updates now include their latest security fixes.
+- While Claude Code, Codex or another connected agent is working, send a follow-up to queue it after the current reply. You can recall it before it goes out. Closing an answer field with Escape keeps the task running.
+- Edit a private screening’s recipient, message, or password without changing the link or exporting the film again. Share a ready-to-send invitation, a link, or a locally generated QR code. Revoke access from the More menu. Preview the invitation at phone or desktop width and send a lighter movie for mobile playback.
+- The New Year home banner keeps DeepSeek chat and subscription offers visible in narrow windows and after midnight. If the connection drops, the banner distinguishes unconfirmed offers from active ones.
+
+  Retry a missed activity check at startup. Keep entries under review in the Activities tab and out of the home carousel.
+
+- Open the Browser from a project with Command+Shift+B on Mac or Ctrl+Shift+B elsewhere; in Cut the same keys still split every track. New tabs show just your bookmarks. Type in the address bar to find open tabs and bookmarks. Google sign-in is in the toolbar menu. Google and YouTube account pages use Electron’s own browser identity and pause browser agents and Library capture.
+- The Jimeng connector now uses the address Jimeng requires for sign-in. If you connected Jimeng before this update, reconnect it once in OpenFilm.
+- On Linux the desktop window no longer shows a system title bar above Studio's top bar: the frame is hidden and the window's three buttons are drawn over the bar's right, as on Windows.
+- Cut's mouse preview keeps following the mouse while Ctrl, ⌘, Shift or Alt is held, so Ctrl+B (⌘B on a Mac) cuts where the preview shows even when the mouse moved after the key went down. Before, that move hid the preview and the cut fell at the playhead.
+- Community film posters and post covers now recover automatically from incomplete downloads, including green thumbnails saved by earlier versions.
+- Choose a local project in the desktop app. OpenFilm exports and uploads the finished movie for a private New Year screening without publishing the project. Preview the page, add an optional password and share a revocable link. Enter the film contest separately if you choose.
+- A project that is slow to read opens once it is ready, instead of asking again and again to skip the preview.
+- Messages queued behind a reply that is stopped or fails go back to the message box.
+- Sending a film to a private screening waits out a broken connection and picks up where it was, and the computer stays awake until it is sent. A long film is fitted under the size limit by itself.
+- Files in different community packs no longer replace each other when they share a name.
+- Festival entries and private screenings now accept videos up to 4 GB, matching Community films. Existing format and duration requirements still apply.
+- Imported sound effects and music appear in Assets even when the community catalog is unavailable. Dropping audio files or folders into either category now works like choosing them from the import dialog.
+- Titles that wait for a font installed only on the author's computer can use their CSS fallback on another computer and during Community review. Missing font files are still reported. Publishing a timeline also keeps footage whose file name includes braces.
+- Resuming a task keeps the same system prompt so the model can reuse the conversation cache. Repeated command errors are summarized before they enter the conversation.
+
 ## 0.6.4
 
 ### Patch Changes
@@ -49,13 +93,13 @@
 - The Chat and Studio switch stays in the sidebar when it folds. A new badge stays in the title bar across pages and projects until you open or dismiss the notice.
 
 - OpenFilm follows your system's light or dark appearance by default, including during setup. You can still choose a fixed theme in Settings.
-  
+
   The assistant chooser keeps its icons in a consistent order as it checks installed apps. The Codex icon now uses the theme's text color.
 
 - Cut's bar under the picture no longer has a mute button and a volume slider. Full screen keeps its own volume, and a film turned down there is heard as before when you leave it.
 
 - The welcome window is slightly larger. The Chat and Studio previews now show Tools below Assets. The festival flower spins on hover, and release notes wait until you leave the guide.
-  
+
   The festival guide plays First Solo Flight with sound when you press play and shows how to edit a film with built-in DeepSeek.
 
 - The welcome guide keeps your preview visible until the workspace is ready. On Mac, the window opens smoothly around it. Both effects respect Reduce Motion.

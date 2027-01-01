@@ -6,11 +6,19 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { FESTIVAL_UNTIL, PREVIEW, checkFestivalPages, checkFestivalSettings, festivalIn, festivalRequired } from './festival-build.mjs';
+import { FESTIVAL_UNTIL, PREVIEW, checkFestivalPages, checkFestivalSettings, devFestivalFlag, festivalIn, festivalRequired } from './festival-build.mjs';
 
 const during = Date.parse('2027-01-05T00:00:00+08:00');
 const script = fileURLToPath(new URL('./release.mjs', import.meta.url));
 const festival = new URL('../../../packages/openfilm/studio/ui/src/components/festival/', import.meta.url);
+
+test('Dev includes live activities during the festival and respects explicit settings', () => {
+  assert.equal(devFestivalFlag({}, '0.6.4', during), '1');
+  assert.equal(devFestivalFlag({}, '0.6.4', FESTIVAL_UNTIL), '0');
+  assert.equal(devFestivalFlag({ OPENFILM_FESTIVAL_2027: '0' }, '0.6.4', during), '0');
+  assert.equal(devFestivalFlag({ VITE_OPENFILM_FESTIVAL_2027: '0' }, '0.6.4', during), '0');
+  assert.equal(devFestivalFlag({ VITE_OPENFILM_FESTIVAL_2027: '1' }, '0.6.4', FESTIVAL_UNTIL), '1');
+});
 
 test('the festival belongs in 0.6.2 and later until its last prizes are out', () => {
   for (const version of ['0.6.2', '0.6.2-beta.1', '0.6.10', '0.7.0', '1.0.0']) assert.equal(festivalRequired(version, during), true, version);
@@ -53,9 +61,10 @@ test('a page is told apart by what is in it: live, preview or none', async (t) =
   const require = createRequire(new URL('../../../packages/openfilm/package.json', import.meta.url));
   const { build } = await import(pathToFileURL(require.resolve('vite')).href);
   const entry = join(dir, 'entry.ts');
-  writeFileSync(entry, `import { useFestival, showFestival } from ${JSON.stringify(join(ui, 'components/festival/campaign.ts'))};
+  /* The retry button imports refreshFestival even in a build with the festival turned off. */
+  writeFileSync(entry, `import { useFestival, showFestival, refreshFestival } from ${JSON.stringify(join(ui, 'components/festival/campaign.ts'))};
     import { request } from ${JSON.stringify(join(ui, 'components/festival/festival-client.ts'))};
-    window.page = [useFestival, showFestival, request, { festival: 1 }];`);
+    window.page = [useFestival, showFestival, refreshFestival, request, { festival: 1 }];`);
   const page = async (name, on, preview) => {
     await build({ root: dir, configFile: false, envFile: false, publicDir: false, logLevel: 'error',
       resolve: { alias: { '@': ui } },

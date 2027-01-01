@@ -177,6 +177,32 @@ test('a timeline opened as a project, whose page draws a picture of the project 
   assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', '../../art/a.png', 'scene.html']);
 });
 
+test('an edit with optional local title fonts opens in Publish and the independent project check (#1016)', async () => {
+  const project = await projectOf('Local titles', {
+    'scene.html': `<!doctype html><link rel="stylesheet" href="title.css"><body>Title<script>
+      const ready = Promise.all([document.fonts.load('600 60px Heading', 'Title'),
+        document.fonts.load('24px "Brush Script Label"', 'Label')]).then(() => document.fonts.ready);
+      window.film = {duration:4, ready, frame() {}};
+    </script>`,
+    'title.css': `@import "faces.css"; body {font:600 60px Heading, serif}
+      @font-face {font-family:"Brush Script Label"; src:local("Nonexistent Brush 1016")}`,
+    'faces.css': `@font-face {font-family:Heading; font-weight:600;
+      src:local("Nonexistent Heading 1016"),local("Nonexistent Alternate 1016")}`,
+  });
+  const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
+  assert.equal(await verifyRemix(project.path, folder, AbortSignal.timeout(60_000)), null);
+  assert.equal((await checked(project)).problem, undefined);
+});
+
+test('a missing font file remains a real publish error even with a local alternative', async () => {
+  const project = await projectOf('Missing font file', {
+    'scene.html': `<!doctype html><style>@font-face {font-family:Heading; src:local("Nonexistent Heading 1016"),url("gone.woff2")}</style>
+      <script>window.film = {duration:4, ready:document.fonts.load("24px Heading"), frame() {}};</script>`,
+  });
+  const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
+  assert.equal(await verifyRemix(project.path, folder, AbortSignal.timeout(60_000)), 'gone.woff2');
+});
+
 test('a received edit is drawn again even if its cached loads looked complete', async () => {
   const project = await projectOf('Downloaded', { 'scene.html': scene(['first', 'last']), 'art/first.png': PNG });
   const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
