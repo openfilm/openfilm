@@ -10,7 +10,7 @@ import { statSync } from 'node:fs';
 import { windowsHeadlessShell } from './windows-headless-shell.mjs';
 import { join } from 'node:path';
 import { guard } from './browser-memory.mjs';
-import { engineArgs } from './engine.mjs';
+import { WEBGL_CONTEXTS, engineArgs } from './engine.mjs';
 
 // Studio and its export queue share this module in the desktop utility process.
 // Only the Mac desktop starts this gate, from its first browser probe through any
@@ -71,9 +71,14 @@ export async function launch({ headed = false, channel = headed ? 'chromium' : n
      `getContext('2d', { willReadFrequently: true })`, the same pixels as the switch gives */
   const featuresOf = (/** @type {string} */ a) => (a.startsWith('--enable-features=') ? a.slice('--enable-features='.length).split(',').filter(Boolean) : []);
   const features = [...(process.env.PLAYWRIGHT_LEGACY_SCREENSHOT ? [] : ['CDPScreenshotNewSurface']), ...extra.flatMap(featuresOf)];
+  const isWebglCapSwitch = (/** @type {string} */ a) => a === '--max-active-webgl-contexts' || a.startsWith('--max-active-webgl-contexts=');
+  const explicitWebglCap = extra.some((a) => parseWebglCap(a) !== null);
+  const cleanedExtra = extra.filter((a) => !featuresOf(a).length && (!isWebglCapSwitch(a) || parseWebglCap(a) !== null));
+  const shared = engineArgs(process.platform, { features })
+    .filter((a) => !explicitWebglCap || !isWebglCapSwitch(a));
   const args = ['--ignore-gpu-blocklist', '--autoplay-policy=no-user-gesture-required', '--hide-scrollbars',
     ...(headed || channel ? [] : dawnSwitches(extra)),
-    ...engineArgs(process.platform, { features }), ...extra.filter((a) => !featuresOf(a).length)];
+    ...shared, ...cleanedExtra];
   const open = async (/** @type {string[]} */ angle) => {
     const switches = [...args, ...angle];
     const backend = switches.findLast((arg) => arg.startsWith('--use-angle='));
@@ -125,14 +130,35 @@ export function dawnSwitches(extra = [], { platform = process.platform, browsers
 
 /** The switches each browser launch opened was given that decide how it draws, by browser. @type {WeakMap<import('playwright-core').Browser, string[]>} */
 const DRAWING = new WeakMap();
-/** Its backend, its chip, where its pages are rastered, where its videos are decoded, Skia's renderer */
-const DRAWING_SWITCH = /^--(use-angle=.+|force_high_performance_gpu|disable-accelerated-video-decode|(enable|disable)-gpu-rasterization|disable-skia-graphite|(?:enable|disable)-dawn-features=use_dxc)$/;
+/** Its backend, its chip, where its pages are rastered, where its videos are decoded, Skia's renderer, WebGL's context pool */
+const DRAWING_SWITCH = /^--(use-angle=.+|force_high_performance_gpu|disable-accelerated-video-decode|(enable|disable)-gpu-rasterization|disable-skia-graphite|(?:enable|disable)-dawn-features=use_dxc|max-active-webgl-contexts=\d+)$/;
 /**
  * How `browser` draws, as its switches say (an export's log says it): its backend, its chip, where its pages are
  * rastered and its videos decoded. None for a browser launch did not open.
  * @param {import('playwright-core').Browser} browser
  */
 export const drawingOf = (browser) => DRAWING.get(browser) ?? [];
+
+/** @param {string} arg @returns {number | null} */
+function parseWebglCap(arg) {
+  const match = /^--max-active-webgl-contexts=(\d+)$/.exec(arg);
+  if (!match) return null;
+  const value = Number(match[1]);
+  return Number.isSafeInteger(value) && value >= 1 && value <= 65536 ? value : null;
+}
+
+/**
+ * How many active WebGL contexts `browser` keeps in one renderer before evicting the oldest.
+ * @param {import('playwright-core').Browser} browser
+ */
+export function webglContextsOf(browser) {
+  let limit = WEBGL_CONTEXTS;
+  for (const arg of DRAWING.get(browser) ?? []) {
+    const value = parseWebglCap(arg);
+    if (value !== null) limit = value;
+  }
+  return limit;
+}
 
 /** A renderer string that is not a GPU: WebGL drawn on the CPU. Windows' WARP is one: "Microsoft Basic Render Driver". */
 export const SOFTWARE_GL = /swiftshader|llvmpipe|software|basic render/i;
@@ -146,9 +172,9 @@ export const readRenderer = () => {
 };
 
 /** @param {import('playwright-core').Browser} browser */
-async function rendererOf(browser) {
+export async function rendererOf(browser) {
   const page = await browser.newPage();
-  try { return await page.evaluate(readRenderer); } finally { await page.close(); }
+  try { return await page.evaluate(readRenderer); } finally { await page.close().catch(() => {}); }
 }
 
 /* two seconds of video, red then blue, 640 × 360 at 4 fps, large enough to be decoded on the chip: H.264, and HEVC

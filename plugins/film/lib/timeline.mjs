@@ -2101,6 +2101,244 @@ function pagesOver() {
 const pageLimited = gate(Math.max(1, Math.floor(4 / pixelsOver1080())));
 /** the pages open now (or opening) */
 const pagesAwake = new Set();
+const exactMaxGL = EXACT_HOST ? Number(window.__filmMaxGL) || 0 : 0;
+let exactTargetT = null;
+
+function sameOriginTop() {
+  try { void window.top.document; return window.top; } catch { return window; }
+}
+
+function clipWindow(c) {
+  if (c.win) return c.win;
+  try {
+    return c.el?.localName === 'iframe' && c.el.contentDocument ? c.el.contentWindow : null;
+  } catch {
+    return null;
+  }
+}
+
+function clipGL(c) {
+  const win = clipWindow(c);
+  return win && window.__filmGL ? window.__filmGL.tree(win)
+    : { live: 0, lostDisplay: 0, damagedDisplay: 0, maxLostSeq: 0, maxEvictedSeq: 0, total: 0 };
+}
+
+function pageDamaged(c) {
+  if (!c.child || !c.win || nestedFilm(c.row.src)) return false;
+  const info = clipGL(c);
+  return info.maxLostSeq > (c.glCleanLossSeq ?? 0) && (c.shown ? info.lostDisplay > 0 : info.damagedDisplay > 0);
+}
+
+const distanceFrom = (c, t) => (t < c.pictureAt ? c.pictureAt - t : t >= c.pictureEnd ? t - c.pictureEnd : 0);
+
+function releasableGL(c) {
+  const live = clipGL(c).live;
+  if (!nestedFilm(c.row.src)) return live;
+  return Math.max(0, live - (c.win?.__filmGL?.own?.().live ?? 0));
+}
+
+function inactiveGLOwners(t, exclude = null) {
+  const out = [];
+  for (const c of pagesAwake) {
+    if (c === exclude || c.measuring || cueing.has(c)) continue;
+    const holdsTicket = exactGLGate?.hasTicket(c) ?? false;
+    if (!c.child && !holdsTicket) continue;
+    if (t != null ? activeAt(c, t) : c.shown) continue;
+    if (releasableGL(c) <= 0 && !holdsTicket) continue;
+    out.push(c);
+  }
+  return out.sort((a, b) => distanceFrom(b, t ?? 0) - distanceFrom(a, t ?? 0));
+}
+
+/* One real-clock grace period per retiring document for wake, load and already-pending images: gives late
+   allocations a chance to be counted in glPeak while bounding how long a speculative page can hold up the next cut. */
+const GL_RETIRE_GRACE_MS = 1_500;
+
+async function retireGLPage(c) {
+  if (nestedFilm(c.row.src) && c.win?.__filmRecoverGL) {
+    await c.win.__filmRecoverGL(-1);
+    return;
+  }
+  const el = c.el;
+  const loadDeadline = realNow() + GL_RETIRE_GRACE_MS;
+  if (EXACT_HOST && !c.wakeFailed && c.navigating && c.awake) {
+    const left = Math.max(0, loadDeadline - realNow());
+    if (left > 0) {
+      await Promise.race([
+        c.awake.catch(() => {}),
+        new Promise((done) => setTimeout(done, left)),
+      ]);
+    }
+    if (exactTargetT != null && activeAt(c, exactTargetT)) return;
+  }
+  const oldDoc = el?.localName === 'iframe' && el.isConnected ? el.contentDocument : null;
+  if (EXACT_HOST && oldDoc && !c.wakeFailed) {
+    if (oldDoc.readyState !== 'complete') {
+      const left = Math.max(0, loadDeadline - realNow());
+      if (left > 0) {
+        await Promise.race([
+          new Promise((done) => el.addEventListener('load', done, { once: true })),
+          new Promise((done) => setTimeout(done, left)),
+        ]);
+      }
+    }
+    const pendingImgs = [...(oldDoc.images ?? [])].filter((img) => !img.complete && (img.currentSrc || img.getAttribute('src')));
+    if (pendingImgs.length) {
+      const left = Math.max(0, loadDeadline - realNow());
+      if (left > 0) {
+        await Promise.race([
+          Promise.all(pendingImgs.map((img) => new Promise((done) => {
+            img.addEventListener('load', done, { once: true });
+            img.addEventListener('error', done, { once: true });
+          }))),
+          new Promise((done) => setTimeout(done, left)),
+        ]);
+      }
+    }
+  }
+  const info = clipGL(c);
+  if (EXACT_HOST && !nestedFilm(c.row.src) && info.live > 0) {
+    c.glPeak = Math.max(c.glPeak ?? 0, info.live);
+  }
+  const hadGL = Boolean(oldDoc && (info.live > 0 || info.total > 0));
+  restPage(c, true);
+  if (!EXACT_HOST || !hadGL || !oldDoc) return;
+  const deadline = realNow() + 250;
+  while (!c.awake && c.el === el && el.isConnected && el.contentDocument === oldDoc && realNow() < deadline) {
+    await new Promise((r) => setTimeout(r, 5));
+  }
+  await new Promise((r) => setTimeout(r, 0));
+}
+
+async function retireDamagedActiveClip(c) {
+  if (!pageDamaged(c)) return;
+  const topWin = sameOriginTop();
+  if (c.shown && topWin.__filmGL && c.win) {
+    const vis = await topWin.__filmGL.visibleLost(topWin, false, c.win);
+    if (!vis.length) return;
+  }
+  await retireGLPage(c);
+}
+
+async function drainSpeculativeGL(t) {
+  for (const c of [...pagesAwake]) {
+    if (t != null && t >= 0 && activeAt(c, t)) continue;
+    if (cueing.has(c)) continue;
+    if (nestedFilm(c.row.src)) {
+      if (releasableGL(c) > 0 && c.win?.__filmRecoverGL) await c.win.__filmRecoverGL(-1);
+      continue;
+    }
+    if (!c.child || clipGL(c).live > 0) await retireGLPage(c);
+  }
+}
+
+function createExactGLGate(maxGL) {
+  const soft = Math.max(1, maxGL - Math.min(8, Math.floor(maxGL / 4)));
+  const tickets = new Set();
+  const timelines = new Set();
+  let chain = Promise.resolve();
+  const serial = (fn) => {
+    const run = chain.then(fn, fn);
+    chain = run.then(() => {}, () => {});
+    return run;
+  };
+  const inUse = () => {
+    const topWin = sameOriginTop();
+    const live = topWin.__filmGL?.tree(topWin).live ?? 0;
+    let reserved = 0;
+    for (const tk of tickets) if (tk.isCurrent()) reserved += Math.max(0, tk.estimate - tk.live());
+    return live + reserved;
+  };
+  const pickVictim = (exclude, tried) => {
+    let best = null, bestDist = -1;
+    for (const tl of timelines) {
+      for (const item of tl.evictable(exclude)) {
+        if (tried?.has(item.clip)) continue;
+        if (item.dist > bestDist) { best = item; bestDist = item.dist; }
+      }
+    }
+    return best;
+  };
+  const estimateOf = (c) => (nestedFilm(c.row.src) ? 0 : (c.glPeak != null ? c.glPeak : Math.min(8, maxGL)));
+  return {
+    maxGL,
+    soft,
+    timelines,
+    tickets,
+    inUse,
+    overSoft: () => inUse() > soft,
+    hasTicket: (c) => {
+      for (const tk of tickets) if (tk.clip === c && tk.isCurrent()) return true;
+      return false;
+    },
+    estimateOf,
+    async acquire(c, { isCurrent = () => true, isSpeculative = () => false } = {}) {
+      if (nestedFilm(c.row.src)) return { release() {} };
+      const estimate = estimateOf(c);
+      for (;;) {
+        const result = await serial(async () => {
+          if (!isCurrent()) return { cancelled: true };
+          const tried = new Set();
+          for (;;) {
+            if (!isCurrent()) return { cancelled: true };
+            if (inUse() + estimate <= soft) break;
+            if (isSpeculative()) return { cancelled: true };
+            const victim = pickVictim(c, tried);
+            if (victim) {
+              tried.add(victim.clip);
+              await victim.retire();
+              continue;
+            }
+            const activeTickets = [...tickets].filter((tk) => tk.isCurrent());
+            if (activeTickets.length > 0) {
+              return { wait: Promise.race(activeTickets.map((tk) => tk.done)) };
+            }
+            break;
+          }
+          let finish;
+          const done = new Promise((r) => { finish = r; });
+          const ticket = {
+            clip: c,
+            estimate,
+            isCurrent,
+            live: () => clipGL(c).live,
+            done,
+            release() {
+              if (tickets.delete(ticket)) finish();
+            },
+          };
+          tickets.add(ticket);
+          return { ticket };
+        });
+        if (result.cancelled) return null;
+        if (result.ticket) return result.ticket;
+        await result.wait;
+      }
+    },
+  };
+}
+
+const exactGLGate = (() => {
+  if (!EXACT_HOST || exactMaxGL <= 0) return null;
+  const topWin = sameOriginTop();
+  if (!topWin.__filmGLGate) Object.defineProperty(topWin, '__filmGLGate', { value: createExactGLGate(exactMaxGL) });
+  return topWin.__filmGLGate;
+})();
+
+if (exactGLGate) {
+  const registration = {
+    evictable(exclude) {
+      const t = exactTargetT ?? shownT;
+      return inactiveGLOwners(t, exclude).map((c) => ({
+        clip: c,
+        dist: distanceFrom(c, t ?? 0),
+        retire: () => retireGLPage(c),
+      }));
+    },
+  };
+  exactGLGate.timelines.add(registration);
+  window.addEventListener('pagehide', () => { exactGLGate.timelines.delete(registration); }, { once: true });
+}
 
 // A lost WebGL canvas can keep accepting frame() calls while showing nothing.
 // Give the page a chance to restore it, then discard that document so the next
@@ -2157,6 +2395,20 @@ function wakePage(c) {
   const mine = c.waking = Promise.withResolvers();
   c.awake = pageLimited(async () => {
     if (c.waking !== mine) return;
+    let ticket = null;
+    if (exactGLGate) {
+      ticket = await exactGLGate.acquire(c, {
+        isCurrent: () => c.waking === mine,
+        isSpeculative: () => Boolean(c.speculativeWake) && !(exactTargetT != null && activeAt(c, exactTargetT)),
+      });
+      if (!ticket) {
+        if (c.waking === mine) restPage(c, true);
+        return;
+      }
+      if (c.measuring) c.measuringTicket = ticket;
+    }
+    try {
+    if (c.waking !== mine) return;
     if (c.el.localName === 'of-page') {
       c.virtual = true;
       swapPage(c, 'iframe');
@@ -2173,13 +2425,18 @@ function wakePage(c) {
     const href = target.href;
     const before = el.getAttribute('src') === href ? null : el.contentDocument;
     // Scripts can read innerWidth before reporting a different native width. Give them their
-    // original layout (filmStart) until ready, then put the settled size back before drawing.
-    const previous = c.deferredPage;
-    if (previous) {
-      el.style.width = previous.width;
-      el.style.height = previous.height;
+    // original layout (filmStart, or row.size after settle for unread clips) until ready, then put the settled size back.
+    c.initialSize ??= { width: el.style.width, height: el.style.height };
+    const initial = c.expectedPage ?? c.initialSize;
+    if (initial) {
+      el.style.width = initial.width;
+      el.style.height = initial.height;
     }
-    if (before) el.src = href;
+    const evictedBefore = EXACT_HOST ? (sameOriginTop().__filmGL?.seq?.evicted ?? 0) : 0;
+    if (before) {
+      c.navigating = true;
+      el.src = href;
+    }
     /* ten seconds on the real clock: a host holds performance.now() at the frame's t (FILM_CLOCK), so a frame asked
        far ahead of the one the page began opening in (an export's check of a few moments across the film) ran the
        film's clock past the limit at once, and a page still loading failed the export */
@@ -2229,26 +2486,37 @@ function wakePage(c) {
       // The host needs the clip that actually rejected, even when several pages share a basename.
       const error = new Error(reason?.message ?? String(reason), { cause: reason });
       error.filmPageReadyClip = c.id;
+      if (EXACT_HOST && window.__filmGL && window.__filmGL.tree(win).maxEvictedSeq > evictedBefore) {
+        error.filmWakeLostGL = true;
+      }
       throw error;
     }
     if (c.waking !== mine) return;
     // A file replaced before HEAD is measured normally in load(). Once this worker has planned
     // its frames, a different page clock must never silently move a cut or change the picture.
-    if (previous) {
+    const expected = c.expectedPage ?? c.pageMeasurement;
+    if (expected) {
       const sized = win.film.width > 0 && win.film.height > 0;
-      if (win.document.scripts[0]?.dataset.filmPage !== previous.identity || win.film.duration !== previous.duration ||
-          sized !== Boolean(previous.own) || (sized && (win.film.width !== previous.own.w || win.film.height !== previous.own.h))) {
+      if (win.document.scripts[0]?.dataset.filmPage !== expected.identity || win.film.duration !== expected.duration ||
+          sized !== Boolean(expected.own) || (sized && (win.film.width !== expected.own.w || win.film.height !== expected.own.h))) {
         throw new Error(`clip "${c.id}" (${c.row.src}): the page changed after the film was measured`);
       }
-      place(c, c.row.box);
-      c.deferredPage = null;
     }
     c.seekLoading = false;
+    c.speculativeWake = false;
     steerFootage(win);
     c.win = win;
     c.child = win.film;
     c.touched = new Map();
     c.drawn = false;
+    c.follows = false;
+    c.exactAt = undefined;
+    if (EXACT_HOST && !nestedFilm(c.row.src)) {
+      const info = clipGL(c);
+      c.glPeak = Math.max(c.glPeak ?? 0, info.live);
+      // Only leave startup losses unacknowledged when another clip actually evicted a context in this document.
+      c.glCleanLossSeq = info.maxEvictedSeq > evictedBefore && info.lostDisplay > 0 ? 0 : info.maxLostSeq;
+    }
     /* A paused preview may have drawn a canvas before its images arrived. Ask the editor to paint the same
        moment when they load, including lazy images that arrive after the document's load event. */
     const loadedImages = new Set();
@@ -2260,17 +2528,24 @@ function wakePage(c) {
       window.__filmEditor.redraw?.();
     }, { capture: true });
     /* its own size, when it says one (else its clip's size, or the stage's: see settle) */
-    if (!previous && c.child.width > 0 && c.child.height > 0) c.own = { w: c.child.width, h: c.child.height };
+    if (!expected && c.child.width > 0 && c.child.height > 0) c.own = { w: c.child.width, h: c.child.height };
     /* opened for the first time after the film was up (see load): its own length and size, which the film had not
        waited for, placed by now (it shows only once drawn) and told to the editor */
     if (c.unread) {
       c.unread = false;
       const length = c.child.duration;
       c.native = Number.isFinite(length) && length > 0 ? length : undefined;
-      if (c.own && (c.own.w !== c.nw || c.own.h !== c.nh)) { c.nw = c.own.w; c.nh = c.own.h; place(c, c.row.box); }
+      if (c.own && (c.own.w !== c.nw || c.own.h !== c.nh)) { c.nw = c.own.w; c.nh = c.own.h; }
+      if (c.settled) place(c, c.row.box);
       window.__filmEditor.learned?.(spanOf(c));
+    } else if (c.settled) {
+      place(c, c.row.box);
     }
     window.__filmEditor.stage.woke?.();
+    } finally {
+      c.navigating = false;
+      if (ticket && c.measuringTicket !== ticket) ticket.release();
+    }
   });
   pagesAwake.add(c);
   /* one woken ahead and not waited for: its failure is said when a frame of it is drawn */
@@ -2289,12 +2564,16 @@ function restPage(c, interrupt = false) {
   c.awake = c.waking = null;
   waking?.resolve();
   c.seekLoading = false;
+  c.navigating = false;
+  c.speculativeWake = false;
   c.wakeFailed = false;
   c.win = c.child = null;
   /* These markers identify one opening by its window.film. Keeping either after the iframe navigates
      retains that document, its scripts and its canvases. Only the numeric weight survives a close. */
   c.weighed = c.primed = null;
   c.drawn = false;
+  c.follows = false;
+  c.exactAt = undefined;
   c.touched = new Map();
   const el = c.el;
   const close = () => {
@@ -2598,9 +2877,19 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
   if (pages) {
     let weight = 0;
     const within = early < 0 ? wanted.length : early + 1;
+    const repairing = exact && sameOriginTop().__filmRepairingGLAt != null;
+    let projectedGL = exact && exactGLGate ? exactGLGate.inUse() : 0;
     for (most = 0; most < within; most++) {
-      weight += pageWeight(wanted[most]);
-      if (most >= on && pagesTooMany(most + 1, weight)) break;
+      const candidate = wanted[most];
+      const active = exact ? activeAt(candidate, t) : off(candidate) === 0;
+      if (repairing && !active && !candidate.awake) break;
+      if (exact && exactGLGate && !candidate.awake) {
+        const add = exactGLGate.estimateOf(candidate);
+        if (!active && projectedGL + add > exactGLGate.soft) break;
+        projectedGL += add;
+      }
+      weight += pageWeight(candidate);
+      if (!active && most >= on && pagesTooMany(most + 1, weight)) break;
     }
   }
   const keep = new Set(wanted.slice(0, most));
@@ -2622,8 +2911,17 @@ function nearOf(kind, max, t, only, ahead = WAKE_AHEAD, exact = false) {
       }
     }
   }
+  if (pages && exact && exactGLGate && exactGLGate.overSoft()) {
+    for (const c of inactiveGLOwners(t).filter((p) => !keep.has(p))) {
+      if (!exactGLGate.overSoft()) break;
+      rest(c);
+    }
+  }
   /* Wake a video at the frame it shows at t, or its first displayed frame if it is coming up. */
-  for (const c of keep) wake(c, kind !== 'video' ? null : sourceAt(c.span, Math.min(Math.max(0, t - c.at), c.span.length), c.row));
+  for (const c of keep) {
+    if (pages && exact) c.speculativeWake = !c.awake && !activeAt(c, t);
+    wake(c, kind !== 'video' ? null : sourceAt(c.span, Math.min(Math.max(0, t - c.at), c.span.length), c.row));
+  }
   /* a still moment asked for while the files of another were still loading (a drag that moved on, a seek that took
      another's place, the neighbors woken once the last one rested): those are let go at once. Left to load, each still
      opens its file and decodes a frame nobody sees, and the frame wanted now waits behind them: a drag across many
@@ -4049,22 +4347,37 @@ async function load(row, track, ti, el) {
     if (c.pageIdentity && previous?.identity === c.pageIdentity && previous.src === row.src && previous.track === ti) {
       c.native = previous.duration;
       c.own = previous.own;
-      c.deferredPage = { ...previous, width: el.style.width, height: el.style.height };
+      c.expectedPage = { ...previous, width: el.style.width, height: el.style.height };
     } else {
       /* opened to read its length (the host serves it unopened, see holdPages; filmStart gives it the stage's size) */
-      await wakePage(c);
-      /* a page without a duration has no end: its clip's #t= is its length, as a still's */
-      const length = c.child?.duration;
-      c.native = Number.isFinite(length) && length > 0 ? length : undefined;
-      if (c.pageIdentity && c.pageIdentity === c.win?.document.scripts[0]?.dataset.filmPage && c.native && row.time?.length !== 2 &&
-          (!c.own || (Number.isFinite(c.own.w) && Number.isFinite(c.own.h)))) {
-        c.pageMeasurement = { id: row.id, src: row.src, track: ti, identity: c.pageIdentity, duration: c.native, own: c.own };
+      c.measuring = true;
+      try {
+        await wakePage(c);
+        /* a page without a duration has no end: its clip's #t= is its length, as a still's */
+        const length = c.child?.duration;
+        c.native = Number.isFinite(length) && length > 0 ? length : undefined;
+        if (c.pageIdentity && c.pageIdentity === c.win?.document.scripts[0]?.dataset.filmPage && c.native && row.time?.length !== 2 &&
+            (!c.own || (Number.isFinite(c.own.w) && Number.isFinite(c.own.h)))) {
+          c.pageMeasurement = { id: row.id, src: row.src, track: ti, identity: c.pageIdentity, duration: c.native, own: c.own };
+        }
+      } catch (e) {
+        if (e?.filmWakeLostGL) await retireGLPage(c);
+        throw e;
+      } finally {
+        c.measuring = false;
+        const tk = c.measuringTicket;
+        c.measuringTicket = null;
+        tk?.release();
       }
-      /* more pages than are kept open: the ones read later close again until the playhead comes near (see near) */
-      if (pagesOver()) restPage(c);
+      /* more pages than are kept open: the ones read later close again until the playhead comes near (see near).
+         Only force an immediate blank navigation when active WebGL contexts exceed the watermark; ordinary page trims
+         still wait for their load event so in-flight images are not aborted. */
+      if (exactGLGate?.overSoft() && clipGL(c).live > 0 && (pagesAwake.size > 1 || exactGLGate.timelines.size > 1)) await retireGLPage(c);
+      else if (pagesOver()) restPage(c);
     }
   }
   settle(c, row, track, ti);
+  c.settled = true;
   progress++;
   return c;
 }
@@ -4075,6 +4388,20 @@ async function load(row, track, ti, el) {
  */
 async function loadAll(list) {
   const settled = await Promise.allSettled(list.map(({ row, track, ti, el }) => load(row, track, ti, el)));
+  if (EXACT_HOST && settled.some((s) => s.status === 'rejected' && s.reason?.filmWakeLostGL)) {
+    for (const c of [...pagesAwake]) if (!nestedFilm(c.row.src) && clipGL(c).live > 0) await retireGLPage(c);
+    for (let i = 0; i < settled.length; i++) {
+      if (settled[i].status !== 'rejected' || !settled[i].reason?.filmWakeLostGL) continue;
+      const { row, track, ti, el } = list[i];
+      try {
+        const value = await load(row, track, ti, el);
+        if (exactGLGate) await retireGLPage(value);
+        settled[i] = { status: 'fulfilled', value };
+      } catch (reason) {
+        settled[i] = { status: 'rejected', reason };
+      }
+    }
+  }
   const failed = settled.find((s) => s.status === 'rejected');
   if (failed) throw failed.reason;
   return settled.map((s) => s.value);
@@ -4184,6 +4511,27 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   if (live) { watchedAt = realNow(); warmSoon(); }
   if (!playing) stopRolling();
   if (!live || playing) hideScrubPoster();
+  if (!live) {
+    exactTargetT = t;
+    for (const c of pageClips) {
+      if (activeAt(c, t)) {
+        c.speculativeWake = false;
+        await retireDamagedActiveClip(c);
+      }
+    }
+    if (exactGLGate) {
+      let activeDemand = 0;
+      for (const c of pageClips) {
+        if (activeAt(c, t) && !c.child && !exactGLGate.hasTicket(c)) activeDemand += exactGLGate.estimateOf(c);
+      }
+      if (exactGLGate.inUse() + activeDemand > exactGLGate.soft) {
+        for (const v of inactiveGLOwners(t)) {
+          if (exactGLGate.inUse() + activeDemand <= exactGLGate.soft) break;
+          await retireGLPage(v);
+        }
+      }
+    }
+  }
   clearTimeout(settleNear);
   if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { playing, exact: !live });
   if (scrub && how.moving) {
@@ -4608,12 +4956,24 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   }
   /* a page closed while the playhead was far (see near): opened again, then drawn; one that will not open is the
      film's error in an exact frame, and shows nothing to a person watching */
+  if (!live) await retireDamagedActiveClip(c);
   if (!c.child) {
     if (play) return false;
     if (scrub) return LEFT_OUT;
-    try { await wake(c); } catch (e) {
+    c.speculativeWake = false;
+    try { await wake(c); } catch (firstErr) {
       if (live) return false;
-      throw pageDrawError(c, e, `clip "${c.id}" (${c.src}): ${e?.message ?? e}`, true);
+      let err = firstErr;
+      if (err?.filmWakeLostGL) {
+        await retireGLPage(c);
+        await drainSpeculativeGL(t);
+        try { await wake(c); err = null; } catch (retryErr) { err = retryErr; }
+      }
+      if (err) {
+        const raw = String(err?.message ?? err);
+        const prefix = `clip "${c.id}" (`;
+        throw pageDrawError(c, err, raw.startsWith(prefix) ? raw : `clip "${c.id}" (${c.src}): ${raw}`, true);
+      }
     }
     if (c.missing) return;
     if (!c.child || !c.shown || (live && turn !== watched)) return false;
@@ -4630,6 +4990,7 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   /* a key held down: the seeks of its own videos arrive first too */
   if (live && passing && !scrub && !await footageArrives(win, stale)) return false;
   const local = sourceAt(c.span, t - c.at, c.row, c.native);
+  if (!live && !nestedFilm(c.row.src)) win.__filmGL?.clearUnpainted?.(win);
   win.filmHost?.time?.(local, sampling.sample);
   if (win.filmHost) Object.assign(win.filmHost, { passing, standsIn: false });
   if (child.frameReadsOverrides) override(c, c.preview ?? c.overrides);
@@ -4645,15 +5006,22 @@ async function drawClip(c, t, live, play, turn, coming, going, scrub = false, sa
   win.filmHost?.settle?.(local);
   if (!live) { c.follows = await mediaShown(win.document, steady); c.exactAt = serial; }
   c.drawn = true;
+  c.everDrawn = true;
   override(c, c.preview ?? c.overrides, filmKeyframes);
   held(c, local);
   /* drawn again once they are in: the page laid its frame out without them, from its clock and its seed as they were
      (its random numbers as any drawing of t draws them) */
   if (!live && await overrideFonts(c)) {
+    if (!nestedFilm(c.row.src)) c.win.__filmGL?.clearUnpainted?.(c.win);
     c.win.filmHost?.time?.(local, sampling.sample);
     await c.child.frame(local, { ...sampling });
     c.win.filmHost?.settle?.(local);
     held(c, local);
+  }
+  if (!live && !nestedFilm(c.row.src)) {
+    const info = clipGL(c);
+    c.glPeak = Math.max(c.glPeak ?? 0, info.live);
+    if (info.damagedDisplay === 0) c.glCleanLossSeq = info.maxLostSeq;
   }
   keepBlurToItsOwnPicture(c, t);
   if (!live) {
@@ -5307,9 +5675,68 @@ function lookOf(c) {
 /* for `look`: the person's tweaks inside pages, whether each still finds its element in the frames drawn, fades, and
    how a clip's sound is changed */
 window.__filmOverrides = () => clips.filter((c) => (c.overrides?.length || c.fade || c.audio) && !c.hidden).map((c) => ({
-  id: c.id, src: c.src, drawn: c.drawn, overrides: (c.overrides ?? []).map((o, i) => ({ ...o, found: Boolean(c.found[i]) })),
+  id: c.id, src: c.src, drawn: Boolean(c.drawn || c.everDrawn), overrides: (c.overrides ?? []).map((o, i) => ({ ...o, found: Boolean(c.found[i]) })),
   ...(c.fade ? { fade: clipFade(c.row) } : {}), ...(c.audio ? { audio: c.audio } : {}),
 }));
+
+if (EXACT_HOST) {
+  window.__filmActiveGLDemand = (t) => {
+    let activeLive = 0, inactiveLive = 0;
+    for (const c of pageClips) {
+      if (activeAt(c, t)) {
+        if (nestedFilm(c.row.src)) {
+          const local = sourceAt(c.span, Math.max(0, t - c.at), c.row, c.native);
+          const sub = c.win?.__filmActiveGLDemand?.(local);
+          activeLive += c.win?.__filmGL?.own?.().live ?? 0;
+          if (sub) {
+            activeLive += sub.activeLive;
+            inactiveLive += sub.inactiveLive;
+          }
+        } else {
+          activeLive += clipGL(c).live;
+        }
+      } else if (c.child || !c.wakeFailed) {
+        inactiveLive += releasableGL(c);
+      }
+    }
+    return { activeLive, inactiveLive };
+  };
+  window.__filmMarkCleanGL = (t) => {
+    for (const c of pageClips) {
+      if (!activeAt(c, t) || !c.child || !c.win) continue;
+      if (nestedFilm(c.row.src)) {
+        const local = sourceAt(c.span, Math.max(0, t - c.at), c.row, c.native);
+        c.win.__filmMarkCleanGL?.(local);
+      } else {
+        c.glCleanLossSeq = clipGL(c).maxLostSeq;
+      }
+    }
+  };
+  window.__filmCanRecoverGL = (t, visibleStillLost = 0) => {
+    const { activeLive, inactiveLive } = window.__filmActiveGLDemand(t);
+    if (inactiveLive > 0) return true;
+    return exactMaxGL > 0 && activeLive + visibleStillLost <= exactMaxGL;
+  };
+  window.__filmRecoverGL = async (t) => {
+    exactTargetT = t >= 0 ? t : null;
+    await drainSpeculativeGL(t);
+    if (t < 0) return;
+    const topWin = sameOriginTop();
+    for (const c of pageClips) {
+      if (!activeAt(c, t)) continue;
+      if (nestedFilm(c.row.src) && c.win?.__filmRecoverGL) {
+        const local = sourceAt(c.span, Math.max(0, t - c.at), c.row, c.native);
+        await c.win.__filmRecoverGL(local);
+      } else if (c.child && c.win) {
+        const stillLostVis = topWin.__filmGL
+          ? (await topWin.__filmGL.visibleLost(topWin, false, c.win)).length > 0
+          : clipGL(c).lostDisplay > 0;
+        if (stillLostVis) await retireGLPage(c);
+        else c.glCleanLossSeq = clipGL(c).maxLostSeq;
+      }
+    }
+  };
+}
 
 /* ── for an editor: change the film in place, find what is under a point, show a tweak before it is kept ── */
 

@@ -8,7 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ENGINE_CHROMIUM, engineFeatures, engineSwitches } from 'openfilm/engine';
+import { ENGINE_CHROMIUM, WEBGL_CONTEXTS, engineFeatures, engineSwitches } from 'openfilm/engine';
 import { configureEngine } from './engine.mjs';
 
 function switches(platform, enabled = '', disabled = '') {
@@ -42,6 +42,9 @@ test('other platforms keep the shared engine feature list', () => {
     const args = switches(platform, 'Existing', 'Disabled');
     assert.equal(args['enable-features'], ['Existing', ...engineFeatures(platform)].join(','));
     assert.equal(args['disable-features'], 'Disabled');
+  }
+  for (const platform of ['darwin', 'win32', 'linux']) {
+    assert.equal(switches(platform)['max-active-webgl-contexts'], String(WEBGL_CONTEXTS));
   }
 });
 

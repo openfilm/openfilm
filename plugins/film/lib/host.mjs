@@ -17,13 +17,13 @@ import { readableFile, readableMedia, referenceSource } from 'openfilm/kernel/me
 import { heicPicture } from 'openfilm/kernel/heic-picture';
 import { macHeic } from 'openfilm/kernel/media-kind';
 import { TYPES, folderServer } from 'openfilm/kernel/folder-server';
-import { readRenderer, videoNotShown } from 'openfilm/browser';
+import { rendererOf, videoNotShown, webglContextsOf } from 'openfilm/browser';
 import { listenLocal } from 'openfilm/kernel/listen-local';
 import { shownLighter } from 'openfilm/kernel/seekable';
 import { serveVision } from 'openfilm/kernel/vision-assets';
 import { speechIn } from 'openfilm/kernel/speech';
 
-export { closeBrowsers, drawingOf, drawsTiles, firstWay, graphicsStuck, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, WINDOWS_WAYS } from 'openfilm/browser';
+export { closeBrowsers, drawingOf, drawsTiles, firstWay, graphicsStuck, launch, LINUX_WAYS, presentsVideo, SOFTWARE_GL, videoNotShown, webglContextsOf, WINDOWS_WAYS } from 'openfilm/browser';
 export { listenLocal } from 'openfilm/kernel/listen-local';
 
 // Media seeks that land inside the frame they name. A plain `video.currentTime = t` at a frame boundary otherwise
@@ -909,6 +909,332 @@ export function observeCanvas() {
   };
 }
 
+/**
+ * Installed before authored scripts in every frame of an exact host: marks `__filmExact` and `__filmMaxGL`, records
+ * real WebGL contexts weakly in each same-origin realm (without altering served HTML script tags or live-preview
+ * heuristics), and locates visible on-screen canvases whose WebGL context was lost. Dedicated Worker and cross-origin
+ * contexts are outside main-thread DOM observation.
+ * @param {{ pictureOnly: boolean, maxGL: number }} init
+ */
+function observeExactGL({ pictureOnly, maxGL }) {
+  Object.defineProperty(window, '__filmExact', { value: true });
+  Object.defineProperty(window, '__filmMaxGL', { value: maxGL });
+  // A page's first script can throw before the timeline can observe its document.
+  // Remember only that document's failure, never a stack or a signed request URL.
+  if (window !== window.top) {
+    const failed = () => { window.__filmInitScriptError = true; };
+    window.addEventListener('error', failed, { once: true });
+    window.addEventListener('unhandledrejection', failed, { once: true });
+  }
+  // Apply to nested timelines as well as the film being previewed.
+  if (pictureOnly) Object.defineProperty(window, '__filmPictureOnly', { value: true });
+
+  const sameTop = () => {
+    try { void window.top.document; return window.top; } catch { return window; }
+  };
+  const topWin = sameTop();
+  if (!topWin.__filmGLRealms) Object.defineProperty(topWin, '__filmGLRealms', { value: new Set() });
+  if (!topWin.__filmGLSeq) Object.defineProperty(topWin, '__filmGLSeq', { value: { loss: 0, evicted: 0 } });
+  const seq = topWin.__filmGLSeq;
+  const realmRef = new WeakRef(window);
+  topWin.__filmGLRealms.add(realmRef);
+  window.addEventListener('pagehide', () => { topWin.__filmGLRealms?.delete(realmRef); }, { once: true });
+
+  const entries = [];
+  const seen = new WeakSet();
+  const placeholders = new WeakMap();
+
+  const noteEntryLoss = (e) => {
+    e.unpaintedLoss = true;
+    if (!e.countedLoss) {
+      e.countedLoss = true;
+      if (e.canvasRef?.deref()?.isConnected) e.lostSeq = ++seq.loss;
+    }
+  };
+
+  const belongsTo = (win, root) => {
+    for (let cur = win; cur; ) {
+      if (cur === root) return true;
+      let parent = null;
+      try { parent = cur.frameElement?.ownerDocument?.defaultView ?? (cur.parent !== cur ? cur.parent : null); } catch { return false; }
+      if (!parent || parent === cur) return false;
+      cur = parent;
+    }
+    return false;
+  };
+
+  const forEachRealm = (root, fn) => {
+    const realms = topWin.__filmGLRealms;
+    if (!realms) return;
+    for (const ref of [...realms]) {
+      const win = ref.deref();
+      if (!win || win.closed) { realms.delete(ref); continue; }
+      if (root !== topWin && !belongsTo(win, root)) continue;
+      fn(win);
+    }
+  };
+
+  const resolveStageWindow = (top) => {
+    if (top.__filmEditor) return top;
+    try {
+      const sub = top.document?.getElementById?.('film')?.contentWindow;
+      if (sub?.__filmEditor) return sub;
+    } catch { /* inaccessible frame */ }
+    return top;
+  };
+
+  const clipAnchorOf = (win, stageWin) => {
+    for (let cur = win, depth = 0; cur && depth < 64; depth++) {
+      if (cur === stageWin) return stageWin;
+      let frame;
+      try { frame = cur.frameElement; } catch { return win; }
+      if (!frame) return cur;
+      const parent = frame.ownerDocument?.defaultView;
+      if (parent === stageWin || parent?.__filmEditor) return frame;
+      cur = parent;
+    }
+    return win;
+  };
+
+  const isWebGL = (ctx) => Boolean(ctx) && (
+    (typeof WebGLRenderingContext !== 'undefined' && ctx instanceof WebGLRenderingContext)
+    || (typeof WebGL2RenderingContext !== 'undefined' && ctx instanceof WebGL2RenderingContext)
+  );
+
+  if (typeof HTMLCanvasElement !== 'undefined' && typeof HTMLCanvasElement.prototype.transferControlToOffscreen === 'function') {
+    const transfer = HTMLCanvasElement.prototype.transferControlToOffscreen;
+    HTMLCanvasElement.prototype.transferControlToOffscreen = function transferControlToOffscreen() {
+      const offscreen = transfer.apply(this, arguments);
+      if (offscreen) placeholders.set(offscreen, new WeakRef(this));
+      return offscreen;
+    };
+  }
+
+  for (const Ctor of [window.HTMLCanvasElement, window.OffscreenCanvas]) {
+    const proto = Ctor?.prototype;
+    if (!proto || typeof proto.getContext !== 'function') continue;
+    const get = proto.getContext;
+    proto.getContext = function getContext(kind) {
+      if (typeof kind === 'string' && kind !== 'webgl' && kind !== 'webgl2' && kind !== 'experimental-webgl') {
+        return get.apply(this, arguments);
+      }
+      const stageWin = resolveStageWindow(topWin);
+      const myAnchor = clipAnchorOf(window, stageWin);
+      const livePeers = [];
+      forEachRealm(topWin, (w) => {
+        if (w === window || clipAnchorOf(w, stageWin) === myAnchor) return;
+        for (const item of w.__filmGL?.entries ?? []) {
+          const g = item.glRef.deref();
+          if (g && !g.isContextLost?.()) livePeers.push(item);
+        }
+      });
+      const ctx = get.apply(this, arguments);
+      if (isWebGL(ctx)) {
+        for (const peer of livePeers) {
+          const g = peer.glRef.deref();
+          if (g && g.isContextLost?.()) {
+            peer.evictedSeq = ++seq.evicted;
+            noteEntryLoss(peer);
+          }
+        }
+        if (!seen.has(ctx)) {
+          seen.add(ctx);
+          const canvas = Ctor === window.HTMLCanvasElement ? this : (placeholders.get(this)?.deref() ?? null);
+          const initialLost = Boolean(ctx.isContextLost?.());
+          const entry = {
+            canvasRef: canvas ? new WeakRef(canvas) : null,
+            glRef: new WeakRef(ctx),
+            unpaintedLoss: initialLost,
+            countedLoss: initialLost,
+            lostSeq: initialLost && canvas ? ++seq.loss : 0,
+            evictedSeq: 0,
+          };
+          entries.push(entry);
+          const onLost = () => { noteEntryLoss(entry); };
+          const onRestored = () => {
+            entry.countedLoss = false;
+            entry.unpaintedLoss = true;
+          };
+          this.addEventListener?.('webglcontextlost', onLost, true);
+          this.addEventListener?.('webglcontextrestored', onRestored, true);
+          if (canvas && canvas !== this) {
+            canvas.addEventListener?.('webglcontextlost', onLost, true);
+            canvas.addEventListener?.('webglcontextrestored', onRestored, true);
+          }
+        }
+      }
+      return ctx;
+    };
+  }
+
+  const elementShown = (el, win) => {
+    if (!el?.isConnected || el.ownerDocument !== win.document) return false;
+    if (typeof el.checkVisibility === 'function'
+      && !el.checkVisibility({ visibilityProperty: true, opacityProperty: true, contentVisibilityAuto: true })) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0;
+  };
+
+  const chainToTop = (canvas, top, stageWin = top) => {
+    let curWin = canvas.ownerDocument?.defaultView;
+    if (!curWin || !elementShown(canvas, curWin)) return null;
+    let topFrame = null;
+    for (let depth = 0; curWin !== top && depth < 64; depth++) {
+      let frame;
+      try { frame = curWin.frameElement; } catch { return null; }
+      if (!frame) return null;
+      const parentWin = frame.ownerDocument?.defaultView;
+      if (!parentWin || !elementShown(frame, parentWin)) return null;
+      if (parentWin === stageWin) topFrame = frame;
+      curWin = parentWin;
+    }
+    return curWin === top ? { topFrame } : null;
+  };
+
+  const pruneAndRead = () => {
+    let live = 0, lostDisplay = 0, damagedDisplay = 0, maxLostSeq = 0, maxEvictedSeq = 0, total = 0;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      const gl = e.glRef.deref();
+      if (!gl) { entries.splice(i, 1); continue; }
+      total += 1;
+      const lost = Boolean(gl.isContextLost?.());
+      if (!lost) live += 1;
+      else noteEntryLoss(e);
+      if (e.evictedSeq > maxEvictedSeq) maxEvictedSeq = e.evictedSeq;
+      const canvas = e.canvasRef?.deref() ?? null;
+      const cWin = canvas?.ownerDocument?.defaultView;
+      if (canvas && cWin && elementShown(canvas, cWin)) {
+        if (e.lostSeq > maxLostSeq) maxLostSeq = e.lostSeq;
+        if (lost || e.unpaintedLoss) {
+          damagedDisplay += 1;
+          if (lost) lostDisplay += 1;
+        }
+      }
+    }
+    return { live, lostDisplay, damagedDisplay, maxLostSeq, maxEvictedSeq, total };
+  };
+
+  const clearUnpainted = (root = window) => {
+    forEachRealm(root, (win) => {
+      const list = win.__filmGL?.entries ?? [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const gl = list[i].glRef.deref();
+        if (!gl) { list.splice(i, 1); continue; }
+        if (!gl.isContextLost?.()) list[i].unpaintedLoss = false;
+      }
+    });
+  };
+
+  const tree = (root = window) => {
+    let live = 0, lostDisplay = 0, damagedDisplay = 0, maxLostSeq = 0, maxEvictedSeq = 0, total = 0;
+    forEachRealm(root, (win) => {
+      const info = win.__filmGL?.own?.();
+      if (info) {
+        live += info.live;
+        lostDisplay += info.lostDisplay;
+        damagedDisplay += info.damagedDisplay;
+        if (info.maxLostSeq > maxLostSeq) maxLostSeq = info.maxLostSeq;
+        if (info.maxEvictedSeq > maxEvictedSeq) maxEvictedSeq = info.maxEvictedSeq;
+        total += info.total;
+      }
+    });
+    return { live, lostDisplay, damagedDisplay, maxLostSeq, maxEvictedSeq, total };
+  };
+
+  const intersectsTopViewport = (canvas) => new Promise((resolve) => {
+    const win = canvas.ownerDocument?.defaultView;
+    if (!win?.IntersectionObserver) { resolve(true); return; }
+    let settled = false;
+    let obs;
+    const finish = (visible) => {
+      if (settled) return;
+      settled = true;
+      obs?.disconnect();
+      resolve(visible);
+    };
+    // An inconclusive observer timeout is treated conservatively as visible rather than
+    // silently letting a damaged frame pass into capture or hardware surface encoding.
+    const timer = setTimeout(() => finish(true), 250);
+    obs = new win.IntersectionObserver((records) => {
+      clearTimeout(timer);
+      const rec = records[records.length - 1];
+      finish(Boolean(rec?.isIntersecting && rec.intersectionRect.width > 0 && rec.intersectionRect.height > 0));
+    }, { threshold: 0 });
+    obs.observe(canvas);
+  });
+
+  const collectCandidates = (top, includeUnpainted, root, stageWin) => {
+    const candidates = [];
+    const checked = new WeakSet();
+    forEachRealm(root, (win) => {
+      const list = win.__filmGL?.entries ?? [];
+      for (let i = list.length - 1; i >= 0; i--) {
+        const e = list[i];
+        const gl = e.glRef.deref();
+        if (!gl) { list.splice(i, 1); continue; }
+        const isLost = Boolean(gl.isContextLost?.());
+        if (isLost) noteEntryLoss(e);
+        const bad = isLost || (includeUnpainted && e.unpaintedLoss);
+        if (!bad) continue;
+        const canvas = e.canvasRef?.deref() ?? null;
+        if (!canvas || checked.has(canvas)) continue;
+        checked.add(canvas);
+        const chain = chainToTop(canvas, top, stageWin);
+        if (chain) candidates.push({ entry: e, canvas, topFrame: chain.topFrame });
+      }
+    });
+    return candidates;
+  };
+
+  const visibleLost = async (top = window, includeUnpainted = true, root = top) => {
+    const stageWin = resolveStageWindow(top);
+    let candidates = collectCandidates(top, includeUnpainted, root, stageWin);
+    if (!candidates.length) return [];
+    const observed = new WeakMap();
+    for (let pass = 0; pass < 3; pass++) {
+      const pending = candidates.filter((item) => !observed.has(item.canvas));
+      if (!pending.length) break;
+      await Promise.all(pending.map(async (item) => {
+        observed.set(item.canvas, await intersectsTopViewport(item.canvas));
+      }));
+      // Re-scan all realms synchronously after awaiting IO so a context lost during
+      // the observer callback window cannot slip past validation into encode/readback.
+      candidates = collectCandidates(top, includeUnpainted, root, stageWin);
+      if (candidates.every((item) => observed.has(item.canvas))) break;
+    }
+    const clipByFrame = new Map((stageWin.__filmEditor?.stage?.clips?.() ?? [])
+      .filter((c) => c.kind === 'page' && c.el).map((c) => [c.el, c]));
+    const byKey = new Map();
+    for (const item of candidates) {
+      const visible = observed.has(item.canvas) ? observed.get(item.canvas) : true;
+      if (!visible) continue;
+      const gl = item.entry.glRef.deref();
+      if (!gl || !chainToTop(item.canvas, top, stageWin)) continue;
+      const isLost = Boolean(gl.isContextLost?.());
+      const stillBad = isLost || (includeUnpainted && item.entry.unpaintedLoss);
+      if (!stillBad) continue;
+      const clip = item.topFrame ? (clipByFrame.get(item.topFrame) ?? null) : null;
+      const key = clip ? clip.id : '';
+      const found = byKey.get(key) ?? {
+        clip: clip ? clip.id : null,
+        source: clip ? clip.src : null,
+        local: clip && typeof clip.local === 'number' ? clip.local : null,
+        count: 0,
+        stillLost: 0,
+      };
+      found.count += 1;
+      if (isLost) found.stillLost += 1;
+      byKey.set(key, found);
+    }
+    return [...byKey.values()];
+  };
+
+  Object.defineProperty(window, '__filmGL', {
+    value: { entries, seq, own: pruneAndRead, clearUnpainted, tree, visibleLost },
+  });
+}
+
 /** What a page's `load` waits for: not the requests its scripts make. */
 const HOLDS_LOAD = new Set(['document', 'stylesheet', 'script', 'image', 'font', 'media']);
 
@@ -917,6 +1243,8 @@ export class FilmPage {
   // A metadata tab is eligible for calibration only until its first draw,
   // including an unsuccessful seek during an earlier picture check.
   drawnOnce = false;
+  /** @type {{ t: number, options: any, retriedCapture: boolean } | null} */
+  _lastSeek = null;
 
   static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, loadMs = 60_000, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
     const film = new FilmPage();
@@ -926,6 +1254,8 @@ export class FilmPage {
     film.origin = origin;
     film.entry = entry;
     film.scale = scale;
+    film.maxGL = webglContextsOf(browser);
+    film.lostGL = [];
     /* `size`: a page clip's (SPEC §1), what a page without a size of its own is laid out at, from its first layout */
     const laid = size?.w > 0 && size?.h > 0 ? { width: Math.round(size.w), height: Math.round(size.h) } : { width: 1920, height: 1080 };
     const networkUse = externalUse.get(origin);
@@ -959,18 +1289,7 @@ export class FilmPage {
     });
     /* a host that draws exact frames, at its own size (timeline.mjs EXACT_HOST): the film keeps open as few pages as
        that size allows, where an editor's preview keeps them as it always did */
-    await film.context.addInitScript((pictureOnly) => {
-      Object.defineProperty(window, '__filmExact', { value: true });
-      // A page's first script can throw before the timeline can observe its document.
-      // Remember only that document's failure, never a stack or a signed request URL.
-      if (window !== window.top) {
-        const failed = () => { window.__filmInitScriptError = true; };
-        window.addEventListener('error', failed, { once: true });
-        window.addEventListener('unhandledrejection', failed, { once: true });
-      }
-      // Apply to nested timelines as well as the film being previewed.
-      if (pictureOnly) Object.defineProperty(window, '__filmPictureOnly', { value: true });
-    }, pictureOnly);
+    await film.context.addInitScript(observeExactGL, { pictureOnly, maxGL: film.maxGL });
     film.captureCanvas = pageObserver === observeCanvas;
     if (pageObserver) await film.context.addInitScript(pageObserver);
     film.page = await film.context.newPage();
@@ -1208,6 +1527,7 @@ export class FilmPage {
       }
       // what is drawn from here on is another picture, to the window that hands them over (apps/desktop/src/pages-mark.cjs)
       if (unseen) window.dispatchEvent(new Event('openfilm:frame'));
+      if (!window.__filmEditor && typeof window.__filmRecoverGL !== 'function') window.__filmGL?.clearUnpainted?.(window);
       window.filmHost?.time?.(t, sampling.sample);
       // the real clock (the page's own is the film's, see FILM_CLOCK)
       const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
@@ -1338,8 +1658,22 @@ export class FilmPage {
       const lateEntries = performance.getEntriesByType('resource').filter((entry) => entry.startTime >= startedAt && entry.responseEnd > endedAt);
       const late = lateEntries.length > 0;
       const lateFile = lateEntries.some((entry) => !['css', 'video', 'audio'].includes(entry.initiatorType));
-      return { videos: window.__filmVideos?.() ?? null, pageReveals: !!window.filmHost?.pendingPageReveals?.size,
-        asked, late, lateFile, svg: overlay ? ready === 'svg-video' : svg };
+      const lostGL = await (window.__filmGL?.visibleLost(window, true) ?? []);
+      if (!lostGL.length) window.__filmMarkCleanGL?.(t);
+      const visibleStillLost = lostGL.reduce((n, x) => n + (x.stillLost || 0), 0);
+      const onlyRestored = lostGL.length > 0 && visibleStillLost === 0;
+      const glRecoverable = onlyRestored || (visibleStillLost > 0
+        && typeof window.__filmCanRecoverGL === 'function' && window.__filmCanRecoverGL(t, visibleStillLost) === true);
+      return {
+        videos: window.__filmVideos?.() ?? null,
+        pageReveals: !!window.filmHost?.pendingPageReveals?.size,
+        asked,
+        late,
+        lateFile,
+        svg: overlay ? ready === 'svg-video' : svg,
+        lostGL,
+        glRecoverable,
+      };
     }, [t, { sample, samples, preview }, captureNext && !preview && samples === 1 && (this.captureCanvas ? 'canvas' : svgOverlay ? 'svg-video' : 'video'),
       captureNext && !this.captureCanvas ? this.stillPictures?.() : null, surface, !!this.context.unseen]).catch((e) => {
       throw new FrameError(describe(e.message));
@@ -1373,7 +1707,40 @@ export class FilmPage {
         throw new FrameError(`this browser never showed the film's video frames (${videos.unshown} sought), so its picture would be black. On Windows, updating the graphics driver can help.`);
       }
     }
-    return { asked: result?.asked === true, late: result?.late === true, lateFile: result?.lateFile === true, svg: result?.svg === true };
+    return {
+      asked: result?.asked === true,
+      late: result?.late === true,
+      lateFile: result?.lateFile === true,
+      svg: result?.svg === true,
+      lostGL: Array.isArray(result?.lostGL) ? result.lostGL : [],
+      glRecoverable: result?.glRecoverable === true,
+    };
+  }
+
+  _reportLostGL(t, options, lostGL) {
+    if (!lostGL.length) return;
+    const sample = options.sample ?? 0, samples = options.samples ?? 1;
+    if (!this.lostGL.some((r) => r.t === t && r.sample === sample && r.samples === samples)) {
+      this.lostGL.push({ t, sample, samples, lost: lostGL });
+    }
+    if (!options.preview) {
+      const first = lostGL[0];
+      const of = samples > 1 ? ` (sample ${sample} of ${samples})` : '';
+      const what = `${first.count === 1 ? 'a visible WebGL context' : `${first.count} visible WebGL contexts`} (the browser's active WebGL context limit is ${this.maxGL}, or the page lost the context)`;
+      const message = first.clip
+        ? `clip "${first.clip}" (${first.source}) at its ${Number((first.local ?? 0).toFixed(3))}s${of}: lost ${what}`
+        : `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''}) lost ${what}`;
+      const error = new PageFrameError(message);
+      if (first.clip && first.source) error.pageFrameFailure = { clip: first.clip, source: first.source, time: t };
+      throw error;
+    }
+  }
+
+  async _beginGLRepair(t) {
+    await this.page.evaluate((at) => {
+      window.__filmRepairingGLAt = at;
+      return window.__filmRecoverGL?.(at);
+    }, t);
   }
 
   /**
@@ -1386,22 +1753,42 @@ export class FilmPage {
    */
   async seek(t, options = {}) {
     this.svgReady = false;
-    for (let round = 0; ; round++) {
-      const before = this.asked;
-      const { asked, late, lateFile, svg } = await this.drawOnce(t, options);
-      /* what this drawing asked for and did not wait for: a font still loading when frame(t) returned, or a file it
-         began while it drew that was not through by then (one still on its way is in `loading`; one it waited for
-         came in before frame(t) returned and is neither). A page that loads inside frame(t) and waits for it, which
-         SPEC §2 allows, is drawn once. */
-      const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
-      if (round >= 1 || !(asked || late || onItsWay.length > 0)) {
-        this.svgReady = svg && !round && !this.pageReveals;
+    let glRecovered = Boolean(options._fromCapture);
+    try {
+      for (let round = 0; ; round++) {
+        const before = this.asked;
+        const { asked, late, lateFile, svg, lostGL, glRecoverable } = await this.drawOnce(t, options);
+        /* what this drawing asked for and did not wait for: a font still loading when frame(t) returned, or a file it
+           began while it drew that was not through by then (one still on its way is in `loading`; one it waited for
+           came in before frame(t) returned and is neither). A page that loads inside frame(t) and waits for it, which
+           SPEC §2 allows, is drawn once. */
+        const onItsWay = [...this.loading.entries()].filter(([, ordinal]) => ordinal > before);
+        if (round < 1 && (asked || late || onItsWay.length > 0)) {
+          const file = lateFile || onItsWay.some(([r]) => !['font', 'media'].includes(r.resourceType()));
+          if (round === 0 && (asked || file)) this.redrawn?.push({ t, font: asked, file });
+          /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
+          if (await this.settle(before)) {
+            if (!glRecovered && glRecoverable) {
+              glRecovered = true;
+              await this._beginGLRepair(t);
+            }
+            continue;
+          }
+        }
+        if (!glRecovered && glRecoverable) {
+          glRecovered = true;
+          await this._beginGLRepair(t);
+          continue;
+        }
+        this._lastSeek = { t, options, retriedCapture: glRecovered || lostGL.length > 0 };
+        this._reportLostGL(t, options, lostGL);
+        this.svgReady = svg && !round && !glRecovered && !this.pageReveals;
         return;
       }
-      const file = lateFile || onItsWay.some(([r]) => !['font', 'media'].includes(r.resourceType()));
-      if (round === 0 && (asked || file)) this.redrawn?.push({ t, font: asked, file });
-      /* still loading when the time is up: a page that keeps asking for things while it draws is not waited for */
-      if (!(await this.settle(before))) return;
+    } finally {
+      if (glRecovered && !options._fromCapture) {
+        await this.page.evaluate(() => { window.__filmRepairingGLAt = null; }).catch(() => {});
+      }
     }
   }
 
@@ -1475,6 +1862,26 @@ export class FilmPage {
             CAPTURE_MS, 'the revealed page video did not return to its authored time');
           if (refreshed) { tries--; continue; }
         }
+        if (this._lastSeek && typeof this.page.evaluate === 'function') {
+          const seekState = this._lastSeek;
+          const postLost = await inTime(this.page.evaluate(() => (
+            window.__filmGL ? window.__filmGL.visibleLost(window, true) : null
+          )), CAPTURE_MS, 'inspect WebGL contexts after capture');
+          if (postLost?.length) {
+            if (!seekState.retriedCapture) {
+              seekState.retriedCapture = true;
+              try {
+                await this._beginGLRepair(seekState.t);
+                await this.seek(seekState.t, { ...seekState.options, _fromCapture: true });
+              } finally {
+                await this.page.evaluate(() => { window.__filmRepairingGLAt = null; }).catch(() => {});
+              }
+              tries--;
+              continue;
+            }
+            this._reportLostGL(seekState.t, seekState.options, postLost);
+          }
+        }
         return taken;
       } catch (e) {
         /* Chromium had no picture to give (its compositor had none ready, or the GPU's readback failed: a busy machine
@@ -1497,8 +1904,11 @@ export class FilmPage {
    * @param {{ ms?: number }} [opts]
    */
   async gpu({ ms = GPU_ANSWER_MS } = {}) {
-    return inTime(this.page.evaluate(readRenderer), ms,
-      `the browser drawing the film did not say which graphics chip draws it in ${ms / 1000} s: its graphics stopped answering`, GraphicsStuck);
+    const why = `the browser drawing the film did not say which graphics chip draws it in ${ms / 1000} s: its graphics stopped answering`;
+    return inTime((async () => {
+      await this.page.evaluate(() => true);
+      return rendererOf(this.browser);
+    })(), ms, why, GraphicsStuck);
   }
 
   async close() { await this.context.close(); }

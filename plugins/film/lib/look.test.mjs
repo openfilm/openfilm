@@ -2,12 +2,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { WORDS_AFTER_S, captureSheet, look, towards, watchLines, wordsLine } from './look.mjs';
+import { burnFilm } from './burn.mjs';
+import { FilmPage, launch, PageFrameError, serve } from './host.mjs';
+import { parseFilmSubtitleStyle } from '../server/film-subtitle.mjs';
+import { render } from './render.mjs';
+import { open } from './shared.mjs';
 import { SHEET_BYTES, SHEET_PIXELS, sheetLayout, videoSheet } from './look-sheets.mjs';
 import { watch } from './watch.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { chromium } from 'playwright-core';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 
@@ -743,4 +749,928 @@ test('a group of source files shares one indexed sheet and keeps fresh audio and
   await assert.rejects(look(files, { full: true }), /one target/);
   await assert.rejects(look([one, one], { count: 101 }), /200 frames/);
   await assert.rejects(look([one, join(dir, 'gone.mp4')]), /no such file/);
+});
+
+const hasFfmpegForWebGL = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', windowsHide: true }).status === 0;
+
+function writeMultiShotWebGLFilm(folder, shots, canvases, { stagger = false } = {}) {
+  mkdirSync(folder, { recursive: true });
+  const clips = [];
+  for (let s = 0; s < shots; s++) {
+    const g = Math.round(140 + (s * 110) / Math.max(1, shots - 1));
+    writeFileSync(join(folder, `s${s}.html`), `<!doctype html><style>body{margin:0;background:#000;display:flex}canvas{width:80px;height:180px}</style><body><script>
+try {
+  window.parent.__loads = window.parent.__loads || {};
+  window.parent.__loads['s${s}'] = (window.parent.__loads['s${s}'] || 0) + 1;
+  window.parent.__arrivals = (window.parent.__arrivals || 0) + 1;
+} catch {}
+const arrival = window.parent?.__arrivals ?? 1;
+const gls = [];
+for (let i = 0; i < ${canvases}; i++) {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 80; c.height = 180;
+  gls.push(c.getContext('webgl2', { preserveDrawingBuffer: true }));
+}
+window.film = {
+  duration: 1,
+  ${stagger ? `async ready() {
+    const want = arrival <= 4 ? arrival + 3 : ${shots};
+    const until = (window.filmHost?.now?.() ?? performance.now()) + 1500;
+    while ((window.parent?.__arrivals ?? 0) < want && (window.filmHost?.now?.() ?? performance.now()) < until) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  },` : ''}
+  frame(t) {
+    const b = Math.round(20 + 40 * (t - Math.floor(t)));
+    const px = new Uint8Array(4);
+    for (const gl of gls) {
+      gl.clearColor(0, ${(g / 255).toFixed(4)}, b / 255, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!gl.isContextLost()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    }
+  },
+};
+</script></body>`);
+    clips.push({ id: `s${s}`, src: `s${s}.html`, time: [0, 1], at: s, ...(s === 0 ? { overrides: [{ at: '#missing', text: 'gone' }] } : {}) });
+  }
+  writeFileSync(join(folder, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips }] }));
+}
+
+function decodeRgb(pngOrMp4, args) {
+  const raw = spawnSync('ffmpeg', ['-v', 'error', '-i', pngOrMp4, ...args, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { maxBuffer: 4 * 1024 * 1024, windowsHide: true });
+  assert.equal(raw.status, 0, String(raw.stderr));
+  return raw.stdout;
+}
+
+test('multi-canvas WebGL shots stay cached across staggered loads and render green below the context watermark (#1002)', { skip: !hasFfmpegForWebGL && 'ffmpeg is not available', timeout: 120_000 }, async (t) => {
+  const under = mkdtempSync(join(tmpdir(), 'of-webgl-under-'));
+  t.after(() => rmSync(under, { recursive: true, force: true }));
+  writeMultiShotWebGLFilm(under, 8, 4, { stagger: true });
+
+  const session = await open(under);
+  try {
+    for (const at of [0.5, 7.5, 0.5, 7.5]) await session.film.seek(at);
+    const loads = await session.film.page.evaluate(() => window.__loads);
+    assert.deepEqual(Object.values(loads), [1, 1, 1, 1, 1, 1, 1, 1], 'all 8 WebGL scenes stayed cached without double-charging pending live contexts');
+    assert.equal(session.film.lostGL.length, 0);
+  } finally {
+    await session.close();
+  }
+
+  const underLook = await look([under, '0.5', '1.5', '2.5', '3.5', '4.5', '5.5', '6.5', '7.5']);
+  assert.equal(underLook.ok, true, underLook.lines.join('\n'));
+  assert.ok(underLook.lines.some((l) => l.includes('same t, same picture')), underLook.lines.join('\n'));
+  assert.ok(!underLook.lines.some((l) => /WebGL context/.test(l)), underLook.lines.join('\n'));
+
+  const out = join(under, 'out.mp4');
+  await render([under], { out, fps: 4, workers: 1 });
+  const buf = decodeRgb(out, ['-vf', 'fps=4,scale=8:2']);
+  const frameSize = 8 * 2 * 3;
+  for (let s = 0; s < 8; s++) {
+    const f = s * 4 + 2;
+    for (let c = 0; c < 4; c++) {
+      const off = f * frameSize + (c * 2 + 1) * 3;
+      const [r, g, b] = [buf[off], buf[off + 1], buf[off + 2]];
+      assert.ok(r < 25 && g > 120 && b < 90, `shot s${s} canvas ${c} green at default cap: (${r},${g},${b})`);
+    }
+  }
+});
+
+test('WebGL pressure retires inactive owners, recovers speculative post-seek eviction and context restoration, and preserves base and overlay pixels (#1002)', { skip: !hasFfmpegForWebGL && 'ffmpeg is not available', timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-webgl-pressure-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // 1. 6 shots x 4 canvases + 2-canvas HUD under forced cap 8: check actual base AND HUD pixels.
+  const over = join(dir, 'over');
+  writeMultiShotWebGLFilm(over, 6, 4);
+  writeFileSync(join(over, 'hud.html'), `<!doctype html><style>body{margin:0;background:transparent}canvas{width:40px;height:40px}</style><body><script>
+const gls = [0, 1].map(() => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 40; c.height = 40;
+  return c.getContext('webgl2', { alpha: true, preserveDrawingBuffer: true });
+});
+window.film = { duration: 6, frame() { const px = new Uint8Array(4); for (const g of gls) { g.clearColor(0.95, 0.1, 0.1, 1); g.clear(g.COLOR_BUFFER_BIT); if (!g.isContextLost()) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } } };
+</script></body>`);
+  writeFileSync(join(over, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [
+      { clips: [{ id: 'hud', src: 'hud.html', time: [0, 6], at: 0 }] },
+      { clips: Array.from({ length: 6 }, (_, s) => ({ id: `s${s}`, src: `s${s}.html`, time: [0, 1], at: s, ...(s === 0 ? { overrides: [{ at: '#missing', text: 'gone' }] } : {}) })) },
+    ],
+  }));
+
+  const overLook = await look([over, '0.5', '1.5', '2.5', '3.5', '4.5', '5.5'], {
+    launch: () => launch({ args: ['--max-active-webgl-contexts=8'] }),
+  });
+  assert.equal(overLook.ok, true, overLook.lines.join('\n'));
+  assert.ok(overLook.lines.some((l) => l.includes('same t, same picture')), overLook.lines.join('\n'));
+  assert.ok(!overLook.lines.some((l) => /WebGL context/.test(l)), overLook.lines.join('\n'));
+  assert.ok(overLook.lines.some((l) => /s0: the override of #missing finds nothing/.test(l)), 'missing override warning survives page retirement');
+
+  const siteOver = await serve(over, { renderRanges: [[0, 6]] });
+  const browser8 = await launch({ args: ['--max-active-webgl-contexts=8'] });
+  try {
+    const film = await FilmPage.open(browser8, siteOver.url, 'film.html');
+    try {
+      for (const s of [0, 3, 5, 0]) {
+        await film.seek(s + 0.5);
+        const png = join(dir, `over-${s}.png`);
+        writeFileSync(png, await film.capture({ format: 'png' }));
+        const rgb = decodeRgb(png, ['-vf', 'scale=320:180']);
+        const hudOff = (20 * 320 + 20) * 3;
+        assert.ok(rgb[hudOff] > 200 && rgb[hudOff + 1] < 60, `HUD red intact at shot ${s}: (${rgb[hudOff]},${rgb[hudOff + 1]},${rgb[hudOff + 2]})`);
+        for (let c = 0; c < 4; c++) {
+          const baseOff = (120 * 320 + (c * 80 + 40)) * 3;
+          assert.ok(rgb[baseOff] < 30 && rgb[baseOff + 1] > 120, `base shot ${s} canvas ${c} green intact: (${rgb[baseOff]},${rgb[baseOff + 1]},${rgb[baseOff + 2]})`);
+        }
+      }
+    } finally {
+      await film.close();
+    }
+
+    // 2. Context loss + restoration across a cut (s0 -> s1, including a retained boot-lost clipped scratch canvas) redraws in place without reopening, while repeated restoration fails.
+    const restoreDir = join(dir, 'restore');
+    mkdirSync(restoreDir, { recursive: true });
+    for (const [name, extras] of [['s0.html', 3], ['s1.html', 0]]) {
+      writeFileSync(join(restoreDir, name), `<!doctype html><style>body{margin:0}canvas{width:320px;height:180px}</style><body>
+<div style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden">
+  <canvas id="sc" width="16" height="16" style="position:absolute;left:12px;top:0;width:16px;height:16px"></canvas>
+</div>
+<script>
+window.parent['__opens_${name}'] = (window.parent['__opens_${name}'] || 0) + 1;
+window.__sc = document.getElementById('sc').getContext('webgl2');
+window.__sc?.getExtension('WEBGL_lose_context')?.loseContext();
+const c = document.body.appendChild(document.createElement('canvas'));
+c.width = 320; c.height = 180;
+const gl = c.getContext('webgl2', { preserveDrawingBuffer: true });
+const extra = Array.from({ length: ${extras} }, () => document.createElement('canvas').getContext('webgl2'));
+const ext = gl.getExtension('WEBGL_lose_context');
+let bounced = false;
+c.addEventListener('webglcontextlost', (e) => e.preventDefault());
+window.film = {
+  duration: 1,
+  async frame(t) {
+    gl.clearColor(0, 0.9, 0.1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!gl.isContextLost()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    if (!bounced && t >= 0.4) {
+      bounced = true;
+      await new Promise((resolve) => {
+        c.addEventListener('webglcontextrestored', resolve, { once: true });
+        ext.loseContext();
+        setTimeout(() => ext.restoreContext(), 15);
+      });
+    }
+  },
+};
+</script></body>`);
+    }
+    writeFileSync(join(restoreDir, 'always-bounce.html'), `<!doctype html><style>body{margin:0}canvas{width:320px;height:180px}</style><body><script>
+const c = document.body.appendChild(document.createElement('canvas'));
+c.width = 320; c.height = 180;
+c.addEventListener('webglcontextlost', (e) => e.preventDefault());
+const gl = c.getContext('webgl2', { preserveDrawingBuffer: true });
+window.film = {
+  duration: 1,
+  async frame() {
+    gl.clearColor(0, 0.9, 0.1, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const ext = gl.getExtension('WEBGL_lose_context');
+    await new Promise((resolve) => {
+      c.addEventListener('webglcontextrestored', resolve, { once: true });
+      ext.loseContext();
+      setTimeout(() => ext.restoreContext(), 10);
+    });
+  },
+};
+</script></body>`);
+    writeFileSync(join(restoreDir, 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 },
+      tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0 }, { id: 's1', src: 's1.html', time: [0, 1], at: 1 }] }],
+    }));
+    const siteRestore = await serve(restoreDir, { renderRanges: [[0, 2]] });
+    try {
+      const filmRestore = await FilmPage.open(browser8, siteRestore.url, 'film.html');
+      try {
+        await filmRestore.seek(0.25);
+        for (const [idx, at] of [[0, 0.5], [1, 1.5]]) {
+          await filmRestore.seek(at);
+          const png = join(dir, `restored-${idx}.png`);
+          writeFileSync(png, await filmRestore.capture({ format: 'png' }));
+          const rgb = decodeRgb(png, ['-vf', 'scale=4:4']);
+          assert.ok(rgb[1] > 180 && rgb[0] < 30, `restored clip ${idx} redrawn green across cut: (${rgb[0]},${rgb[1]},${rgb[2]})`);
+        }
+        assert.equal(await filmRestore.page.evaluate(() => window['__opens_s0.html']), 1, 'restored leaf with clipped scratch repaints in place without reopening');
+      } finally {
+        await filmRestore.close();
+      }
+      const filmDouble = await FilmPage.open(browser8, siteRestore.url, 'always-bounce.html');
+      try {
+        await assert.rejects(filmDouble.seek(0.5), PageFrameError);
+      } finally {
+        await filmDouble.close();
+      }
+    } finally {
+      await siteRestore.close();
+    }
+
+    // 3. Speculative neighbor allocating contexts after seek completes (before capture) is genuinely evicted and repaired green.
+    const raceDir = join(dir, 'race');
+    mkdirSync(raceDir, { recursive: true });
+    writeFileSync(join(raceDir, 'a.html'), `<!doctype html><style>body{margin:0;display:flex}canvas{width:80px;height:180px}</style><body><script>
+const gls = [0,1,2,3].map(() => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 80; c.height = 180;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.lostVisible = () => gls.filter((g) => g.isContextLost()).length;
+window.film = { duration: 1, frame() { const px = new Uint8Array(4); for (const g of gls) { g.clearColor(0, 0.9, 0.1, 1); g.clear(g.COLOR_BUFFER_BIT); if (!g.isContextLost()) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } } };
+</script></body>`);
+    writeFileSync(join(raceDir, 'b.html'), `<!doctype html><body><script>
+window.__kept = [];
+window.film = {
+  duration: 1,
+  ready: () => new Promise((resolve) => {
+    window.parent.__releaseB = () => {
+      for (let i = 0; i < 21; i++) window.__kept.push(document.createElement('canvas').getContext('webgl2'));
+      resolve();
+    };
+  }),
+  frame() {},
+};
+</script></body>`);
+    writeFileSync(join(raceDir, 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 },
+      tracks: [{ clips: [{ id: 'a', src: 'a.html', time: [0, 1], at: 0 }, { id: 'b', src: 'b.html', time: [0, 1], at: 1 }] }],
+    }));
+    const siteRace = await serve(raceDir, { renderRanges: [[0, 2]] });
+    const browser24 = await launch({ args: ['--max-active-webgl-contexts=24'] });
+    try {
+      const filmRace = await FilmPage.open(browser24, siteRace.url, 'film.html');
+      try {
+        await filmRace.seek(0.5);
+        await filmRace.page.waitForFunction(() => typeof window.__releaseB === 'function');
+        const lostBeforeCapture = await filmRace.page.evaluate(() => {
+          window.__releaseB();
+          return document.getElementById('a').contentWindow.lostVisible();
+        });
+        assert.ok(lostBeforeCapture >= 1, `neighbor B evicted at least one visible A canvas before capture (${lostBeforeCapture})`);
+        const png = join(dir, 'race.png');
+        writeFileSync(png, await filmRace.capture({ format: 'png' }));
+        assert.equal(filmRace.lostGL.length, 0);
+        const rgb = decodeRgb(png, ['-vf', 'scale=8:2']);
+        for (let c = 0; c < 4; c++) {
+          const off = (c * 2 + 1) * 3;
+          assert.ok(rgb[off] < 30 && rgb[off + 1] > 180, `canvas ${c} repaired green after post-seek neighbor spike: (${rgb[off]},${rgb[off + 1]},${rgb[off + 2]})`);
+        }
+      } finally {
+        await filmRace.close();
+      }
+
+      // 4. Offstage shot (translateX) at exact cap (24 canvases + 1 disposed clipped scratch at cap 24) moving onstage after neighbor eviction still repairs cleanly.
+      const revealDir = join(dir, 'reveal');
+      mkdirSync(revealDir, { recursive: true });
+      writeFileSync(join(revealDir, 'a.html'), `<!doctype html><style>body{margin:0;display:flex;flex-wrap:wrap}canvas.p{width:80px;height:30px}</style><body>
+<div style="position:absolute;width:1px;height:1px;overflow:hidden"><canvas id="sc" width="16" height="16" style="position:absolute;left:12px"></canvas></div>
+<script>
+window.__sc = document.getElementById('sc').getContext('webgl2');
+window.__sc.getExtension('WEBGL_lose_context').loseContext();
+const gls = Array.from({ length: 24 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.className = 'p'; c.width = 80; c.height = 30;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.lostCount = () => gls.filter((g) => g.isContextLost()).length;
+window.film = {
+  duration: 1,
+  frame(t) {
+    document.body.style.transform = t < 0.4 ? 'translateX(-400px)' : '';
+    const px = new Uint8Array(4);
+    for (const g of gls) {
+      g.clearColor(0, 0.9, 0.1, 1);
+      g.clear(g.COLOR_BUFFER_BIT);
+      if (!g.isContextLost()) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+    }
+  },
+};
+</script></body>`);
+      writeFileSync(join(revealDir, 'b.html'), `<!doctype html><body><script>
+window.__kept = [];
+window.film = {
+  duration: 1,
+  ready: () => new Promise((resolve) => {
+    window.parent.__releaseRevealB = () => {
+      window.__kept.push(document.createElement('canvas').getContext('webgl2'));
+      resolve();
+    };
+  }),
+  frame() {},
+};
+</script></body>`);
+      writeFileSync(join(revealDir, 'film.html'), filmHtml({
+        stage: { w: 320, h: 180 },
+        tracks: [{ clips: [{ id: 'a', src: 'a.html', time: [0, 1], at: 0 }, { id: 'b', src: 'b.html', time: [0, 1], at: 1 }] }],
+      }));
+      const siteReveal = await serve(revealDir, { renderRanges: [[0, 2]] });
+      try {
+        const filmReveal = await FilmPage.open(browser24, siteReveal.url, 'film.html');
+        try {
+          await filmReveal.seek(0.1);
+          await filmReveal.page.waitForFunction(() => typeof window.__releaseRevealB === 'function');
+          const lostBeforeReveal = await filmReveal.page.evaluate(() => {
+            window.__releaseRevealB();
+            return document.getElementById('a').contentWindow.lostCount();
+          });
+          assert.equal(lostBeforeReveal, 1, 'neighbor B evicted 1 offstage A context before reveal');
+          await filmReveal.seek(0.5);
+          const png = join(dir, 'reveal.png');
+          writeFileSync(png, await filmReveal.capture({ format: 'png' }));
+          const rgb = decodeRgb(png, ['-vf', 'scale=8:12']);
+          for (let i = 0; i < 96; i++) {
+            const off = i * 3;
+            assert.ok(rgb[off] < 30 && rgb[off + 1] > 180, `revealed exact-cap sample ${i} repaired green: (${rgb[off]},${rgb[off + 1]},${rgb[off + 2]})`);
+          }
+        } finally {
+          await filmReveal.close();
+        }
+      } finally {
+        await siteReveal.close();
+      }
+    } finally {
+      await browser24.close();
+      await siteRace.close();
+    }
+
+    // 5. Nested timeline owning its own LUT WebGL context does not loop infinitely on cut admission.
+    const lutDir = join(dir, 'nested-lut');
+    mkdirSync(join(lutDir, 'sub'), { recursive: true });
+    writeFileSync(join(lutDir, 'sub', 'still.png'), Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64'));
+    const cube = ['TITLE "t"', 'LUT_3D_SIZE 2'];
+    for (let b = 0; b < 2; b++) for (let g = 0; g < 2; g++) for (let r = 0; r < 2; r++) {
+      cube.push(`${(r * (1 - 0.85 * g)).toFixed(4)} ${(g * (0.5 + 0.5 * b)).toFixed(4)} ${Math.max(r, b).toFixed(4)}`);
+    }
+    writeFileSync(join(lutDir, 'sub', 'grade.cube'), cube.join('\n') + '\n');
+    writeFileSync(join(lutDir, 'sub', 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 },
+      tracks: [{ clips: [{ id: 'st', src: 'still.png', time: [0, 6], at: 0, style: "--of-lut: url('grade.cube')" }] }],
+    }));
+    writeFileSync(join(lutDir, 'tail.html'), `<!doctype html><style>body{margin:0}canvas{width:320px;height:180px}</style><body><script>
+const c = document.body.appendChild(document.createElement('canvas'));
+c.width = 320; c.height = 180;
+const gl = c.getContext('webgl2', { preserveDrawingBuffer: true });
+window.film = { duration: 1, frame() { gl.clearColor(0, 0.9, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT); if (!gl.isContextLost()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } };
+</script></body>`);
+    writeFileSync(join(lutDir, 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 },
+      tracks: [{ clips: [{ id: 'sub', src: 'sub/film.html', time: [0, 6], at: 0 }, { id: 'tail', src: 'tail.html', time: [0, 1], at: 6 }] }],
+    }));
+    const siteLut = await serve(lutDir, { renderRanges: [[0, 7]] });
+    try {
+      const filmLut = await FilmPage.open(browser8, siteLut.url, 'film.html');
+      try {
+        await filmLut.seek(0.5);
+        await filmLut.seek(6.5, { timeoutMs: 5000 });
+        const png = join(dir, 'lut-tail.png');
+        writeFileSync(png, await filmLut.capture({ format: 'png' }));
+        const rgb = decodeRgb(png, ['-vf', 'scale=2:2']);
+        assert.ok(rgb[1] > 180 && rgb[0] < 30, `cut after nested LUT still draws green: (${rgb[0]},${rgb[1]},${rgb[2]})`);
+      } finally {
+        await filmLut.close();
+      }
+    } finally {
+      await siteLut.close();
+    }
+
+    // 6. Programmatic burnFilm() around a standalone index.html clears unpaintedLoss across its single restoration redraw,
+    // and splitting two restorations across seek() + capture() stops after two draws.
+    const burnStandaloneDir = join(dir, 'burn-standalone');
+    mkdirSync(burnStandaloneDir, { recursive: true });
+    writeFileSync(join(burnStandaloneDir, 'index.html'), `<!doctype html><style>body{margin:0}canvas{width:320px;height:180px;display:block}</style><body><script>
+const c = document.body.appendChild(document.createElement('canvas'));
+c.width = 320; c.height = 180;
+c.addEventListener('webglcontextlost', (e) => e.preventDefault());
+const gl = c.getContext('webgl2', { preserveDrawingBuffer: true });
+let bounced = false;
+window.__draws = 0;
+window.__bounceOnNextDraw = false;
+window.bounceNow = () => new Promise((resolve) => {
+  const ext = gl.getExtension('WEBGL_lose_context');
+  c.addEventListener('webglcontextrestored', resolve, { once: true });
+  ext.loseContext();
+  setTimeout(() => ext.restoreContext(), 10);
+});
+window.film = {
+  duration: 1,
+  width: 320, height: 180,
+  async frame(t) {
+    window.__draws++;
+    gl.clearColor(0, 0.95, 0.08, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    if (!gl.isContextLost()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    if ((!bounced && t >= 0.4) || window.__bounceOnNextDraw) {
+      bounced = true;
+      window.__bounceOnNextDraw = false;
+      await window.bounceNow();
+    }
+  },
+};
+</script></body>`);
+    const burnedStandalone = await burnFilm(burnStandaloneDir, { w: 320, h: 180 }, 'native', 'contain',
+      [{ startMs: 0, durMs: 1000, text: 'Sub' }], parseFilmSubtitleStyle({}));
+    try {
+      const burnedOut = join(burnStandaloneDir, 'burned.mp4');
+      await render([burnedStandalone.dir], { root: burnStandaloneDir, out: burnedOut, fps: 2, workers: 1 });
+      const rgb = decodeRgb(burnedOut, ['-vf', 'scale=4:4']);
+      for (let f = 0; f < 2; f++) {
+        const off = (f * 16 + 1) * 3;
+        assert.ok(rgb[off + 1] > 180 && rgb[off] < 35, `standalone burnFilm frame ${f} green: (${rgb[off]},${rgb[off + 1]},${rgb[off + 2]})`);
+      }
+    } finally {
+      await burnedStandalone.remove();
+    }
+
+    const siteSplit = await serve(burnStandaloneDir);
+    try {
+      const filmSplit = await FilmPage.open(browser8, siteSplit.url, 'index.html');
+      try {
+        await filmSplit.seek(0.5); // spends the 1 GL repair inside seek(0.5)
+        await filmSplit.page.evaluate(() => window.bounceNow()); // second restoration before capture()
+        await assert.rejects(filmSplit.capture({ format: 'png' }), PageFrameError);
+      } finally {
+        await filmSplit.close();
+      }
+      const filmReverse = await FilmPage.open(browser8, siteSplit.url, 'index.html');
+      try {
+        await filmReverse.seek(0.25); // healthy draw 1
+        await filmReverse.page.evaluate(() => {
+          window.__bounceOnNextDraw = true;
+          return window.bounceNow();
+        });
+        await assert.rejects(filmReverse.capture({ format: 'png' }), PageFrameError);
+        assert.equal(await filmReverse.page.evaluate(() => window.__draws), 2, 'capture-triggered repair draw rejects on second restoration after 2 total draws');
+      } finally {
+        await filmReverse.close();
+      }
+    } finally {
+      await siteSplit.close();
+    }
+
+    // 7. Cancelling a stalled speculative reservation releases its budget immediately without evicting unrelated cached clip A,
+    // allows a delayed image inside the retirement grace window to finish without ERR_ABORTED, and still reports genuine authored aborts.
+    const png1x1 = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64');
+    const slowSrv = createServer((req, res) => {
+      const ms = req.url?.startsWith('/abort') ? 800 : 260;
+      setTimeout(() => {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Access-Control-Allow-Origin': '*' });
+        res.end(png1x1);
+      }, ms);
+    });
+    await new Promise((r) => slowSrv.listen(0, '127.0.0.1', r));
+    const slowPort = slowSrv.address().port;
+    const browser24Grace = await launch({ args: ['--max-active-webgl-contexts=24'] });
+    try {
+      const graceDir = join(dir, 'grace');
+      mkdirSync(graceDir, { recursive: true });
+      writeFileSync(join(graceDir, 'a.html'), `<!doctype html><style>body{margin:0;display:flex}canvas{width:80px;height:180px}</style><body><script>
+window.parent.__graceAOpens = (window.parent.__graceAOpens || 0) + 1;
+const gls = [0,1,2,3].map(() => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 80; c.height = 180;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.film = { duration: 1, frame() { const px = new Uint8Array(4); for (const g of gls) { g.clearColor(0, 0.9, 0.1, 1); g.clear(g.COLOR_BUFFER_BIT); if (!g.isContextLost()) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px); } } };
+</script></body>`);
+      writeFileSync(join(graceDir, 'b.html'), `<!doctype html><body><img src="http://127.0.0.1:${slowPort}/ok.png"><script>
+window.film = {
+  duration: 1,
+  async ready() {
+    window.parent.__graceBStarted = true;
+    await new Promise((r) => setTimeout(r, 4500));
+  },
+  frame() {},
+};
+</script></body>`);
+      writeFileSync(join(graceDir, 'c.html'), `<!doctype html><style>body{margin:0}canvas{width:320px;height:180px}</style><body><script>
+const c = document.body.appendChild(document.createElement('canvas'));
+c.width = 320; c.height = 180;
+const gl = c.getContext('webgl2', { preserveDrawingBuffer: true });
+window.film = { duration: 1, frame() { gl.clearColor(0, 0.9, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT); if (!gl.isContextLost()) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); } };
+</script></body>`);
+      writeFileSync(join(graceDir, 'abort.html'), `<!doctype html><body><script>
+window.film = {
+  duration: 1,
+  async ready() {
+    const ctl = new AbortController();
+    const p = fetch('http://127.0.0.1:${slowPort}/abort.png', { signal: ctl.signal }).catch(() => {});
+    setTimeout(() => ctl.abort(), 30);
+    await p;
+  },
+  frame() {},
+};
+</script></body>`);
+      writeFileSync(join(graceDir, 'film.html'), filmHtml({
+        stage: { w: 320, h: 180 },
+        tracks: [{ clips: [
+          { id: 'c', src: 'c.html', time: [0, 1], at: 0 },
+          { id: 'a', src: 'a.html', time: [0, 1], at: 2 },
+          { id: 'b', src: 'b.html', time: [0, 1], at: 3 },
+        ] }],
+      }));
+      const siteGrace = await serve(graceDir, { renderRanges: [[0, 5]] });
+      try {
+        const filmGrace = await FilmPage.open(browser24Grace, siteGrace.url, 'film.html');
+        try {
+          await filmGrace.seek(2.1);
+          await filmGrace.seek(2.25);
+          await filmGrace.page.waitForFunction(() => window.__graceBStarted === true);
+          await filmGrace.seek(0.5, { timeoutMs: 2500 });
+          await filmGrace.seek(2.5);
+          assert.equal(await filmGrace.page.evaluate(() => window.__graceAOpens), 1, 'cancelling stalled speculative B does not evict cached A');
+          assert.deepEqual(filmGrace.problems, [], '260 ms image inside grace window completed without ERR_ABORTED');
+        } finally {
+          await filmGrace.close();
+        }
+        const filmAbort = await FilmPage.open(browser24Grace, siteGrace.url, 'abort.html');
+        try {
+          assert.ok(filmAbort.problems.some((p) => p.kind === 'request' && /ERR_ABORTED/.test(p.message)),
+            `genuine authored abort remains reported: ${JSON.stringify(filmAbort.problems)}`);
+        } finally {
+          await filmAbort.close();
+        }
+      } finally {
+        await siteGrace.close();
+      }
+    } finally {
+      await browser24Grace.close();
+      await new Promise((r) => slowSrv.close(r));
+    }
+  } finally {
+    await browser8.close();
+    await siteOver.close();
+  }
+});
+
+test('visible WebGL loss warns in look and stops render without overwriting output, including rotated clips, while clipped or hidden scratch contexts pass (#1002)', { skip: !hasFfmpegForWebGL && 'ffmpeg is not available', timeout: 180_000 }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-webgl-loss-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const launch8 = () => launch({ args: ['--max-active-webgl-contexts=8'] });
+
+  // 1. Detached, offscreen, hidden, and overflow:hidden clipped scratch contexts (including between seeks and on ready errors) neither warn, churn opens, nor mask authored ready errors.
+  const scratch = join(dir, 'scratch');
+  mkdirSync(scratch, { recursive: true });
+  writeFileSync(join(scratch, 's0.html'), `<!doctype html><style>body{margin:0;display:flex}</style><body>
+<div style="position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden">
+  <canvas id="clipped" width="20" height="20" style="position:absolute;left:10px;top:0"></canvas>
+  <canvas id="clipped2" width="20" height="20" style="position:absolute;left:10px;top:0"></canvas>
+</div>
+<canvas id="hidden" width="20" height="20" style="display:none"></canvas>
+<script>
+window.parent.__scratchOpens = (window.parent.__scratchOpens || 0) + 1;
+window.__sc1 = document.getElementById('clipped').getContext('webgl2');
+window.__sc1?.getExtension('WEBGL_lose_context')?.loseContext();
+window.__sc2 = document.getElementById('clipped2').getContext('webgl2');
+window.loseBetween = () => window.__sc2?.getExtension('WEBGL_lose_context')?.loseContext();
+document.getElementById('hidden').getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+const gls = Array.from({ length: 4 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 80; c.height = 180;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.film = {
+  duration: 1,
+  frame(t) {
+    document.createElement('canvas').getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    new OffscreenCanvas(16, 16).getContext('webgl2')?.getExtension('WEBGL_lose_context')?.loseContext();
+    for (const g of gls) { g.clearColor(0, 0.8, t * 0.2, 1); g.clear(g.COLOR_BUFFER_BIT); }
+  },
+};
+</script></body>`);
+  writeFileSync(join(scratch, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0 }] }] }));
+  const scratchSession = await open(scratch, { launch: launch8 });
+  try {
+    await scratchSession.film.seek(0.25);
+    await scratchSession.film.page.evaluate(() => document.getElementById('s0').contentWindow.loseBetween());
+    await scratchSession.film.seek(0.75);
+    assert.equal(await scratchSession.film.page.evaluate(() => window.__scratchOpens), 1, 'hidden/clipped/detached scratch losses (including between seeks) do not reload the document');
+    assert.equal(scratchSession.film.lostGL.length, 0);
+    // Also verify visibleLost re-scans newly lost visible canvases that lose context while awaiting IO on the clipped scratch.
+    const caughtDuringIO = await scratchSession.film.page.evaluate(async () => {
+      const childWin = document.getElementById('s0').contentWindow;
+      const visCanvas = [...childWin.document.querySelectorAll('canvas')].find((el) => el.width === 80);
+      const visGL = visCanvas.getContext('webgl2');
+      requestAnimationFrame(() => { visGL.getExtension('WEBGL_lose_context').loseContext(); });
+      const hits = await window.__filmGL.visibleLost(window, true);
+      return hits.length;
+    });
+    assert.equal(caughtDuringIO, 1, 'visibleLost catches a visible context lost during the IntersectionObserver callback window');
+  } finally {
+    await scratchSession.close();
+  }
+
+  const expectOpenRejects = async (openCall, pattern) => {
+    let unexpected = null;
+    await assert.rejects(async () => {
+      unexpected = await openCall();
+    }, pattern).finally(async () => {
+      await unexpected?.close().catch(() => {});
+    });
+  };
+
+  // Exact-cap (32+32) and deterministic unrelated-victim (B=32 -> A=1+scratch -> C=32) authored ready() rejections must surface.
+  const readyErr64Dir = join(dir, 'ready-err-64');
+  mkdirSync(readyErr64Dir, { recursive: true });
+  writeFileSync(join(readyErr64Dir, 'a.html'), `<!doctype html><body>
+<div style="position:absolute;width:1px;height:1px;overflow:hidden"><canvas id="sc" width="16" height="16" style="position:absolute;left:12px"></canvas></div>
+<script>
+window.__sc = document.getElementById('sc').getContext('webgl2');
+window.__sc?.getExtension('WEBGL_lose_context')?.loseContext();
+window.__a = Array.from({ length: 32 }, () => document.createElement('canvas').getContext('webgl2'));
+window.film = {
+  duration: 1,
+  async ready() {
+    await new Promise((r) => setTimeout(r, 120));
+    if (!sessionStorage.getItem('tried64')) {
+      sessionStorage.setItem('tried64', '1');
+      throw new Error('bad authored state 64');
+    }
+  },
+  frame() {},
+};
+</script></body>`);
+  writeFileSync(join(readyErr64Dir, 'b.html'), `<!doctype html><body><script>
+window.__b = Array.from({ length: 32 }, () => document.createElement('canvas').getContext('webgl2'));
+window.film = { duration: 1, ready: () => new Promise((r) => setTimeout(r, 380)), frame() {} };
+</script></body>`);
+  writeFileSync(join(readyErr64Dir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'a', src: 'a.html', at: 0 }, { id: 'b', src: 'b.html', at: 1 }] }],
+  }));
+  await expectOpenRejects(() => open(readyErr64Dir), /bad authored state 64/);
+
+  const readyErrDir = join(dir, 'ready-err-triple');
+  mkdirSync(readyErrDir, { recursive: true });
+  writeFileSync(join(readyErrDir, 'b.html'), `<!doctype html><body><script>
+window.__b = Array.from({ length: 32 }, () => document.createElement('canvas').getContext('webgl2'));
+window.parent.__bAllocated = true;
+window.film = { duration: 1, ready: () => new Promise((r) => setTimeout(r, 450)), frame() {} };
+</script></body>`);
+  writeFileSync(join(readyErrDir, 'a.html'), `<!doctype html><body>
+<div style="position:absolute;width:1px;height:1px;overflow:hidden"><canvas id="sc" width="16" height="16" style="position:absolute;left:12px"></canvas></div>
+<script>
+window.parent.__readyErrOpens = (window.parent.__readyErrOpens || 0) + 1;
+window.film = {
+  duration: 1,
+  async ready() {
+    while (!window.parent.__bAllocated) await new Promise((r) => setTimeout(r, 5));
+    window.__sc = document.getElementById('sc').getContext('webgl2');
+    window.__sc?.getExtension('WEBGL_lose_context')?.loseContext();
+    window.__a = [document.createElement('canvas').getContext('webgl2')];
+    window.parent.__aAllocated = true;
+    while (!window.parent.__cAllocated) await new Promise((r) => setTimeout(r, 5));
+    if (window.parent.__readyErrOpens === 1 && !window.__a[0].isContextLost()) {
+      throw new Error('bad authored state 123');
+    }
+  },
+  frame() {},
+};
+</script></body>`);
+  writeFileSync(join(readyErrDir, 'c.html'), `<!doctype html><body><script>
+window.film = {
+  duration: 1,
+  async ready() {
+    while (!window.parent.__aAllocated) await new Promise((r) => setTimeout(r, 5));
+    window.__c = Array.from({ length: 32 }, () => document.createElement('canvas').getContext('webgl2'));
+    window.parent.__cAllocated = true;
+    await new Promise((r) => setTimeout(r, 300));
+  },
+  frame() {},
+};
+</script></body>`);
+  writeFileSync(join(readyErrDir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'b', src: 'b.html', at: 0 }, { id: 'a', src: 'a.html', at: 1 }, { id: 'c', src: 'c.html', at: 2 }] }],
+  }));
+  await expectOpenRejects(() => open(readyErrDir), /bad authored state 123/);
+
+  // Genuine 4x18 concurrent ready() eviction recovers both flat and nested inside a parent timeline!
+  const writeReadyRecFixture = (targetDir) => {
+    mkdirSync(targetDir, { recursive: true });
+    const recClips = [];
+    for (let i = 0; i < 4; i++) {
+      writeFileSync(join(targetDir, `p${i}.html`), `<!doctype html><style>body{margin:0;display:flex;flex-wrap:wrap}canvas{width:30px;height:30px}</style><body><script>
+let gls = [];
+window.film = {
+  duration: 1,
+  async ready() {
+    const hostWin = window.parent;
+    const wave = (hostWin.__recArrivals = (hostWin.__recArrivals || 0) + 1);
+    const now = () => window.filmHost?.now?.() ?? performance.now();
+    if (wave <= 4) {
+      const deadline1 = now() + 1500;
+      while ((hostWin.__recArrivals || 0) < 4 && now() < deadline1) await new Promise((r) => setTimeout(r, 5));
+    }
+    gls = Array.from({ length: 18 }, () => {
+      const c = document.body.appendChild(document.createElement('canvas'));
+      c.width = 30; c.height = 30;
+      return c.getContext('webgl2', { preserveDrawingBuffer: true });
+    });
+    if (wave <= 4) {
+      hostWin.__recAllocated = (hostWin.__recAllocated || 0) + 1;
+      const deadline2 = now() + 1500;
+      while ((hostWin.__recAllocated || 0) < 4 && now() < deadline2) await new Promise((r) => setTimeout(r, 5));
+    } else {
+      hostWin.__recRetries = (hostWin.__recRetries || 0) + 1;
+    }
+    if (gls.some((g) => g.isContextLost())) {
+      hostWin.__recLosses = (hostWin.__recLosses || 0) + 1;
+      throw new Error('evicted during concurrent ready');
+    }
+  },
+  frame() {
+    const px = new Uint8Array(4);
+    for (const g of gls) {
+      g.clearColor(0, 0.9, 0.1, 1);
+      g.clear(g.COLOR_BUFFER_BIT);
+      if (!g.isContextLost()) g.readPixels(0, 0, 1, 1, g.RGBA, g.UNSIGNED_BYTE, px);
+    }
+  },
+};
+</script></body>`);
+      recClips.push({ id: `p${i}`, src: `p${i}.html`, at: i });
+    }
+    writeFileSync(join(targetDir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: recClips }] }));
+  };
+
+  const readyRecDir = join(dir, 'ready-rec');
+  writeReadyRecFixture(readyRecDir);
+  const recSession = await open(readyRecDir);
+  try {
+    const stats = await recSession.film.page.evaluate(() => ({ losses: window.__recLosses || 0, retries: window.__recRetries || 0 }));
+    assert.ok(stats.losses >= 1 && stats.retries >= 1, `flat 4x18 experienced and recovered ready eviction: ${JSON.stringify(stats)}`);
+    for (let i = 0; i < 4; i++) await recSession.film.seek(i + 0.5);
+    assert.equal(recSession.film.lostGL.length, 0);
+  } finally {
+    await recSession.close();
+  }
+
+  const nestedRecDir = join(dir, 'nested-ready-rec');
+  writeReadyRecFixture(join(nestedRecDir, 'sub'));
+  writeFileSync(join(nestedRecDir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 'sub', src: 'sub/film.html', at: 0 }] }],
+  }));
+  const nestedRecSession = await open(nestedRecDir);
+  try {
+    const stats = await nestedRecSession.film.page.evaluate(() => {
+      const subWin = document.getElementById('sub').contentWindow;
+      return { losses: subWin.__recLosses || 0, retries: subWin.__recRetries || 0 };
+    });
+    assert.ok(stats.losses >= 1 && stats.retries >= 1, `nested 4x18 experienced and recovered ready eviction: ${JSON.stringify(stats)}`);
+    for (let i = 0; i < 4; i++) await nestedRecSession.film.seek(i + 0.5);
+    assert.equal(nestedRecSession.film.lostGL.length, 0);
+  } finally {
+    await nestedRecSession.close();
+  }
+
+  // 2. Rotated 180deg clip, clip-path inset, 3D --fx-z perspective, and srcdoc subframes are classified by real rendered visibility.
+  for (const [name, x, shouldWarn] of [['rot-on', -160, true], ['rot-off', 160, false]]) {
+    const rot = join(dir, name);
+    mkdirSync(rot, { recursive: true });
+    writeFileSync(join(rot, 's0.html'), `<!doctype html><style>body{margin:0;width:320px;height:180px;display:flex}canvas{width:4px;height:180px}</style><body><script>
+window.parent.__rotOpens = (window.parent.__rotOpens || 0) + 1;
+const gls = Array.from({ length: 9 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 4; c.height = 180;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.film = { duration: 1, frame(t) { for (const g of gls) { g.clearColor(0, 0.8, t * 0.2, 1); g.clear(g.COLOR_BUFFER_BIT); } } };
+</script></body>`);
+    writeFileSync(join(rot, 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 },
+      tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0, box: { x, y: 0, w: 320, h: 180, r: 180 } }] }],
+    }));
+    const res = await look([rot, '0.25', '0.75'], { launch: launch8 });
+    assert.equal(res.lines.some((l) => /lost a visible WebGL context/.test(l)), shouldWarn, `${name}:\n${res.lines.join('\n')}`);
+    assert.equal(res.lines.some((l) => l.includes('same t, same picture')), !shouldWarn, `${name}:\n${res.lines.join('\n')}`);
+    if (!shouldWarn) {
+      const s = await open(rot, { launch: launch8 });
+      try {
+        await s.film.seek(0.25);
+        await s.film.seek(0.75);
+        assert.equal(await s.film.page.evaluate(() => window.__rotOpens), 1, 'off-stage startup loss does not churn reloads');
+      } finally {
+        await s.close();
+      }
+    }
+  }
+
+  const geom = join(dir, 'geom');
+  const perspDir = join(dir, 'persp');
+  const insetDir = join(dir, 'inset');
+  mkdirSync(geom, { recursive: true });
+  mkdirSync(perspDir, { recursive: true });
+  mkdirSync(insetDir, { recursive: true });
+  writeFileSync(join(geom, 'srcdoc.html'), `<!doctype html><style>body{margin:0}iframe{width:320px;height:180px;border:0}</style><body>
+<iframe srcdoc="<!doctype html><style>body{margin:0;display:flex}canvas{width:20px;height:180px}</style><body><script>Array.from({length:9},()=>{const c=document.body.appendChild(document.createElement('canvas'));c.width=20;c.height=180;return c.getContext('webgl2');});</script></body>"></iframe>
+<script>window.film={duration:1,frame(){}};</script></body>`);
+  writeFileSync(join(perspDir, 's0.html'), `<!doctype html><style>body{margin:0;width:320px;height:180px;position:relative}</style><body><script>
+for (let i = 0; i < 9; i++) {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 18; c.height = 180;
+  c.style.cssText = 'position:absolute;top:0;left:' + (i === 0 ? 250 : i * 20) + 'px;width:18px;height:180px;z-index:' + (i === 0 ? 10 : 1);
+  c.getContext('webgl2');
+}
+window.film = { duration: 1, frame() {} };
+</script></body>`);
+  writeFileSync(join(perspDir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0, box: { x: 180, y: 0, w: 320, h: 180 }, style: '--fx-z:-444.44px' }] }],
+  }));
+  writeFileSync(join(insetDir, 's0.html'), `<!doctype html><style>body{margin:0;width:320px;height:180px;display:flex}</style><body><script>
+window.parent.__insetOpens = (window.parent.__insetOpens || 0) + 1;
+Array.from({ length: 9 }, (_, i) => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  const w = i === 0 ? 4 : 20;
+  c.width = w; c.height = 180;
+  c.style.cssText = 'width:' + w + 'px;height:180px;flex:none';
+  return c.getContext('webgl2');
+});
+window.film = { duration: 1, frame() {} };
+</script></body>`);
+  writeFileSync(join(insetDir, 'film.html'), filmHtml({
+    stage: { w: 320, h: 180 },
+    tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0, style: 'clip-path: inset(0 0 0 10%)' }] }],
+  }));
+  const geomBrowser = await launch8();
+  const geomSite = await serve(geom);
+  const perspSite = await serve(perspDir);
+  const insetSite = await serve(insetDir);
+  try {
+    for (const [siteObj, badEntry] of [[geomSite, 'srcdoc.html'], [perspSite, 'film.html']]) {
+      const f = await FilmPage.open(geomBrowser, siteObj.url, badEntry);
+      try { await assert.rejects(f.seek(0.5), PageFrameError); } finally { await f.close(); }
+    }
+    const fInset = await FilmPage.open(geomBrowser, insetSite.url, 'film.html');
+    try {
+      await fInset.seek(0.25);
+      await fInset.seek(0.75);
+      assert.equal(fInset.lostGL.length, 0);
+      assert.equal(await fInset.page.evaluate(() => window.__insetOpens), 1);
+    } finally { await fInset.close(); }
+  } finally {
+    await insetSite.close();
+    await perspSite.close();
+    await geomSite.close();
+    await geomBrowser.close();
+  }
+
+  // 3. Midpoint-only overflow (at 0.5s during checkCuts) still suppresses the misleading green checkmark, and real render stops without overwriting an existing destination.
+  const overflow = join(dir, 'overflow');
+  mkdirSync(overflow, { recursive: true });
+  writeFileSync(join(overflow, 's0.html'), `<!doctype html><style>body{margin:0;display:flex}canvas{width:20px;height:180px}</style><body><script>
+let extra = [];
+const base = Array.from({ length: 8 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 20; c.height = 180;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.film = {
+  duration: 1,
+  frame(t) {
+    if (Math.abs(t - 0.5) < 0.05 && !extra.length) {
+      const c = document.body.appendChild(document.createElement('canvas'));
+      c.width = 20; c.height = 180;
+      extra.push(c.getContext('webgl2', { preserveDrawingBuffer: true }));
+    }
+    for (const g of [...base, ...extra]) { g.clearColor(0, 0.8, t * 0.2, 1); g.clear(g.COLOR_BUFFER_BIT); }
+  },
+};
+</script></body>`);
+  writeFileSync(join(overflow, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0 }] }] }));
+  const midLook = await look([overflow, '0.25', '0.75'], { launch: launch8 });
+  assert.equal(midLook.ok, true);
+  assert.equal(midLook.files.length, 1);
+  assert.ok(!midLook.lines.some((l) => l.includes('same t, same picture')), 'midpoint loss in checkCuts suppresses green checkmark');
+  assert.ok(midLook.lines.some((l) => /! clip "s0" \(s0\.html\) lost a visible WebGL context at 0\.5s/.test(l)), midLook.lines.join('\n'));
+
+  // Full 65-canvas overflow at default cap 64 fails real render() with PageFrameError and leaves pre-existing destination intact.
+  const full65 = join(dir, 'full65');
+  mkdirSync(full65, { recursive: true });
+  writeFileSync(join(full65, 's0.html'), `<!doctype html><style>body{margin:0;display:flex;flex-wrap:wrap}canvas{width:20px;height:20px}</style><body><script>
+const gls = Array.from({ length: 65 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 20; c.height = 20;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.film = { duration: 1, frame() { for (const g of gls) { g.clearColor(0, 1, 0, 1); g.clear(g.COLOR_BUFFER_BIT); } } };
+</script></body>`);
+  writeFileSync(join(full65, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 's0', src: 's0.html', time: [0, 1], at: 0 }] }] }));
+  const existingOut = join(full65, 'keep.mp4');
+  writeFileSync(existingOut, 'sentinel-original-file');
+  await assert.rejects(render([full65], { out: existingOut, fps: 2, workers: 1 }), (err) => {
+    assert.ok(err instanceof PageFrameError, String(err));
+    assert.deepEqual(err.pageFrameFailure, { clip: 's0', source: 's0.html', time: 0 });
+    return true;
+  });
+  assert.equal(readFileSync(existingOut, 'utf8'), 'sentinel-original-file', 'existing output file is never overwritten by a context-lost export');
 });

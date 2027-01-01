@@ -51,6 +51,7 @@ export async function look(args, opts = {}) {
   const warnings = [];
   const files = [];
   const passed = [];
+  let determinismPass = null;
   const sounds = [];
   /* the sound clips heard (a video without a sound track is none), once listed: the head counts them, --loudness names them */
   let heard = null;
@@ -118,7 +119,10 @@ export async function look(args, opts = {}) {
       await shoot(Number.isFinite(dur) ? (t < dur / 2 ? t + dur / 2 : t - dur / 2) : t + 1);
       await film.seek(t, { preview: true });
       const again = await film.capture({ format: 'png' });
-      if (await compare([[t, png, again]], 'png')) passed.push('drawn again after another frame: same picture');
+      const lostTimes = new Set(film.lostGL.map((r) => r.t));
+      if (!lostTimes.has(t) && await compare([[t, png, again]], 'png')) {
+        determinismPass = 'drawn again after another frame: same picture';
+      }
     } else {
       for (const r of several ? moments.filter(Array.isArray) : range ? [range] : []) {
         if (r[0] >= dur) throw new UsageError(`range ${fmt(r[0])}-${fmt(r[1])} starts at or after the film's end (${fmt(dur)})`);
@@ -146,7 +150,11 @@ export async function look(args, opts = {}) {
       const first = await pass(shuffled(times, 1), true);
       const second = await pass(shuffled(times, 2));
       const shots = times.map((t) => ({ t, png: first.get(t) }));
-      if (await compare(times.map((t) => [t, first.get(t), second.get(t)]), 'png')) passed.push(`${times.length} frames drawn twice, in two shuffled orders: same t, same picture`);
+      const lostTimes = new Set(film.lostGL.map((r) => r.t));
+      const cleanPairs = times.filter((t) => !lostTimes.has(t)).map((t) => [t, first.get(t), second.get(t)]);
+      if (await compare(cleanPairs, 'png')) {
+        determinismPass = `${times.length} frames drawn twice, in two shuffled orders: same t, same picture`;
+      }
       if (new Set(shots.map((x) => hash(x.png))).size === 1 && shots.length > 1) warnings.push('every frame looks the same: frame(t) may not draw anything that changes with t');
       /* text standing cut off, in the same place in two frames or more: text moving through its cut (a word rising
          from behind its mask, a title flying in) is on its way in or out, however closely it is looked at (bench,
@@ -300,6 +308,26 @@ export async function look(args, opts = {}) {
       const times = [...new Set(film.redrawn.map((r) => r.t))].sort((a, b) => a - b);
       const what = [film.redrawn.some((r) => r.font) && 'a font', film.redrawn.some((r) => r.file) && 'a file'].filter(Boolean).join(' and ');
       warnings.push(`drawn again at ${times.slice(0, 5).map(fmt).join(', ')}${times.length > 5 ? ' …' : ''}: its drawing asked for ${what} it had not loaded; load it in ready`);
+    }
+    if (film.lostGL?.length) {
+      const byClip = new Map();
+      for (const record of film.lostGL) {
+        for (const item of record.lost) {
+          const key = item.clip ? `${item.clip}\0${item.source}` : '';
+          const group = byClip.get(key) ?? { clip: item.clip, source: item.source, max: 0, times: new Set() };
+          group.max = Math.max(group.max, item.count);
+          group.times.add(record.t);
+          byClip.set(key, group);
+        }
+      }
+      for (const group of byClip.values()) {
+        const times = [...group.times].sort((a, b) => a - b);
+        const where = group.clip ? `clip "${group.clip}" (${group.source}) ` : '';
+        const what = group.max === 1 ? 'a visible WebGL context' : `${group.max} visible WebGL contexts`;
+        warnings.push(`${where}lost ${what} at ${times.slice(0, 5).map(fmt).join(', ')}${times.length > 5 ? ' …' : ''} (the browser's active WebGL context limit is ${film.maxGL}, or the page lost the context)`);
+      }
+    } else if (determinismPass) {
+      passed.unshift(determinismPass);
     }
     for (const p of film.problems) errors.push(`${p.kind === 'request' ? 'request' : 'page'}: ${p.message}`);
     const n = heard ? heard.length : m.sounds.length;
