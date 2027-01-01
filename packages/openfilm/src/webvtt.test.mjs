@@ -33,6 +33,22 @@ test('a hash in a voice name or escaped in a class is not a cue id', () => {
   }
 });
 
+test('a CSS escape belongs to the whole cue ID, even when it spells a time pseudo-class', () => {
+  for (const id of ['\\31 章', '\\000031章', '\\82b1', '片\\:past', '分\\)\\,段', '边\\{界', 'a\\\\b', 'a\\"b']) {
+    const css = cueCss('::cue(#' + id + '), ::cue(#next) { color: gold; }', '#track');
+    assert.ok(css.includes('[data-cue-id="' + id + '"]'), css);
+    assert.ok(css.includes('[data-cue-id="next"]'), css);
+  }
+});
+
+test('only real time pseudo-classes change in a selector list', () => {
+  const voice = 'v[voice="#旁白:past),{/*name*/"]';
+  const css = cueCss('::cue(' + voice + ':future), ::cue(#片\\:past:past), ::cue(.\\#x\\:future) { opacity: .5; }', '#track');
+  assert.ok(css.includes(voice + '.future'), css);
+  assert.ok(css.includes('[data-cue-id="片\\:past"].past'), css);
+  assert.ok(css.includes('.\\#x\\:future'), css);
+});
+
 test('editing a cue keeps the WebVTT header and its timestamp map', () => {
   const header = 'WEBVTT - Captions\nX-TIMESTAMP-MAP=LOCAL:00:00:00.000,MPEGTS:900000\nLanguage: en';
   const file = header + '\n\n00:00:01.000 --> 00:00:02.000\nHello\n';
