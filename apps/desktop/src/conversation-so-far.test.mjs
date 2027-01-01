@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { REPLY_MAX, SO_FAR_MAX, videoHandoff, withConversationSoFar, withInterruptedTask } from '../chat/src/lib/conversation-so-far.ts';
+import { interruptedPrompt, REPLY_MAX, SO_FAR_MAX, videoHandoff, withConversationSoFar, withInterruptedTask } from '../chat/src/lib/conversation-so-far.ts';
 
 const saved = (prompt, ...replies) => ({
   turn: { id: prompt, prompt },
@@ -129,4 +129,23 @@ test('a replacement session or handoff receives additions in order, never discar
   assert.match(handoff, /Audience\? Beginners/);
   assert.match(handoff, /failed working render/);
   assert.doesNotMatch(context + handoff, /Discard me|Maybe sent|Queued only|Skipped/);
+});
+
+test('Continue uses the last delivered request and only its own reply, never a pending or discarded input', () => {
+  const turn = saved('Trim opening', 'Opening finished');
+  assert.deepEqual(JSON.parse(interruptedPrompt(turn)), { originalRequest: 'Trim opening', partialReply: 'Opening finished' });
+  turn.items.push({ kind: 'input', text: 'Add captions' });
+  assert.deepEqual(JSON.parse(interruptedPrompt(turn)), { originalRequest: 'Add captions', partialReply: '' });
+  turn.items.push(
+    { kind: 'text', text: 'Starting captions' },
+    { kind: 'input', text: 'Check the ending' },
+    { kind: 'input', text: 'Discarded', inputState: 'unsent' },
+    { kind: 'text', text: 'Checking' },
+    { kind: 'input', text: 'Uncertain', inputState: 'unknown' },
+    { kind: 'input', text: 'Queued', inputState: 'followUp' },
+  );
+  assert.deepEqual(JSON.parse(interruptedPrompt(turn)), { originalRequest: 'Check the ending', partialReply: 'Checking' });
+  const handoff = videoHandoff([turn], 'Continue');
+  assert.match(handoff, /Trim opening\nAdd captions\nCheck the ending/);
+  assert.doesNotMatch(handoff, /Discarded|Uncertain|Queued/);
 });
