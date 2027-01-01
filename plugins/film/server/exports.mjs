@@ -3427,9 +3427,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             const chain = [...(mix.chain ?? []), ...audioSteps(settings)], retuned = settings?.preservesPitch === false && (c.speed !== 1 || Boolean(row.speedCurve));
             if (f.hasAudio && heard && (chain.length || retuned) && c.to > c.from) {
               const joined = nestedSounds.find((s) => s.clip === row.id)?.joined;
-              const made = await changedSound({ file: audio, ...(stream > 1 ? { stream } : {}), from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { curve: row.speedCurve } : {}),
-                ...(row.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
-              sounds.push({ id: row.id, src: `${row.src}#sound=${row.id}`, path: made, at: c.at, from: 0, to: (c.to - c.from) / c.speed, speed: 1, volume,
+              const bakedFrom = { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { curve: row.speedCurve } : {}), ...(row.reverse ? { reverse: true } : {}) };
+              const made = await changedSound({ file: audio, ...(stream > 1 ? { stream } : {}), ...bakedFrom,
+                ...(retuned ? { preservesPitch: false } : {}), ...(chain.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+              sounds.push({ id: row.id, src: `${row.src}#sound=${row.id}`, path: made, at: c.at, from: 0, to: (c.to - c.from) / c.speed, speed: 1, bakedFrom, volume,
                 enabled: heard, role: mix.role ?? soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: await factsOf(made),
                 extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - ${row.id} sound`,
                 ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
@@ -3465,9 +3466,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               }
               const { chain, joined } = sound, retuned = sound.preservesPitch === false && (sound.speed !== 1 || Boolean(sound.curve));
               if (heard && (chain?.length || retuned)) {
-                const made = await changedSound({ file: source, ...(stream > 1 ? { stream } : {}), from: sound.from, to: sound.to, speed: sound.speed,
-                  ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain?.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
-                sounds.push({ id: sound.clip, src: `${src}#sound=${sound.clip}`, path: made, at: sound.at, from: 0, to: (sound.to - sound.from) / sound.speed, speed: 1,
+                const bakedFrom = { from: sound.from, to: sound.to, speed: sound.speed, ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}) };
+                const made = await changedSound({ file: source, ...(stream > 1 ? { stream } : {}), ...bakedFrom,
+                  ...(retuned ? { preservesPitch: false } : {}), ...(chain?.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+                sounds.push({ id: sound.clip, src: `${src}#sound=${sound.clip}`, path: made, at: sound.at, from: 0, to: (sound.to - sound.from) / sound.speed, speed: 1, bakedFrom,
                   volume: sound.volume, enabled: heard, role: sound.role ?? soundStem(src), track: ti, facts: await factsOf(made),
                   extracted: `${basename(src).replace(/\.[^.]+$/, '')} - ${sound.clip.split('/').at(-1)} sound`,
                   ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}), ...(within !== undefined ? { within } : {}) });

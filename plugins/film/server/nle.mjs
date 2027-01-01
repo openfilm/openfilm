@@ -87,11 +87,13 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   own speed, `w` × `h`; `file` once planned, with the sound recorded with any of them (`audio`, `channels`)
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
- * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, curve?: [number, number][], volume: number,
- *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
+ * @typedef {{ from: number, to: number, speed: number, curve?: [number, number][], reverse?: boolean }} SoundTiming
+ * @typedef {SoundTiming & { id: string, src: string, path: string, at: number, volume: number, bakedFrom?: SoundTiming,
+ *   enabled: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
  *   chain?: import('openfilm/kernel/sound-engine').Step[], levels?: [number, number, string?][], extracted?: string, within?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
- *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
+ *   the sound of; `bakedFrom`: its original timing when a sound effect or pitch change already made its WAV;
+ *   `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
  *   `[seconds into it on the film, level, curve to the next?]` (film-doc clipLevels); `extracted`: a file made for the
  *   export (another than the first of a file's sounds, taken out of it), by the name its media file gets (`rec - sound
  *   2`), copied into the media folder even when the others are linked; `within`: a sound of another timeline the
@@ -129,7 +131,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
- *   opacity?: { when: number, value: number }[],
+ *   opacity?: { when: number, value: number }[], bakedFrom?: SoundTiming,
  *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string,
  *   draftSourceRange?: { start: number, duration: number }, fcpxmlSourceFrames?: number, nativeRange?: { start: number, end: number } }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
@@ -934,6 +936,12 @@ export function planNleTimeline(film, opts) {
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
         ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
       };
+      // Markers refer to the original recording. The encoder's segment can be rounded to sequence frames,
+      // or even be a second cut of an already processed WAV (e.g. a changed voice with a fade).
+      if (s.bakedFrom) clip.bakedFrom = s.bakedFrom;
+      else if (file.job.kind === 'transcode' && file.job.segment) {
+        clip.bakedFrom = { from: s.from, to: s.to, speed: s.speed, curve: s.curve, reverse: s.reverse };
+      }
       const level = Math.min(3.98109, s.volume);
       if (trim) clip.fcpxmlSourceFrames = trim.limit;
       else sourceTrim(clip, file, s);
