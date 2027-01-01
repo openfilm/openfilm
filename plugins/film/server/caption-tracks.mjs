@@ -7,7 +7,7 @@
  */
 import { mkdir, readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, saidNote, speechClips, speechNote, timedText, untouchedSpeech, vttTime, writeVtt } from '../lib/captions.mjs';
+import { CLIPS_NOTE, SAID_NOTE, SPEECH_NOTE, SUBTITLE_LAYOUT_NOTE, subtitleLayout, subtitleLayoutNote, clipsNote, cueEscape, cuePlain, madeOfSpeech, readVtt, saidNote, speechClips, speechNote, timedText, untouchedSpeech, vttSeconds, vttTime, writeVtt } from '../lib/captions.mjs';
 import { carryLooks } from '../lib/caption-keywords.mjs';
 import { followSpeech } from './caption-follow.mjs';
 import { holding, readStore, writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -169,6 +169,63 @@ export async function captionTrackRoutes(req, res, root, rest, url, { translate 
   return false;
 }
 
+/* an SRT caption's times, written as loosely as players take them: `00:00:07, 587`, `0:0:7,5` */
+const SRT_TIME = String.raw`(?:(\d+):)?(\d{1,2}):(\d{1,2})(?:[.,:]\s*(\d{1,3})\d*)?`;
+const SRT_TIMES = new RegExp(String.raw`^\s*${SRT_TIME}\s*-->\s*${SRT_TIME}(?![\d.,:])\s*(.*)$`);
+/* times that cannot be read */
+const SRT_BAD_TIMES = /^\s*\d+:\d+:\d+(?:[.,:]\s*\d|\s*-->)/;
+/* a `<` that begins no tag and no word's time is one of the words: `<<Hello>>`, `an <h2>` */
+const SRT_LESS_THAN = /<(?!\s*(?:\/\s*)?(?:(?:[bius]|br|c|ruby|rt)(?:\.[^\s<>]*)?\s*\/?|(?:font|v|lang)(?:[\s.][^<>]*)?)>|[\d:.]+>)/gi;
+/** @param {string | undefined} h @param {string} m @param {string} s @param {string | undefined} ms */
+const srtSeconds = (h, m, s, ms) => vttSeconds(`${h ?? 0}:${m}:${s.padStart(2, '0')}.${ms ?? 0}`);
+
+/**
+ * An SRT file's captions, read as players read them: one's words go on to the next one's times, whether a blank line
+ * is before them, among them or missing after them. A cue of WebVTT has no blank line, so the words are closed up.
+ * @param {string} text
+ */
+function srtCues(text) {
+  /** @type {import('../lib/captions.mjs').VttCue[]} */
+  const cues = [];
+  /** The caption being read; null before the first, and after times that cannot be read. @type {import('../lib/captions.mjs').VttCue | null} */
+  let cue = null;
+  /** The lines since its times. @type {string[]} */
+  let lines = [];
+  const number = (/** @type {number} */ i) => /^\s*\d+\s*$/.test(lines[i] ?? '');
+  /** Whether a block starts after line `i`: a blank one, or the beginning of the file. */
+  const starts = (/** @type {number} */ i) => (i < 0 ? !cue : !lines[i].trim());
+  const close = () => {
+    /* over the times is the caption's number (or name): at least two of a number, right over them, a block of its own */
+    const last = lines.findLastIndex((l) => l.trim());
+    if (last >= 0 && [number(last), last === lines.length - 1, starts(last - 1)].filter(Boolean).length > 1) lines.length = last;
+    if (cue) {
+      /* a file joined from pieces of WebVTT has their headers and notes among its captions */
+      const aside = lines.findIndex((l, i) => i > 0 && starts(i - 1) && /^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/.test(l));
+      const words = (aside < 0 ? lines : lines.slice(0, aside)).join('\n').replace(/\{\\[^}]*\}/g, '');
+      cue.text = words.split('\n').filter((l) => l.trim()).join('\n').trim().replace(SRT_LESS_THAN, '&lt;');
+    }
+    lines = [];
+  };
+  for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
+    const at = SRT_TIMES.exec(line);
+    /* as in WebVTT, a block's first line or the one under its number; among the words, `9:00 --> 10:00` is words */
+    const first = starts(lines.length - 1) || starts(lines.length - 2);
+    if (at && (at[1] || first)) {
+      close();
+      cue = { id: `c${cues.length + 1}`, start: srtSeconds(at[1], at[2], at[3], at[4]), end: srtSeconds(at[5], at[6], at[7], at[8]), settings: at[9].trim(), text: '' };
+      cues.push(cue);
+    } else if (first && SRT_BAD_TIMES.test(line)) {
+      /* a caption that cannot be read is left out: its words are not those of the one before */
+      close();
+      cue = null;
+    } else lines.push(line);
+  }
+  /* no times come after the last caption: a number right under its words is one of them */
+  lines.push('');
+  close();
+  return cues;
+}
+
 /**
  * A caption track's file from a WebVTT or SRT file's text: a WebVTT file as it is; an SRT file's cues at their times,
  * known as `c1`, `c2`… (its numbers are no CSS ids), its position tags (`{\an8}`) dropped. '' gives a file with no
@@ -180,8 +237,9 @@ export function importedVtt(text) {
   const body = text.replace(/^\uFEFF/, '');
   const srt = !body.startsWith('WEBVTT');
   const vtt = readVtt(srt ? `WEBVTT\n\n${body}` : body);
+  if (srt) vtt.cues = srtCues(body);
   if (!vtt.cues.length) return null;
-  return srt ? writeVtt({ ...vtt, cues: vtt.cues.map((c, i) => ({ ...c, id: `c${i + 1}`, text: c.text.replace(/\{\\[^}]*\}/g, '').trim() })) }) : body;
+  return srt ? writeVtt(vtt) : body;
 }
 
 /** A caption track's file not taken yet: captions/<name>.vtt, a number added when that one is. @param {string} root @param {unknown} name */
