@@ -41,6 +41,22 @@ export function compoundFolder(/** @type {string | undefined} */ src) {
   return /^(parts\/[^/]+)\/film\.html$/.exec(beforeMark(src ?? '', '#'))?.[1] ?? null;
 }
 
+/** The inner group, outside partner ID and its expected link. A copy has no partners in the original film.
+ * @typedef {[string, string, string]} Peer */
+export const COMPOUND_PEERS = 'data-openfilm-compound-peers';
+
+/** An absent record belongs to an older project. Ignore malformed editor metadata.
+ * @param {Clip} clip @returns {Peer[] | null} */
+function peersOf(clip) {
+  const raw = clip.attrs?.[COMPOUND_PEERS];
+  if (raw == null) return null;
+  try {
+    const peers = JSON.parse(raw);
+    if (Array.isArray(peers)) return peers.filter(p => Array.isArray(p) && p.length === 3 && p.every(v => typeof v === 'string'));
+  } catch {}
+  return [];
+}
+
 /** A file's path as written in a film, made relative to a film `up` folders below (none: as it is). */
 const hasScheme = (/** @type {string} */ src) => /^[a-z][a-z0-9+.-]*:/i.test(src) || src.startsWith('/') || src.startsWith('#');
 
@@ -136,7 +152,13 @@ export function compoundOf(value, ids, ends, folder) {
   const own = Object.keys(keyframes).filter((name) => picked.some((p) => name.startsWith(`${p.clip.id}--`)));
   if (own.length) ops.push({ op: 'keyframes', set: Object.fromEntries(own.map((name) => [name, null])) });
   const name = folder.split('/').pop() ?? 'compound';
-  const clip = { src: `${folder}/film.html`, id: name };
+  // Remember only links that cross this boundary, including those of a compound nested inside it.
+  const links = new Set(picked.flatMap(({ clip }) => [clip.attrs?.['data-link'], ...(peersOf(clip) ?? []).map(p => p[2])]).filter(Boolean));
+  const peers = links.size ? value.tracks.flatMap(t => t.clips.flatMap(c => {
+    const link = c.attrs?.['data-link'];
+    return link && links.has(link) && !want.has(c.id) ? [[link, c.id, link]] : [];
+  })) : [];
+  const clip = { src: `${folder}/film.html`, id: name, ...(links.size ? { attrs: { [COMPOUND_PEERS]: JSON.stringify(peers) } } : {}) };
   ops.push(opened
     ? { op: 'insert', clip, at, track: { insert: first, ...silencedBy({ hidden, muted }) } }
     : { op: 'insert', clip, at, track: first });
@@ -177,7 +199,40 @@ export function dissolvedOf(value, id, film, folder, durations) {
   /* its film's seconds in one of this film's */
   const k = typeof outer.speed === 'number' && outer.speed > 0 ? outer.speed : 1;
   const round = (/** @type {number} */ n) => Math.round(n * 1000) / 1000;
-  const taken = value.tracks.flatMap((tr) => tr.clips.map((c) => c.id)).filter((x) => x !== id);
+  const remaining = new Map(value.tracks.flatMap((tr) => tr.clips.map((c) => [c.id, c.attrs?.['data-link']])));
+  remaining.delete(id);
+  const taken = [...remaining.keys()];
+  // A pasted film.html can occupy the original IDs before the first copy is broken apart.
+  // Only the original may rejoin a group left outside. Give other colliding groups fresh links.
+  const peers = peersOf(outer);
+  const outside = new Set(remaining.values());
+  /** @type {Map<string, string | null>} A group with one member may have a partner in an older project. */
+  const groups = new Map();
+  for (const track of film.tracks) for (const clip of track.clips) {
+    const link = clip.attrs?.['data-link'];
+    if (link) groups.set(link, groups.has(link) ? null : clip.id);
+  }
+  const takenLinks = new Set([...outside, ...groups.keys()]);
+  /** @type {Map<string, string>} */
+  const renamedLinks = new Map();
+  const joined = new Map();
+  for (const [link, partner, expected] of peers ?? []) {
+    if (remaining.get(partner) !== expected) continue;
+    renamedLinks.set(link, expected);
+    joined.set(partner, expected);
+  }
+  // Before partner records, the original was named for its folder and pasted copies for film.html.
+  const legacyOriginal = peers == null && (id === folder.split('/').pop() || !/^film(?:-\d+)?$/.test(id));
+  for (const [link, single] of groups) {
+    if (!outside.has(link) || renamedLinks.has(link)) continue;
+    if (legacyOriginal && single && remaining.get(single) !== link) continue;
+    let n = 2;
+    while (takenLinks.has(`${link}-${n}`)) n++;
+    renamedLinks.set(link, `${link}-${n}`);
+    takenLinks.add(`${link}-${n}`);
+  }
+  /** @type {Map<string, Clip>} */
+  const inserted = new Map();
 
   /** @type {Op[]} */
   const ops = [{ op: 'remove', clip: id }];
@@ -212,6 +267,10 @@ export function dissolvedOf(value, id, film, folder, durations) {
       if (start >= to || end <= from) continue;
       /** @type {Clip} */
       const clip = mapClipSources(/** @type {Clip} */ (structuredClone(inner)), src => srcOutOf(src, folder));
+      if (clip.attrs?.['data-link']) {
+        const link = clip.attrs['data-link'];
+        clip.attrs['data-link'] = renamedLinks.get(link) ?? link;
+      }
       /* cut where the clip's part starts and ends (in the file's own seconds) */
       const lo = Math.max(start, from);
       const hi = Math.min(end, to);
@@ -257,11 +316,25 @@ export function dissolvedOf(value, id, film, folder, durations) {
         if (next.some((entry, i) => entry !== entries[i])) clip.style = withAnimations(clip.style, next);
       }
       clip.id = name;
+      inserted.set(inner.id, clip);
       delete clip.at;
       ops.push(placed ? { op: 'insert', clip, at: when, track: row } : { op: 'insert', clip, at: when, track: { insert: row, ...silencedBy(value.tracks[t], track) } });
       placed = true;
     }
     if (placed) row++;
+  }
+  // Nested clips follow the partner actually inserted alongside them, even when its ID and link both changed.
+  for (const clip of inserted.values()) {
+    if (!compoundFolder(clip.src)) continue;
+    const nested = peersOf(clip);
+    if (!nested && legacyOriginal) continue;
+    const kept = (nested ?? []).flatMap(([link, partner, expected]) => {
+      const placed = inserted.get(partner);
+      const next = placed?.attrs?.['data-link'];
+      if (placed) return next && next === (renamedLinks.get(expected) ?? expected) ? [[link, placed.id, next]] : [];
+      return legacyOriginal || joined.get(partner) === expected ? [[link, partner, expected]] : [];
+    });
+    (clip.attrs ??= {})[COMPOUND_PEERS] = JSON.stringify(kept);
   }
   if (Object.keys(keyframes).length) ops.push({ op: 'keyframes', set: keyframes });
   return ops;
