@@ -60,7 +60,7 @@ test('whether there is an account to hear with is told without asking the servic
 
 test('a refusal is told by a code, never by the service\'s own words or the key', async () => {
   for (const [status, code, want] of [[401, 'key_revoked', 'signIn'], [402, 'insufficient_credits', 'credits'], [402, 'daily_limit', 'dailyLimit'], [429, 'free_limit', 'freeLimit'], [404, undefined, 'unavailable'],
-    [503, 'not_configured', 'unavailable'], [429, 'rate_limited', 'busy'], [503, 'upstream_error', 'busy'], [504, 'upstream_timeout', 'busy'], [400, 'invalid_request', 'failed'], [403, 'suspended', 'failed']]) {
+    [503, 'not_configured', 'unavailable'], [429, 'rate_limited', 'busy'], [503, 'upstream_error', 'down'], [504, 'upstream_timeout', 'down'], [400, 'invalid_request', 'failed'], [403, 'suspended', 'failed']]) {
     assert.equal(speechProblem(status, code), want);
     answer = async () => Response.json({ error: { code, message: 'ofk_mine is wrong' } }, { status });
     const said = await say();
@@ -72,7 +72,7 @@ test('a refusal is told by a code, never by the service\'s own words or the key'
   answer = async () => { throw new TypeError('fetch failed'); };
   assert.deepEqual([(await say()).status, (await say()).body.code], [502, 'offline']);
   answer = async () => { throw new DOMException('too long', 'TimeoutError'); };
-  assert.equal((await say()).body.code, 'busy');
+  assert.equal((await say()).body.code, 'down');
 });
 
 test('taken back by the person, the service is no longer asked', async () => {

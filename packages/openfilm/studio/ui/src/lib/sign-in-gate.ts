@@ -10,7 +10,7 @@
  */
 import * as React from 'react';
 
-export type SignInReason = 'publish' | 'like' | 'comment' | 'follow' | 'report' | 'join';
+export type SignInReason = 'publish' | 'like' | 'comment' | 'follow' | 'report' | 'join' | 'community' | 'group';
 
 export interface SignInAsk {
   reason: SignInReason;
@@ -62,6 +62,11 @@ export function requireAccount(reason: SignInReason, then?: () => void, options:
   if (signedInNow()) return true;
   askSignIn(reason, { ...options, then });
   return false;
+}
+
+/** `run` at once for one signed in; for one who is not, the window asks and it runs once they are. */
+export function withAccount(reason: SignInReason, run: () => void): void {
+  if (requireAccount(reason, run)) run();
 }
 
 /** What failed was the service asking for a sign-in (code `sign-in`): the window asks, `then` tried again once they are, and true. */

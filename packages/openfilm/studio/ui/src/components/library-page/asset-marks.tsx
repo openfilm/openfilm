@@ -2,6 +2,9 @@
  * The marks of what is in Assets, as the sidebar lists it (components/LibraryNavigation): one hand for all of them, a
  * 24 px grid and round strokes of one weight, so the three groups and everything under them read as one tree.
  */
+import { isMaterialKind, type Material } from '../../i18n/materials';
+import { CategoryIcon } from '../library/icons';
+
 const STROKE = 1.65;
 /** A point drawn as a stroke of no length. */
 const DOT = 2.4;
@@ -22,17 +25,8 @@ const MARKS = {
   place: [box(3, 4.4, 18, 15.2, 3.4) + 'M5.8 16.6l4.2-4.8 3 3.2 2-2 3.2 3.4M15.9 8.9h.01'],
   object: ['M10.9 3.1 4.7 6.7a2 2 0 0 0-1 1.7v7.2a2 2 0 0 0 1 1.7l6.2 3.6a2.2 2.2 0 0 0 2.2 0l6.2-3.6a2 2 0 0 0 1-1.7V8.4a2 2 0 0 0-1-1.7l-6.2-3.6a2.2 2.2 0 0 0-2.2 0ZM4.6 7.9 12 12.1l7.4-4.2M12 12.1v8.4'],
   product: ['M6.7 7.6h10.6a1.9 1.9 0 0 1 1.9 1.7l.8 8.6a2.6 2.6 0 0 1-2.6 2.9H6.6A2.6 2.6 0 0 1 4 17.9l.8-8.6a1.9 1.9 0 0 1 1.9-1.7ZM8.8 11.2a3.2 3.2 0 0 0 6.4 0M8.6 7.4V6.6a3.4 3.4 0 0 1 6.8 0v.8'],
-  brand: [circle(12, 12, 8.8) + 'M9.6 16V8.2h2.9a2.4 2.4 0 0 1 0 4.8H9.6M12.4 13l2.3 3'],
   style: ['M12 3.2c-5 0-9 3.9-9 8.8s4 8.8 9 8.8c.9 0 1.6-.7 1.6-1.6 0-.4-.2-.8-.4-1.1-.3-.3-.4-.6-.4-1 0-.9.7-1.6 1.6-1.6h1.9c2.6 0 4.7-2.1 4.7-4.7 0-4.2-4.1-7.6-9-7.6Z', 'M7.4 12.4h.01M9.2 8h.01M14 7.4h.01M17.4 10.4h.01'],
   other: [circle(12, 12, 8.8), 'M8 12h.01M12 12h.01M16 12h.01'],
-  template: [box(3, 3.9, 18, 16.2, 3) + 'M13 4v16M13 12h8'],
-  text: ['M5 7.4V5h14v2.4M12 5v14M9 19h6'],
-  music: [circle(7.2, 17.4, 3) + circle(17.4, 15.4, 3) + 'M10.2 17.4V6.4l10.2-2.2v11.2'],
-  sound: ['M4 10.2v3.6M8 7v10M12 9.4v5.2M16 4.8v14.4M20 10.2v3.6'],
-  sticker: ['M20.4 12.6V7A3.4 3.4 0 0 0 17 3.6H7A3.4 3.4 0 0 0 3.6 7v10A3.4 3.4 0 0 0 7 20.4h5.6ZM12.8 20c0-4 3.2-7.2 7.2-7.2M8.6 9v.4M13 9v.4M8.2 13c.9 1 2.3 1.3 3.5.8'],
-  effect: ['M9.8 3.2 11.8 8a1 1 0 0 0 .5.5l4.8 2-4.8 2a1 1 0 0 0-.5.5l-2 4.8-2-4.8a1 1 0 0 0-.5-.5l-4.8-2 4.8-2A1 1 0 0 0 7.8 8ZM17.6 14.2l1 2.4 2.4 1-2.4 1-1 2.4-1-2.4-2.4-1 2.4-1Z'],
-  transition: ['M5.6 5.2h8L10 18.8H5.6A2.6 2.6 0 0 1 3 16.2V7.8a2.6 2.6 0 0 1 2.6-2.6ZM16.8 5.2h1.6A2.6 2.6 0 0 1 21 7.8v8.4a2.6 2.6 0 0 1-2.6 2.6h-5.2'],
-  filter: [circle(12, 8.6, 5) + circle(8.2, 15, 5) + circle(15.8, 15, 5)],
 } as const satisfies Record<string, readonly [string, string?]>;
 
 /* ── beside one's files (FolderColumn): a 16 pt grid, one thin round stroke ── */
@@ -61,10 +55,11 @@ export function ColumnMark({ name, size = 16, color, id }: { name: ColumnMarkNam
   );
 }
 
-export type AssetMarkName = keyof typeof MARKS;
-export const isAssetMark = (name: string): name is AssetMarkName => name in MARKS;
+export type AssetMarkName = keyof typeof MARKS | Material | 'brand';
+export const isAssetMark = (name: string): name is AssetMarkName => name in MARKS || name === 'brand' || isMaterialKind(name);
 
 export function AssetMark({ name, size = 16 }: { name: AssetMarkName; size?: number }) {
+  if (name === 'brand' || isMaterialKind(name)) return <CategoryIcon id={name} on={false} size={size} />;
   const [lines, points]: readonly [string, string?] = MARKS[name];
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

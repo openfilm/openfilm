@@ -1,19 +1,6 @@
-/**
- * The Community's sub-stores (River, 2026-12-07: each kind a sub-store of its own, free to have a style of its own):
- * each kind's front page, laid out as people choose that kind, on one skeleton (picked, by use, the most used, all).
- * Every part has a least number of things to show: with fewer it is not drawn, and what it would hold is in All.
- *
- *   CreatorsFront people: a maker is chosen by who they are and what they made, so each is a small page of theirs
- *                 (their background, picture, words, a few works) to follow from where it is; Admin's maker large;
- *                 by what they make (worked out from their works)
- * (The assets' front, a gallery, is library/CommunityAssets AssetsGallery. The plugins and the skills are plain lists
- * while there are few of them: River, 2026-12-07: back to their first version, as there are too few for a store yet.)
- *
- * What there is and what each does is the Community pane's (library/PluginsPane), handed in as what is shown. A store's
- * search and Publish are its page's own (StoreTools), never the window's bar.
- */
+/** Creators featured in the community, with searchable profiles and samples of their work. */
 import * as React from 'react';
-import { BookOpen, ChevronRight, UserRoundPlus, Sparkles, Upload } from 'lucide-react';
+import { BookOpen, UserRoundPlus, Sparkles, Upload } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { byOpenFilm, makerName } from '@/lib/library';
 import { matchesMaker, usePublicMaker } from '@/lib/community-profiles';
@@ -27,34 +14,7 @@ import { Own, opener } from './CommunityViews';
 import home from './CommunityHome.module.css';
 import styles from './CommunityStores.module.css';
 
-/** A store's page: its name large with what it is, then its parts. */
-export function StorePage({ title, note, aside, data, children }: { title: string; note?: string | undefined; aside?: React.ReactNode; data: string; children: React.ReactNode }) {
-  return (
-    <div className={`${home.page} ${styles.page}`} data-community-scroll="" data-community-store={data}>
-      <div className={home.column}>
-        <CommunityPageHead title={title} note={note} aside={aside} />
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/** A part of a store: its name, a word after it, the way to all of it at the right. */
-export function StoreBlock({ title, note, all, data, children }: { title: string; note?: string | undefined; all?: { label: string; run: () => void } | undefined; data: string; children: React.ReactNode }) {
-  return (
-    <section className={styles.block} data-store-block={data}>
-      <header className={styles.blockHead}>
-        <h2>{title}</h2>
-        {note ? <span>{note}</span> : null}
-        {all ? <button type="button" className={styles.all} onClick={all.run}>{all.label}<ChevronRight size={14} aria-hidden /></button> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-/** The way to make one of a store's kind, at its foot: what it takes, the guide and Publish. */
-export function MakeBand({ icon, title, text, docs, publish }: { icon: React.ReactNode; title: string; text: string; docs: { label: string; run: () => void }; publish: { label: string; run: () => void } }) {
+function MakeBand({ icon, title, text, docs, publish }: { icon: React.ReactNode; title: string; text: string; docs: { label: string; run: () => void }; publish: { label: string; run: () => void } }) {
   return (
     <section className={styles.make} data-store-make="">
       <span className={styles.makeMark}>{icon}</span>
@@ -154,7 +114,7 @@ function MakerSpot({ maker, pill, say, onMaker }: { maker: MakerShown; pill: str
 }
 
 /** A maker's small page: their background, picture, name, words (none written: none), counts, follow; three works. */
-export function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
+function MakerCard({ maker, say, onMaker }: { maker: MakerShown; say: (text: string) => void; onMaker: (name: string) => void }) {
   const t = useT();
   const profile = usePublicMaker(maker.name);
   const handle = profile?.name ?? maker.name;
@@ -216,18 +176,21 @@ export function CreatorsFront({ title, note, field, searchLabel, search, makers,
   const ordered = kind === 'all' ? listed : [...listed].sort((a, b) => (b.kinds.find((k) => k.kind === kind)?.n ?? 0) - (a.kinds.find((k) => k.kind === kind)?.n ?? 0));
   const grid = ordered.filter((m) => !spotOn || m.name !== spot.name);
   return (
-    <StorePage title={title} note={note} data="creators">
-      {spotOn ? <MakerSpot maker={spot} pill={t('stores.makerPick')} say={say} onMaker={onMaker} /> : null}
-      <StoreBar className={styles.makerTabs} label={title} chips={tabs} chosen={kind} panel={panel} onChip={(key) => { setKind(key); setShown(MAKERS_SHOWN); }}
-        {...(field ? { search: field } : {})} {...(searchLabel ? { searchLabel } : {})} />
-      <div id={panel} role="tabpanel" tabIndex={-1}>
-        {grid.length ? <div className={styles.makers}>{grid.slice(0, shown).map((m) => <MakerCard key={m.name} maker={m} say={say} onMaker={onMaker} />)}</div>
-          : <p className={styles.noneFound}>{t('stores.noneFound').replace('{q}', search.trim())}</p>}
-        {grid.length > shown ? (
-          <div className={styles.moreMakers}><button type="button" className={styles.quiet} onClick={() => setShown((n) => n + MAKERS_SHOWN)}>{t('communityHome.peopleMore')}</button></div>
-        ) : null}
+    <div className={`${home.page} ${styles.page}`} data-community-scroll="" data-community-store="creators">
+      <div className={home.column}>
+        <CommunityPageHead title={title} note={note} />
+        {spotOn ? <MakerSpot maker={spot} pill={t('stores.makerPick')} say={say} onMaker={onMaker} /> : null}
+        <StoreBar className={styles.makerTabs} label={title} chips={tabs} chosen={kind} panel={panel} onChip={(key) => { setKind(key); setShown(MAKERS_SHOWN); }}
+          {...(field ? { search: field } : {})} {...(searchLabel ? { searchLabel } : {})} />
+        <div id={panel} role="tabpanel" tabIndex={-1}>
+          {grid.length ? <div className={styles.makers}>{grid.slice(0, shown).map((m) => <MakerCard key={m.name} maker={m} say={say} onMaker={onMaker} />)}</div>
+            : <p className={styles.noneFound}>{t('stores.noneFound').replace('{q}', search.trim())}</p>}
+          {grid.length > shown ? (
+            <div className={styles.moreMakers}><button type="button" className={styles.quiet} onClick={() => setShown((n) => n + MAKERS_SHOWN)}>{t('communityHome.peopleMore')}</button></div>
+          ) : null}
+        </div>
+        <MakeBand icon={<UserRoundPlus size={18} aria-hidden />} title={make.title} text={make.text} docs={make.docs} publish={make.publish} />
       </div>
-      <MakeBand icon={<UserRoundPlus size={18} aria-hidden />} title={make.title} text={make.text} docs={make.docs} publish={make.publish} />
-    </StorePage>
+    </div>
   );
 }

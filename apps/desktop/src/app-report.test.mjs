@@ -34,6 +34,11 @@ test('the report: the app, then each agent, the own-key one without a program', 
   assert.match(text, /PATH from +login shell/);
   assert.match(text, /✓ Codex +ready · 0\.163\.0 · ~\/bin\/codex/);
   assert.match(text, /– Own key +key$/);
+  assert.doesNotMatch(text, /Sound/);
+  const heard = appReport({
+    version: '0.6.2', flavor: 'release', packaged: true, electron: '45.4.1', pathSource: 'system', sound: '100%, channels -18.0 dB / -18.0 dB', agents: [], versions: {},
+  });
+  assert.match(heard, /\n  Sound          100%, channels -18\.0 dB \/ -18\.0 dB\n/);
 });
 
 test('gathering asks --version of the agents found, and only those', async () => {

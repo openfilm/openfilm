@@ -49,16 +49,17 @@ export const feedApi = {
   },
 };
 
-/* how many there are in all of each, and how many of the newest the index carries; none while it carries them all */
-let totals: { films?: number; posts?: number; head: number } = { head: 0 };
+/* The two requests finish independently. An unpaged index must not clear the other one's cursor. */
+let totals: Partial<Record<FeedKind, { total: number; head: number }>> = {};
 
 /**
  * What Studio said of how many there are past the index (`more` beside the films or the posts it gave): kept, so the
  * lists know there is more to read. @param more `{ films?, posts?, head }`, absent while the index carries them all
  */
 export function heardTotals(kind: FeedKind, more: { films?: number; posts?: number; head?: number } | null | undefined): void {
-  const total = kind === 'films' ? more?.films : more?.posts;
-  totals = { ...totals, [kind]: typeof total === 'number' ? total : undefined, head: more?.head ?? (more ? totals.head : 0) };
+  const total = more?.[kind];
+  if (typeof total === 'number') totals[kind] = { total, head: more?.head ?? totals[kind]?.head ?? 0 };
+  else delete totals[kind];
   heard.add(kind);
   /* a maker's page opened before it was known */
   for (const key of [...waitingOwners]) {
@@ -73,7 +74,10 @@ const heard = new Set<FeedKind>();
 const waitingOwners = new Set<string>();
 
 /** Whether there are more of `kind` than the index carries. */
-export const pastHead = (kind: FeedKind): boolean => totals.head > 0 && (totals[kind] ?? 0) > totals.head;
+export function pastHead(kind: FeedKind): boolean {
+  const index = totals[kind];
+  return !!index && index.head > 0 && index.total > index.head;
+}
 
 /* those read past the head, by key, for every list */
 const extra = { films: new Map<string, Example>(), posts: new Map<string, CommunityTutorial>() };
@@ -112,7 +116,7 @@ export const filmsLeft = (): boolean => pastHead('films') && filmsCursor !== 'en
 export function moreFilms(): Promise<void> {
   if (!filmsLeft()) return Promise.resolve();
   const started = generation;
-  filmsReading ??= feedApi.page<Example>({ kind: 'films', sort: 'new', cursor: filmsCursor ?? String(totals.head), limit: 30 })
+  filmsReading ??= feedApi.page<Example>({ kind: 'films', sort: 'new', cursor: filmsCursor ?? String(totals.films!.head), limit: 30 })
     .then((page) => {
       if (generation !== started) return;
       filmsCursor = page.next ?? 'end';
@@ -233,7 +237,7 @@ export function useNearEnd(fn: () => void, on: boolean, count: number): React.Re
 
 /** For tests: everything kept here forgotten. */
 export function forgetFeed(): void {
-  totals = { head: 0 };
+  totals = {};
   heard.clear();
   waitingOwners.clear();
   extra.films.clear();

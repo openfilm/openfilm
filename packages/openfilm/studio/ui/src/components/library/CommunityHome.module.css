@@ -8,52 +8,10 @@
 .column { width: 100%; max-width: 2260px; margin-inline: auto; padding: 4px 32px 72px; container: community / inline-size; }
 .ellipsis { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* what could not be read, under the row of places, clear of it (the row's box ends 12 px over what follows:
-   CommunityFrame .lead); nothing to say, no room taken */
-.notes:not(:empty) { margin-top: 24px; }
-
-/* Each directory opens from its heading. */
-.shelf { margin-top: 40px; }
-.shelf > header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin-bottom: 14px; }
-/* what can be done with what is on it, after its name, quieter */
-.shelf > header:has(> .shelfNote) { gap: 2px 12px; }
-.shelfNote { margin: 0; color: var(--text-faint); font-size: 13px; line-height: 24px; }
-.shelf h2 { margin: 0; font-size: 17px; font-weight: 600; line-height: 24px; color: var(--text); }
-.shelfLink { display: inline-flex; align-items: center; gap: 5px; padding: 4px 0; border-radius: 4px; }
-.shelfLink svg { color: var(--text-muted); transition: transform .15s ease; }
-.shelfLink:hover svg { transform: translateX(2px); color: var(--text); }
-.shelfLink:focus-visible, .browseTags button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.browseTags { display: flex; align-items: center; max-width: 100%; }
-.browseTags button { flex: none; white-space: nowrap; color: var(--text-muted); font-size: 13px; }
-.browseTags button:hover { background: var(--bg-hover); color: var(--text); }
-.browseTags button[aria-selected='true'] { color: var(--text); font-weight: 600; }
-.shelfEmpty { margin: 0; padding: 18px 0; color: var(--text-muted); font-size: 13px; }
-.filmToolbar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px 24px; margin-bottom: 30px; }
-.browseTags { flex: 1 1 280px; flex-wrap: wrap; gap: 8px; }
-.browseTags button, .filmMenus :global(.side-page-menu-button) { height: 32px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: 6px; }
-.browseTags button[aria-selected='true'] { background: var(--bg-pressed); }
-/* a tab's name and how many it has: apart, the number quieter (as the assets' kinds read: 全部 1,224) */
-.browseTags button { display: inline-flex; align-items: center; gap: 6px; }
-.browseTags .searchTabCount { color: var(--text-faint); font-size: 12px; }
-.browseTags button[aria-selected='true'] .searchTabCount { color: var(--text-muted); }
-.filmMenus { display: flex; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; }
-/* one row of guides on the first page: four, two where the window is narrow */
-.gridTutorialsRow { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 18px 14px; }
-@container (max-width: 760px) { .gridTutorialsRow { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.gridTutorialsWide { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 28px 20px; }
-.guideColumn { padding-top: 36px; }
-.guideFilm { max-width: 760px; margin-top: 24px; }
-.guideBody { margin-top: 26px; }
-.gridTutorialsWide .coverTile { width: 76px; height: 76px; border-radius: 22px; }
-.gridTutorialsWide .coverRings { width: 140px; height: 140px; }
 .gridFilms { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 20px 16px; }
 .gridPosts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 16px; }
-.gridMakers { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); gap: 16px; }
-.gridRows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 420px), 1fr)); gap: 12px 36px; }
-.shelf:has(> .gridRows, > .shelfRow > .gridRows) > header { margin-bottom: 6px; }
-.gridCreators { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 176px), 1fr)); gap: 14px; }
-/* a shelf of the first page in one row that scrolls sideways (CommunityShelf ShelfRow): as many across as its grid shows,
-   the rest past its edge; room kept round the cards so a focus ring or a lifted card is not cut off */
+
+/* FilmStrip supplies its grid and the number of film covers per row. */
 .shelfRow { position: relative; }
 .shelfScroll {
   --across: 4; --gap-x: 16px;
@@ -64,15 +22,6 @@
 }
 .shelfScroll::-webkit-scrollbar { display: none; }
 .shelfScroll > * { scroll-snap-align: start; min-width: 0; }
-.shelfScroll.gridTutorialsRow { --gap-x: 14px; }
-.shelfScroll.gridPosts { --across: 3; }
-@container community (max-width: 1000px) { .shelfScroll { --across: 3; } .shelfScroll.gridPosts { --across: 2; } }
-@container community (max-width: 760px) { .shelfScroll, .shelfScroll.gridPosts { --across: 2; } }
-@container community (min-width: 1250px) { .shelfScroll.gridPosts { --across: 4; } }
-/* a wider window shows more across up to a point, then larger cards, as video sites do: a film's card about 270–380
-   wide and at most five across (River, 2026-12-06: as many as the width takes, then: full screen, too many cards across
-   is too much to take in) */
-@container community (min-width: 1400px) { .shelfScroll { --across: 5; } }
 .shelfArrow {
   position: absolute; top: var(--arrow-at, 50%); z-index: 3; display: grid; place-items: center; width: 36px; height: 36px;
   transform: translateY(-50%); border-radius: 50%; background: var(--bg-raised, var(--bg-panel)); color: var(--text);
@@ -83,13 +32,6 @@
 .shelfRow:hover .shelfArrow, .shelfArrow:focus-visible { opacity: 1; }
 .shelfArrow:hover { background: var(--bg-hover); }
 @media (hover: none) { .shelfArrow { opacity: 1; } }
-/* the first page's places while what orders it is read: shown only after a moment */
-.shelfWaiting, .shelfReading { animation: waitingShown 0s linear .3s both; }
-.shelfReading > span { height: 72px; border-radius: 12px; background: var(--bg-field); }
-@keyframes waitingShown { from { visibility: hidden; } to { visibility: visible; } }
-.waitingTitle { display: block; width: 96px; height: 18px; margin-bottom: 16px; border-radius: 6px; background: var(--bg-field); }
-.waitingCards { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.waitingCard { aspect-ratio: 16 / 9; border-radius: 12px; background: var(--bg-field); }
 
 .searchColumn { padding-block-start: 26px; }
 .searchColumn > [data-community-page-head] { padding: 0 0 18px; }
@@ -107,99 +49,9 @@
 .searchElsewhere button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .searchPanel:focus-visible { outline: 1px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
 .searchCreators { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 232px), 1fr)); gap: 14px; }
-.categoryCapsules { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 18px; }
-.categoryCapsules button { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 0 11px; border: 1px solid var(--frame-line); border-radius: 999px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
-.categoryCapsules button:hover { background: var(--bg-hover); color: var(--text); }
-.categoryCapsules button[aria-selected='true'] { border-color: color-mix(in srgb, var(--accent) 42%, var(--frame-line)); background: color-mix(in srgb, var(--accent) 10%, var(--bg-panel)); color: var(--text); }
-.categoryCapsules button:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
-.filmCard { display: flex; flex-direction: column; width: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3.5%, var(--bg-panel)); text-align: start; outline: none; transition: border-color .15s, background .15s; }
-.filmCard:hover { border-color: var(--border-strong); background: var(--bg-hover); }
-.filmCard:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
-.filmCardInfo { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 11px 12px; border-top: 1px solid var(--frame-line); }
-.filmCardMark { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 5px; background: color-mix(in srgb, var(--accent) 12%, var(--bg-field)); color: var(--accent); }
-.filmCardTitle { display: block; color: var(--text); font-size: 13.5px; line-height: 19px; font-weight: 600; }
-.filmCardMeta { display: flex; align-items: center; gap: 7px; min-width: 0; margin-top: 2px; color: var(--text-muted); font-size: 12px; line-height: 17px; }
-
-/* Tutorial covers */
-.tutorial { display: flex; flex-direction: column; gap: 10px; min-width: 0; text-align: start; color: inherit; text-decoration: none; }
-.tutorial:hover { color: inherit; }
-.tutorialFrame { position: relative; display: block; overflow: hidden; aspect-ratio: 16 / 9; border: 1px solid var(--frame-line); border-radius: 12px; background: color-mix(in srgb, var(--text) 4%, #121215); transition: border-color .15s ease; }
-.guideThumbnail { width: 100%; height: 100%; object-fit: cover; }
-.tutorial:hover .tutorialFrame { border-color: color-mix(in srgb, var(--text) 28%, transparent); }
-.tutorial:focus-visible .tutorialFrame { outline: 2px solid var(--accent); outline-offset: 2px; }
-.caption { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 0 2px; }
-.title { overflow: hidden; color: var(--text); font-size: 13.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.meta { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--text-faint); font-size: 12px; white-space: nowrap; }
 .byline { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
 .maker { display: inline-grid; flex: none; place-items: center; border-radius: 50%; font-weight: 700; line-height: 1; }
-.level { padding: 0 6px; border-radius: 4px; background: var(--bg-field); color: var(--text-muted); font-size: 11px; line-height: 18px; }
-
-/* a tutorial's picture: its mark on a stage of its colour, rings round it, its number in the corner */
-.cover {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
-  background:
-    radial-gradient(70% 80% at 50% 115%, color-mix(in srgb, var(--accent) 42%, transparent), transparent 72%),
-    linear-gradient(180deg, color-mix(in srgb, var(--accent) 8%, #131315), color-mix(in srgb, var(--accent) 20%, #131315));
-}
-.cover::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image: radial-gradient(rgba(255, 255, 255, .13) 1px, transparent 1.2px);
-  background-size: 14px 14px;
-  -webkit-mask-image: radial-gradient(55% 75% at 50% 50%, #000, transparent);
-  mask-image: radial-gradient(55% 75% at 50% 50%, #000, transparent);
-}
-.coverRings {
-  position: absolute;
-  width: 112px;
-  height: 112px;
-  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
-  border-radius: 50%;
-  box-shadow: 0 0 0 26px color-mix(in srgb, var(--accent) 5%, transparent), 0 0 0 27px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-.coverTile {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 62px;
-  height: 62px;
-  border-radius: 18px;
-  background: linear-gradient(160deg, color-mix(in srgb, var(--accent) 72%, #fff), var(--accent) 58%);
-  color: var(--on-accent);
-  box-shadow: 0 14px 34px -8px color-mix(in srgb, var(--accent) 75%, transparent), inset 0 1px 0 rgba(255, 255, 255, .45);
-  transition: transform .3s cubic-bezier(.2, .8, .2, 1);
-}
-.tutorial:hover .coverTile { transform: translateY(-3px) scale(1.04); }
-.coverNum { position: absolute; left: 13px; top: 11px; color: rgba(255, 255, 255, .5); font: 600 11px/1 ui-monospace, 'SF Mono', Menlo, monospace; letter-spacing: .08em; }
-
-/* Grouped asset and sound previews. */
-.panels { display: flex; flex-wrap: wrap; gap: 16px; }
-.panel { position: relative; display: flex; flex-direction: column; min-width: 0; height: 236px; padding: 22px 24px; overflow: hidden; border-radius: 16px; text-align: start; transition: filter .2s ease; }
-.panel:hover { filter: brightness(1.08); }
-.panel:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.assetFallback { position: absolute; right: 14%; bottom: 24%; color: #aabbdc; }
-.panelAssets { flex: 2 1 460px; background: #2f3a55; }
-.panelMusic { flex: 1 1 280px; background: #4a2a1c; }
-.panelTitle { color: #f4f6ff; font-size: 14px; font-weight: 600; }
-.stickers { position: absolute; left: 34%; right: -20px; bottom: 22px; display: flex; flex-direction: column; gap: 10px; }
-.stickers > span { display: flex; gap: 10px; }
-.stickers > span + span { margin-left: -30px; }
-.sticker { position: relative; flex: none; width: 54px; height: 54px; overflow: hidden; border-radius: 13px; background: rgba(255, 255, 255, .1); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
-.trackBack { position: absolute; left: 50%; bottom: 46px; width: 240px; height: 76px; border-radius: 14px; background: #e3cbb8; opacity: .55; transform: translateX(-46%) rotate(-5deg); }
-.track { position: absolute; left: 50%; bottom: 30px; display: flex; flex-direction: column; gap: 10px; width: 252px; padding: 14px; border-radius: 14px; background: #f6ebe2; box-shadow: 0 12px 30px rgba(0, 0, 0, .35); transform: translateX(-50%); }
-.trackHead { display: flex; align-items: center; gap: 10px; }
-.trackHead b { display: block; max-width: 170px; overflow: hidden; color: #2a140b; font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.trackHead small { display: block; color: #6b4a3a; font-size: 11px; }
-.trackPlay { display: grid; flex: none; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: #2a140b; color: #f6ebe2; }
-.wave { display: flex; align-items: center; gap: 3px; height: 26px; }
-.wave i { flex: 1; border-radius: 2px; background: #c9a995; }
-.wave i[data-played] { background: #2a140b; }
 
 /* a maker */
 .creator { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 68px; padding: 12px; border: 1px solid var(--frame-line); border-radius: 10px; text-align: start; transition: background .15s ease, border-color .15s ease; }
@@ -208,11 +60,6 @@
 .creatorIdentity { display: grid; gap: 2px; min-width: 0; }
 .creatorName { display: block; min-width: 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
 .creatorHandle { overflow: hidden; color: var(--text-muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
-
-/* buttons of these pages */
-.ghost { height: 30px; padding: 0 12px; border: 1px solid var(--frame-line); border-radius: 7px; color: var(--text); font-size: 12.5px; white-space: nowrap; }
-.ghost:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-.ghost:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* a maker's page, as a social profile: a band, their picture over its edge and what one does there at the right, who they
    are, their counts, then tabs over their works; one column down the middle of the page */
@@ -278,7 +125,7 @@
 .aboutLinks a:hover, .aboutLinks li > button:hover { background: var(--bg-hover); }
 .aboutLinks a > span, .aboutLinks li > button > span { display: flex; flex: 1; min-width: 0; flex-direction: column; }
 .copyMark { flex: none; color: var(--text-muted); }
-.aboutSaid { color: var(--text-muted); font-size: 13px; }
+
 .aboutLinks b { color: var(--text); font-size: 14px; font-weight: 600; }
 .aboutLinks a > span > span, .aboutLinks li > button > span > span { overflow: hidden; color: var(--accent); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .aboutLinks li > button > span > span { color: var(--text-muted); }
@@ -291,10 +138,6 @@
 .makerBio { max-width: 680px; margin: 8px 0 0; color: var(--text-muted); font-size: 14.5px; line-height: 1.6; overflow-wrap: anywhere; white-space: pre-line; }
 .profileFill { display: inline-flex; align-items: center; gap: 5px; margin: 12px 0 0; color: var(--text-muted); font-size: 13.5px; }
 .profileFill:hover { color: var(--text); }
-.socialChips { display: flex; flex-wrap: wrap; gap: 8px; margin: 16px 0 0; padding: 0; list-style: none; }
-.socialChip { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px 0 6px; border: 1px solid var(--frame-line); border-radius: 999px; color: var(--text); font-size: 13px; font-weight: 500; transition: background .15s ease, border-color .15s ease; }
-.socialChip:hover { border-color: color-mix(in srgb, var(--text) 28%, transparent); background: var(--bg-hover); }
-.socialChip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* followers and following open who they are */
 
 /* who follows a maker, whom they follow: over their page */
@@ -369,11 +212,7 @@
 .profileTabs button[aria-selected='true'] > span::after { position: absolute; bottom: 0; left: 50%; width: max(100%, 40px); height: 4px; transform: translateX(-50%); border-radius: 999px; background: var(--accent); content: ''; }
 .profileTabs button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .profileBody { padding: 22px 4px 0; }
-.profileBody .makerKinds { margin-bottom: 18px; }
-.makerKinds { display: flex; flex-wrap: wrap; gap: 4px; }
-.makerKinds button { height: 28px; padding: 0 11px; border-radius: 7px; color: var(--text-muted); font-size: 12.5px; }
-.makerKinds button:hover { color: var(--text); background: var(--bg-hover); }
-.makerKinds button[aria-selected='true'] { color: var(--text); background: color-mix(in srgb, var(--text) 10%, transparent); }
+
 .resources { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 20px; }
 /* a profile's works: films and assets in picture cards, plugins and skills in rows */
 .vcard { display: flex; flex-direction: column; min-width: 0; overflow: hidden; border: 1px solid var(--frame-line); border-radius: 12px; background: color-mix(in srgb, var(--text) 3%, transparent); color: inherit; text-align: start; transition: border-color .15s ease; }
@@ -410,10 +249,6 @@
 .profileEmpty { display: flex; flex-direction: column; align-items: center; gap: 14px; margin: 24px 0; padding: 48px 24px; border: 1px dashed color-mix(in srgb, var(--text) 16%, transparent); border-radius: 16px; color: var(--text-muted); font-size: 14px; line-height: 1.55; text-align: center; }
 .profileEmpty p { max-width: 420px; margin: 0; }
 .profileEmptyMark { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text); }
-/* one's own page: sharing something new, at the end of the tabs */
-.profilePublish { display: inline-flex; align-items: center; gap: 6px; height: 32px; margin-left: auto; padding: 0 14px; border-radius: 999px; background: #0d99ff; color: #fff; font-size: 13px; font-weight: 600; }
-.profilePublish:hover { background: #0b8ae6; }
-.profilePublish:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* one's own page, written */
 .makerEditor { display: flex; flex-direction: column; gap: 12px; max-width: 520px; margin-top: 16px; }
 .makerEditor h2 { margin: 0 0 4px; color: var(--text); font-size: 15px; font-weight: 600; }
@@ -423,13 +258,6 @@
 .makerField input:focus, .makerField textarea:focus { border-color: color-mix(in srgb, var(--text) 38%, transparent); }
 .makerAt { display: flex; align-items: center; gap: 1px; padding-left: 9px; border: 1px solid color-mix(in srgb, var(--text) 16%, transparent); border-radius: 7px; color: var(--text-muted); font-size: 13px; }
 .makerAt input { border: 0; padding-left: 1px; }
-.makerNote { margin: -4px 0 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.5; }
-/* the bands to choose from: a small one of each */
-.bannerPicks { display: flex; flex-wrap: wrap; gap: 8px; }
-.bannerPick { width: 52px; height: 30px; border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 7px; }
-.bannerPick:hover { border-color: color-mix(in srgb, var(--text) 36%, transparent); }
-.bannerPick[aria-checked='true'] { outline: 2px solid var(--accent); outline-offset: 2px; }
-.bannerPick:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .makerEditorActions { display: flex; gap: 8px; margin-top: 4px; }
 @media (max-width: 860px) {
   .profile { padding: 16px 20px 56px; }
@@ -444,3 +272,24 @@
 .verifiedButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .verifiedCard { position: absolute; top: calc(100% + 8px); left: 50%; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: 300px; padding: 14px 16px; transform: translateX(-50%); border: 1px solid var(--menu-border); border-radius: 14px; background: var(--menu-bg); box-shadow: var(--menu-shadow); color: var(--text-muted); font-size: 13.5px; font-weight: 400; letter-spacing: 0; line-height: 1.5; text-align: start; white-space: normal; }
 .verifiedCard b { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; font-weight: 700; }
+
+/* Keep the entire collection beside the works. On smaller surfaces the same shelf wraps below the biography. */
+.profile:has([data-creator-badges]) { container: creator / inline-size; max-width: 1300px; }
+@container creator (min-width: 840px) {
+  .profileTop { grid-column: 1 / -1; }
+  .profileBand { aspect-ratio: 5.5 / 1; }
+  .profileWho { grid-column: 1; grid-row: 2 / span 2; min-width: 0; padding: 8px 0 0 8px; overflow-wrap: anywhere; }
+  .profileStats { gap: 8px 16px; font-size: 14px; }
+  .profileTabs, .profileBody { grid-column: 2; min-width: 0; margin-top: 0; }
+  .profileBody { container: works / inline-size; }
+  .profileTabs button[role='tab'] { padding-inline: 13px; }
+}
+.profile:has([data-creator-badges]) { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto 1fr; align-items: start; }
+.page:has(> .profile [data-creator-badges]) { container: creator-page / inline-size; }
+@container creator-page (min-width: 912px) {
+  .profile:has([data-creator-badges]) { grid-template-columns: minmax(246px,26%) minmax(0,1fr); column-gap: clamp(28px,4cqi,56px); }
+}
+@container works (max-width: 650px) {
+  .resources, .creatorPosts { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+  .rows { grid-template-columns: minmax(0,1fr); }
+}

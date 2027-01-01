@@ -53,6 +53,21 @@ test('probeSource: standard JSON unchanged, ANOMALY tail gives the exact same So
   assert.deepEqual(await probeSource('/virtual/clip.mp4'), clean);
 });
 
+test('only ordinary VP9 can use an 8-bit draft copy, including when WebM alpha is a tag', async (t) => {
+  const color = { color_range: 'tv', color_primaries: 'bt709', color_space: 'bt709', color_transfer: 'bt709' };
+  const video = { codec_type: 'video', codec_name: 'vp9', width: 2560, height: 1440, pix_fmt: 'yuv420p', ...color };
+  let change = {};
+  mockFfprobeSpawn(t, () => ({ stdout: JSON.stringify({ streams: [{ ...video, ...change }] }) }));
+  for (const display of [false, true]) {
+    change = {};
+    assert.deepEqual((await probeSource('/p/clip.webm', display)).draftH264, color);
+    for (change of [{ tags: { ALPHA_MODE: '1' } }, { pix_fmt: 'yuva420p' }, { pix_fmt: 'yuv420p10le' },
+      { color_transfer: 'smpte2084' }, { color_transfer: 'arib-std-b67' }, { width: 2559 }, { height: 1439 }, { codec_name: 'vp8' }]) {
+      assert.equal((await probeSource('/p/clip.webm', display)).draftH264, undefined, JSON.stringify(change));
+    }
+  }
+});
+
 test('probeSource: parse, exit and spawn failures return distinguishable probeError kinds with bounded tails', async (t) => {
   let plan;
   mockFfprobeSpawn(t, () => plan);

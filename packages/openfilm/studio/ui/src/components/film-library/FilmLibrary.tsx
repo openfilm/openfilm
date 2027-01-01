@@ -119,7 +119,7 @@ function Room({ side, voices, open, under, beside, headed, onClose, onWhole }: R
 
   const film = spot.kind === 'files' && filmOf(spot.at) !== null;
   /* the project's own files are looked through in their pane, which has its own line over them */
-  const sought = !film && searches(spot, asked);
+  const sought = !film && searches(spot, asked, 'film');
   /* looked for, or gone to another kind: what was being made there is done with */
   React.useEffect(() => { if (sought) paneCell.set(null, 'film'); }, [sought]);
 

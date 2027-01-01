@@ -36,14 +36,12 @@ async function health(/** @type {string} */ origin, ms = 1500) {
 export async function running() {
   /** @type {Running | null} */
   let run = null;
-  const session = process.env.OPENFILM_STUDIO_SESSION;
-  try { run = JSON.parse(session || readFileSync(join(studioHome(), 'run.json'), 'utf8')); } catch { /* none advertised */ }
+  try { run = JSON.parse(readFileSync(join(studioHome(), 'run.json'), 'utf8')); } catch { /* none advertised */ }
   if (run) {
     const said = await health(run.origin);
     /* the app's Studio names only the agents' key (`keyKind: 'agent'`): sent as it is, by an agent or the person */
     if (said) return { ...run, key: run.keyKind === 'agent' ? run.key : callerKey(run.key), version: said.version, ...(said.app ? { app: true } : {}) };
   }
-  if (session) return null;
   const given = Number(process.env.OPENFILM_STUDIO_PORT);
   const origin = `http://127.0.0.1:${Number.isInteger(given) && given > 0 ? given : 4747}`;
   const said = await health(origin);

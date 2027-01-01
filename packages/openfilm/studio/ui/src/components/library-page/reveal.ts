@@ -3,9 +3,10 @@
  * file shown in its folder. They come into sight on whichever page shows them, and are picked there.
  */
 import * as React from 'react';
+import { refreshBoards } from '@/lib/library-boards';
 import { firstTime } from '@/lib/first-time';
 import { studioHost } from '@/lib/host';
-import { folderPlace, showLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
+import { boardOf, folderPlace, showLibrarySpot, type LibrarySpot } from '@/lib/library-kinds';
 import { setPicked, together } from '@/lib/library-picked';
 import { refreshSaved } from '@/lib/saved';
 import { sideHistory } from '@/lib/side-history';
@@ -37,18 +38,19 @@ export function showInFolder(path: string): void {
 /** The Library's own page over whatever is in front, at the folder these came into, with them in sight. */
 export function showOnPage(paths: readonly string[]): void {
   if (!paths[0]) return;
-  const spot = spotOf(paths[0]);
+  const board = boardOf(paths[0]);
+  const spot: LibrarySpot = board ? { kind: 'files', at: paths[0] } : spotOf(paths[0]);
   queryCell.set('', 'page');
   showLibrarySpot(spot, 'page');
   sideHistory.open({ page: 'library', place: spot.kind, at: spot.at });
-  dueCell.set({ paths, came: true, since: Date.now() }, 'page');
+  dueCell.set(board ? null : { paths, came: true, since: Date.now() }, 'page');
 }
 /** What is kept of a page in the app's browser comes into the Library past its pages: they hear of it, and show it. */
 export function useKeptOfPages(): void {
   React.useEffect(() => {
     const told = studioHost?.library;
     if (!told) return undefined;
-    const stops = [told.onChanged(() => { refreshSaved(); firstTime.did('put'); }), told.onShow(showOnPage), told.onFollow?.((address) => followVideo(address))];
+    const stops = [told.onChanged(() => { refreshSaved(); refreshBoards(); firstTime.did('put'); }), told.onShow(showOnPage), told.onFollow?.((address) => followVideo(address))];
     return () => { for (const stop of stops) stop?.(); };
   }, []);
 }

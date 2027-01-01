@@ -160,8 +160,8 @@ test('Settings says how to connect an agent, each text copied as it is shown, an
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     for (const [language, name, prompt, film] of [
-      ['zh-CN', 'MCP', '用 OpenFilm 帮我做视频。先运行 `/Users/me/.openfilm/bin/openfilm`，照它打印的说明做。', '影片'],
-      ['en', 'MCP', 'Use OpenFilm for my videos. Run `/Users/me/.openfilm/bin/openfilm` first, and follow what it prints.', 'Film'],
+      ['zh-CN', 'MCP', '请先运行 `/Users/me/.openfilm/bin/openfilm`，按照返回的说明使用 OpenFilm。准备好后告诉我。', '影片'],
+      ['en', 'MCP', 'Run `/Users/me/.openfilm/bin/openfilm` first and follow its instructions to use OpenFilm. Tell me when you’re ready.', 'Film'],
     ]) {
       const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
       page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 20_000);
@@ -186,13 +186,29 @@ test('Settings says how to connect an agent, each text copied as it is shown, an
       await settings.getByRole('searchbox').or(settings.locator('input')).first().fill('Codex');
       await settings.getByRole('navigation').getByRole('button', { name }).click();
       const text = (which) => settings.locator(`[data-outside-text="${which}"]`);
-      assert.equal(await text('command').textContent(), prompt);
-      assert.deepEqual(JSON.parse(await text('mcp').textContent()), { mcpServers: { openfilm: { command: '/Users/me/.openfilm/bin/openfilm', args: ['mcp'] } } });
-      for (const which of ['command', 'mcp']) {
+      const method = (value) => settings.locator(`input[name="outside-method"][value="${value}"]`);
+      const checkCopy = async (which) => {
         await settings.locator(`[data-outside-copy="${which}"]`).click();
         assert.equal(await page.evaluate(() => window.copied), await text(which).textContent());
-      }
-      const said = await settings.textContent();
+      };
+      assert.equal(await text('command').textContent(), prompt);
+      assert.ok(await method('command').isChecked());
+      assert.equal(await text('mcp').isVisible(), false);
+      assert.doesNotMatch(await settings.textContent(), /Cursor|settings\.outside/);
+      await checkCopy('command');
+      assert.match(await text('example').textContent(), /OpenFilm/);
+      await checkCopy('example');
+
+      await method('mcp').check();
+      assert.deepEqual(JSON.parse(await text('mcp').textContent()), { mcpServers: { openfilm: { command: '/Users/me/.openfilm/bin/openfilm', args: ['mcp'] } } });
+      assert.equal(await text('command').isVisible(), false);
+      await checkCopy('mcp');
+      await checkCopy('example');
+      const capabilities = settings.locator('details[data-outside-capabilities]');
+      assert.equal(await capabilities.evaluate(el => el.open), false);
+      await capabilities.locator('summary').click();
+      assert.ok(await capabilities.evaluate(el => el.open));
+      const said = await settings.innerText();
       const { can } = await page.evaluate(() => fetch('/api/outside').then((r) => r.json()));
       assert.deepEqual(can.map((p) => p.id), ['film', 'cut', 'media', 'canvas', 'sound']);
       assert.equal(can[0].title[language], film);

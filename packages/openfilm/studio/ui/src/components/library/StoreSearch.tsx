@@ -14,7 +14,7 @@ import { QuickSearch } from './LazyPluginsPane';
 /* the most matches shown under the field */
 const SHOWN = 6;
 
-export function StoreSearch({ asked, onAsk, placeholder, kind, local, projectId = null }: {
+export function StoreSearch({ asked, onAsk, placeholder, kind, local }: {
   /** what the store's page is narrowed to now */
   asked: string;
   /** asked for (Enter, 查看全部结果), or '' when the field is emptied */
@@ -24,7 +24,6 @@ export function StoreSearch({ asked, onAsk, placeholder, kind, local, projectId 
   kind?: QuickKind;
   /** or what the page itself finds (the posts, which the Community's search does not hold) */
   local?: { title: string; rows: (words: string) => SearchRow[] };
-  projectId?: string | null;
 }) {
   const [typed, setTyped] = React.useState(asked);
   /* asked for elsewhere (another store shown, the search let go): the field says it */
@@ -55,7 +54,7 @@ export function StoreSearch({ asked, onAsk, placeholder, kind, local, projectId 
     <>
       <SidePageSearch value={typed} onChange={change} placeholder={placeholder} maxLength={120} inputRef={field} onKeyDown={keys}
         onFocus={() => { if (typed.trim()) setOpen(true); }} />
-      {!open || !typed.trim() ? null : kind ? <React.Suspense fallback={null}><QuickSearch anchor={anchor} results={results} projectId={projectId} only={kind} onSeeAll={ask}
+      {!open || !typed.trim() ? null : kind ? <React.Suspense fallback={null}><QuickSearch anchor={anchor} results={results} only={kind} onSeeAll={ask}
         onClose={() => setOpen(false)} /></React.Suspense>
         : local ? <CommunitySearchMenu anchor={anchor} term={typed.trim()} groups={[{ key: 'local', title: local.title, rows: local.rows(typed.trim()).slice(0, SHOWN) }]}
           pending={false} failed={false} retry={() => {}} onSeeAll={ask} onClose={() => setOpen(false)} /> : null}

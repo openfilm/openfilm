@@ -9,7 +9,7 @@
  *   page.ask()          what there is to keep of this page, for the person to choose from
  *   page.keep(way)      one of them straight away: the page's pictures, a part of it, what is in view, all of it, its video,
  *                       or a film like its video
- *   page.one(picture)   one picture of the page, to the folder things go to or `into` another
+ *   page.one(picture)   one picture of the page, to the folder or board things go to or `into` another
  *   page.watch(on)      a button on the picture under the pointer, and the keys
  *   page.open()         whether something is asked of the person over the page now; `away` puts it away
  */
@@ -21,7 +21,7 @@ import { pageKeeper } from './page-keeper.mjs';
  * @typedef {import('./page-finds.mjs').Finds} Finds @typedef {import('./page-finds.mjs').FoundPicture} FoundPicture @typedef {import('./page-finds.mjs').SeenPicture} SeenPicture
  * @typedef {{ x: number, y: number, w: number, h: number }} Box  on the page as it is seen, in its own pixels
  * @typedef {{ into?: string, late?: string[], marks?: boolean }} Settings
- *   `into`: the folder things go to, `late`: those chosen last, that one first; `marks`: whether a picture under the
+ *   `into`: the folder or board things go to, `late`: those chosen last, that one first; `marks`: whether a picture under the
  *   pointer has a button, and can be carried to one of these
  *
  * What the one that shows the page does for this.
@@ -40,6 +40,7 @@ import { pageKeeper } from './page-keeper.mjs';
  *   follow?: () => ((address: string) => Promise<unknown> | void) | null,
  *   now?: (what: 'reading' | 'asking' | 'taking' | null) => void,
  *   head?: () => string,
+ *   boards?: boolean,
  *   places?: () => Place[],
  *   heard?: (places: Place[]) => void,
  * }} Can
@@ -67,10 +68,10 @@ const KNOWN_MS = 20_000;
 
 /** What was chosen, read out of something kept: only what can be so. @param {any} said @returns {Settings} */
 export function settingsOf(said) {
-  const folder = (/** @type {unknown} */ path) => typeof path === 'string' && /^saved(?:\/|$)/.test(path) && path.length < 2000;
+  const destination = (/** @type {unknown} */ path) => typeof path === 'string' && /^(?:saved(?:\/|$)|board:[a-z0-9-]{1,80}$)/.test(path) && path.length < 2000;
   return {
-    ...(folder(said?.into) ? { into: said.into } : {}),
-    ...(Array.isArray(said?.late) ? { late: said.late.filter(folder).slice(0, 4) } : {}),
+    ...(destination(said?.into) ? { into: said.into } : {}),
+    ...(Array.isArray(said?.late) ? { late: said.late.filter(destination).slice(0, 4) } : {}),
     ...(typeof said?.marks === 'boolean' ? { marks: said.marks } : {}),
   };
 }
@@ -85,15 +86,26 @@ export function pageKeeping(can) {
 
   /** What it can go to, and which of these addresses are in the Library already. @param {string[]} [addresses] @returns {Promise<Map<string, string>>} */
   async function look(addresses = []) {
-    const { library, folders, had } = await can.ask('/api/saved/web/page', { body: { addresses } });
+    const [{ library, folders, had }, list] = await Promise.all([
+      can.ask('/api/saved/web/page', { body: { addresses } }),
+      can.boards ? can.ask('/api/library/boards', { method: 'GET' }).catch(() => null) : null,
+    ]);
+    const boards = (list?.boards ?? []).map((/** @type {{ id: string, name: string }} */ board) => ({
+      kind: 'board', path: `board:${board.id}`, name: board.name, deep: 0,
+    }));
     const w = can.words();
-    known = { places: [{ path: library, name: w.library ?? '', deep: 0, kind: 'library' }, ...folders.map((one) => (one.path === LIKED ? { ...one, name: w.liked ?? one.name } : one))], at: Date.now() };
+    known = { places: [{ path: library, name: w.library ?? '', deep: 0, kind: 'library' }, ...folders.map((/** @type {Place} */ one) => (one.path === LIKED ? { ...one, name: w.liked ?? one.name } : one)), ...boards], at: Date.now() };
     can.heard?.(known.places);
     return new Map(Object.entries(had));
   }
   const into = (/** @type {string | undefined} */ path = can.settings().into) => known.places.find((place) => place.path === path) ?? known.places[0];
-  /** The folder chosen is where the next things go too. @param {string | undefined} to */
-  const choose = (to) => { if (to) can.set({ into: to, late: [to, ...(can.settings().late ?? []).filter((one) => one !== to)].slice(0, 4) }); };
+  /** The destination chosen is where the next things go too. @param {string | undefined} to */
+  const choose = (to) => {
+    if (!to || !known.places.some(place => place.path === to)) return;
+    const changed = can.settings().into !== to;
+    can.set({ into: to, late: [to, ...(can.settings().late ?? []).filter((one) => one !== to)].slice(0, 4) });
+    if (changed && watching.on) void watch(true, true);
+  };
   /** What is asked over the page now: only the last one's answer ends it. */
   let asking = 0, asks = 0;
   /** Something shown over the page, answered with what the person did there. @param {Record<string, unknown> & { show: string }} what */
@@ -129,19 +141,24 @@ export function pageKeeping(can) {
   /**
    * All of them, a few at a time, and said on the page: how far it is while it lasts, then where they are, with another
    * folder for them and the way there. `had`: how many were there already and are left as they are.
-   * @param {One[]} all @param {string | undefined} to @param {{ had?: number, picture?: string, note?: string }} [more] @returns {Promise<string[]>}
+   * @param {(One & { existing?: string })[]} all @param {string | undefined} to @param {{ had?: number, picture?: string, note?: string }} [more] @returns {Promise<string[]>}
    */
   async function keep(all, to, { had = 0, picture, note } = {}) {
     const w = can.words(), place = into(to);
     if (!place) return [];
+    const requested = to ?? can.settings().into;
+    if (requested?.startsWith('board:') && requested !== place.path) { void say(w.boardGone, { error: true }); return []; }
+    const board = place.kind === 'board';
+    // A board references library files. Never send a board identifier as a folder.
+    const folder = board ? known.places[0].path : place.path;
     /** @type {Map<number, string>} */
     const landed = new Map();
     let next = 0, failed = 0, over = false, stopped = false;
     const tell = () => void say(all.length > 1 ? fill(w.keeping, { n: landed.size + failed, of: all.length }) : w.keepingOne, { busy: true }).then((said) => { if (said?.do === 'stop') stopped = true; }, () => {});
     const get = async () => {
       while (next < all.length && !stopped) {
-        const at = next++, one = /** @type {One} */ (all[at]);
-        try { landed.set(at, await take(one, place.path)); } catch { failed += 1; }
+        const at = next++, { existing, ...one } = all[at];
+        try { landed.set(at, existing ?? await take(one, folder)); } catch { failed += 1; }
       }
     };
     const work = Promise.all(Array.from({ length: Math.min(AT_ONCE, all.length) }, get)).then(() => { over = true; });
@@ -149,8 +166,20 @@ export function pageKeeping(can) {
     /* it lasts: said as each one comes, but not faster than one can read */
     while (!over) { tell(); await Promise.race([work, wait(LASTS)]); }
     const paths = [...landed].sort(([a], [b]) => a - b).map(([, path]) => path);
-    if (paths.length) can.changed();
     if (!paths.length) { if (stopped) await show({ show: 'away', what: 'said' }); else void say(failed > 1 ? w.failedMany : w.failed, { error: true }); return []; }
+    if (board) {
+      try {
+        const id = place.path.slice('board:'.length);
+        const { added } = await can.ask(`/api/library/boards/${encodeURIComponent(id)}/pictures`, { method: 'POST', body: { paths } });
+        const text = fill(failed ? w.keptSome : added ? w.onBoard : w.alreadyOnBoard, { name: place.name, n: added, failed });
+        void say(text, { kept: true, places: [], picture, note }).then(said => { if (said?.do === 'open') can.open([place.path]); });
+        return paths;
+      } catch {
+        void say(fill(w.boardFailed, { name: place.name }), { error: true });
+        return [];
+      } finally { can.changed(); }
+    }
+    can.changed();
     const text = failed ? fill(w.keptSome, { n: paths.length, name: place.name, failed }) : fill(paths.length > 1 ? w.keptMany : w.kept, { n: paths.length, name: place.name });
     void kept(paths, place, text, note ?? (had ? fill(w.hadSome, { n: had }) : w.from), picture ?? all.find((_, i) => landed.has(i))?.url);
     return paths;
@@ -159,9 +188,10 @@ export function pageKeeping(can) {
   /** What was kept is said, until it is taken elsewhere, shown, or left. @param {string[]} paths @param {Place} place @param {string} text @param {string | undefined} note @param {string | undefined} picture */
   async function kept(paths, place, text, note, picture) {
     const w = can.words();
-    const said = await say(text, { note, picture, kept: true, into: place.path });
+    const folders = known.places.filter(one => one.kind !== 'board');
+    const said = await say(text, { note, picture, kept: true, into: place.path, places: folders });
     if (said?.do === 'open') { can.open(paths); return; }
-    const to = said?.do === 'move' ? known.places.find((one) => one.path === said.into) : undefined;
+    const to = said?.do === 'move' ? folders.find((one) => one.path === said.into) : undefined;
     if (!to) return;
     choose(to.path);
     try {
@@ -205,9 +235,10 @@ export function pageKeeping(can) {
     choose(said.into);
     if (said.do !== 'keep') return;
     const picked = /** @type {FoundPicture[]} */ (said.picked.map((/** @type {number} */ i) => finds.pictures[i]));
-    const anew = picked.filter((one) => !had.has(one.url));
+    const board = into(said.into)?.kind === 'board';
+    const anew = picked.filter((one) => board || !had.has(one.url));
     if (!anew.length) { await there(/** @type {string} */ (had.get(picked[0]?.url ?? '')), picked[0]?.thumb); return; }
-    await keep(anew.map((one, i) => pictureOf(one, finds, anew.length > 1 ? i + 1 : 0)), said.into, { had: picked.length - anew.length, picture: /** @type {FoundPicture} */ (anew[0]).thumb });
+    await keep(anew.map((one, i) => ({ ...pictureOf(one, finds, anew.length > 1 ? i + 1 : 0), existing: had.get(one.url) })), said.into, { had: picked.length - anew.length, picture: /** @type {FoundPicture} */ (anew[0]).thumb });
   }
 
   /** @param {{ finds: Finds, had: Map<string, string> }} of */
@@ -225,30 +256,32 @@ export function pageKeeping(can) {
 
   /* ── a picture of the page itself ── */
 
-  /** @param {{ bytes: Uint8Array, small?: string } | null} shot @param {string} [note] */
-  async function keepShot(shot, note) {
+  /** @param {string | undefined} to @param {{ bytes: Uint8Array, small?: string } | null} shot @param {string} [note] */
+  async function keepShot(to, shot, note) {
     const seen = await can.run(pageAsSeen), w = can.words();
     if (!shot || !seen) { void say(w.noShot, { error: true }); return; }
     const finds = findsOf(seen);
-    await keep([{ kind: 'shot', url: finds.url, name: finds.title || finds.site || (w.picture ?? ''), page: finds.url, site: finds.site, bytes: shot.bytes }], undefined, { ...(shot.small ? { picture: shot.small } : {}), ...(note ? { note } : {}) });
+    await keep([{ kind: 'shot', url: finds.url, name: finds.title || finds.site || (w.picture ?? ''), page: finds.url, site: finds.site, bytes: shot.bytes }], to, { ...(shot.small ? { picture: shot.small } : {}), ...(note ? { note } : {}) });
   }
-  async function part() {
+  /** @param {string | undefined} to */
+  async function part(to) {
     /* what was said last does not lie over what is chosen now */
     await show({ show: 'away', what: 'said' });
     const box = await show({ show: 'area' });
     if (!box) return;
     await show({ show: 'away' });
     const wide = await can.run(() => innerWidth), shot = await can.shoot();
-    await keepShot(shot && await can.cut([{ at: 0, shot }], { ...box, wide, long: box.h }));
+    await keepShot(to, shot && await can.cut([{ at: 0, shot }], { ...box, wide, long: box.h }));
   }
-  async function seen() {
+  /** @param {string | undefined} to */
+  async function seen(to) {
     await show({ show: 'away' });
     const size = await can.run(() => new Promise((done) => { requestAnimationFrame(() => requestAnimationFrame(() => done({ w: innerWidth, h: innerHeight }))); setTimeout(() => done({ w: innerWidth, h: innerHeight }), 200); }));
     const shot = size && await can.shoot();
-    await keepShot(shot && await can.cut([{ at: 0, shot }], { x: 0, y: 0, ...size, wide: size.w, long: size.h }));
+    await keepShot(to, shot && await can.cut([{ at: 0, shot }], { x: 0, y: 0, ...size, wide: size.w, long: size.h }));
   }
-  /** From its top to its end, a screenful at a time: it is seen to go by. */
-  async function whole() {
+  /** From its top to its end, a screenful at a time. @param {string | undefined} to */
+  async function whole(to) {
     await show({ show: 'away' });
     const first = await show({ show: 'shot', to: 'top' });
     if (!first) return;
@@ -274,17 +307,19 @@ export function pageKeeping(can) {
       can.now?.(null);
     }
     const last = shots.at(-1);
-    await keepShot(last ? await can.cut(shots, { x: first.x, y: first.y, w: first.w, h: first.h, wide: first.wide, long: last.at + first.h }) : null, cut ? can.words().wholeLong : undefined);
+    await keepShot(to, last ? await can.cut(shots, { x: first.x, y: first.y, w: first.w, h: first.h, wide: first.wide, long: last.at + first.h }) : null, cut ? can.words().wholeLong : undefined);
   }
 
   /** @param {string} way @param {{ finds: Finds, had: Map<string, string> }} [of] */
   async function go(way, of) {
     if (way === 'pictures' || way === 'video' || way === 'follow') { const page = of ?? await read(); if (page) await { pictures, video, follow }[way](page); return; }
     if (!of && Date.now() - known.at > KNOWN_MS) { try { await look(); } catch { void say(can.words().away, { error: true }); return; } }
+    // Another tab can change the shared default while an area is being selected or a long page captured.
+    const to = can.settings().into ?? known.places[0]?.path;
     try {
-      if (way === 'part') await part();
-      else if (way === 'seen') await seen();
-      else if (way === 'whole') await whole();
+      if (way === 'part') await part(to);
+      else if (way === 'seen') await seen(to);
+      else if (way === 'whole') await whole(to);
     } finally {
       /* the button on a picture was taken away, so as not to be in it */
       if (watching.on) void watch(true, true);
@@ -307,12 +342,14 @@ export function pageKeeping(can) {
     if (turn !== watching.turn || !said) return;
     void watch(true, true);
     if (said.do !== 'one') { await go(said.do); return; }
-    const paths = await one(said.picture, said.into).catch(() => []);
-    await show({ show: 'kept', at: said.picture.at, kept: paths.length > 0 });
+    // A different tab may have picked another default since this button was drawn.
+    const paths = await one(said.picture, said.into, !said.mark).catch(() => []);
+    await show({ show: 'kept', at: said.picture.at, into: said.into, kept: paths.length > 0 });
   }
 
   /** @param {SeenPicture} picture @param {string} [to] @returns {Promise<string[]>} */
-  async function one(picture, to) {
+  async function one(picture, to, remember = true) {
+    const target = to ?? can.settings().into;
     const seenPage = await can.run(pageAsSeen);
     if (!seenPage) return [];
     const finds = findsOf(seenPage);
@@ -320,9 +357,9 @@ export function pageKeeping(can) {
     const found = picturesOf({ url: finds.url, pictures: [picture] })[0] ?? { url: picture.at, thumb: picture.at };
     let had;
     try { had = (await look([found.url])).get(found.url); } catch { void say(can.words().away, { error: true }); return []; }
-    if (had) { void there(had, found.thumb); return [had]; }
-    choose(to);
-    return keep([pictureOf(found, finds)], to, { picture: found.thumb });
+    if (had && !target?.startsWith('board:')) { void there(had, found.thumb); return [had]; }
+    if (remember) choose(to);
+    return keep([{ ...pictureOf(found, finds), existing: had }], target, { picture: found.thumb });
   }
 
   return {
@@ -335,7 +372,7 @@ export function pageKeeping(can) {
       const said = await show({ show: 'menu', count: finds.pictures.length, marks: can.settings().marks !== false, ...(can.head ? { head: can.head() } : {}), ...(film ? { video: { title: film.title, ...(cover ? { cover } : {}), ...(film.length ? { length: film.length } : {}), ...(film.by ? { by: film.by } : {}), had: had.has(finds.url), follow: Boolean(can.follow?.()) } } : {}) });
       if (!said) return;
       const marks = can.settings().marks !== false;
-      if (said.into !== into()?.path) choose(said.into);
+      if (said.into !== can.settings().into) choose(said.into);
       can.set({ marks: said.marks });
       if (said.marks !== marks && watching.on) void watch(true);
       if (said.do === 'open') can.open([/** @type {string} */ (had.get(finds.url))]);

@@ -1,6 +1,7 @@
 // The film never supplies native code or file offsets. Use only the checked
 // AVC index and the same computed CSS/clock plan as the WebGPU compositor.
 import { stat } from 'node:fs/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { mp4ChipDelivery, FRAMES_709 } from 'openfilm/kernel/encoders';
 import { gradeDevice, runNativeComposite } from 'openfilm/kernel/seekable';
 import { sampleRevision } from './avc-samples.mjs';
@@ -48,7 +49,7 @@ function words(...values) {
 
 // v1 is little endian. Each access unit has a 64-bit absolute offset and
 // a 32-bit byte count and 1-based presentation rank. No fps approximation.
-export function* compositeCommands({ranges,frames,cubes}, cards, indices) {
+export function* compositeCommands({ranges,frames,cubes}, cards, indices, markFrames = false) {
   requirePlan(ranges.length && ranges.length <= 32 && frames.length && frames.length <= 4096);
   if (cubes) {
     yield words(cubes.length);
@@ -87,6 +88,7 @@ export function* compositeCommands({ranges,frames,cubes}, cards, indices) {
   }
   let resident = -1;
   for (const [i,layers] of frames.entries()) {
+    if (markFrames) yield i;
     const card = indices[i];
     requirePlan(Number.isInteger(card) && card >= -1 && card < cards.length);
     yield words(layers.length,card);
@@ -110,7 +112,40 @@ export function* compositeCommands({ranges,frames,cubes}, cards, indices) {
   requirePlan(streams.every(s => s.at === s.ids.length));
 }
 
-export async function encodeCuda(plan, file, {rate,format,rateFile,signal,windowsIndex,onFrame,timeoutMs,acceptStream}) {
+// Only Studio has a live viewer. Its command pipe can otherwise hold hundreds of frames
+// before a seek arrives. Keep the helper's eight encoder slots plus one progress batch
+// (eight frames, windows.cpp) supplied. Never block an output pipe holding an NVENC lock.
+export function compositeFeed(input, cards, indices, { seeking, signal, onFrames }) {
+  if (!seeking) return { commands: compositeCommands(input, cards, indices), onFrames };
+  let written = 0, wake, responsive = true;
+  async function* feed() {
+    for (const item of compositeCommands(input, cards, indices, true)) {
+      if (typeof item !== 'number') { yield item; continue; }
+      signal?.throwIfAborted();
+      if (responsive && item - written >= 16) {
+        await new Promise(resolve => {
+          const resume = () => {
+            clearTimeout(timer);
+            signal?.removeEventListener('abort', resume);
+            wake = undefined;
+            resolve();
+          };
+          // A driver can buffer more work before reporting progress. Release the
+          // window on that segment and leave stall detection to runGrade.
+          const timer = setTimeout(() => { responsive = false; resume(); }, 750);
+          wake = resume;
+          signal?.addEventListener('abort', resume, { once: true });
+        });
+        signal?.throwIfAborted();
+      }
+      // Slow seeks share NVDEC with the preview. Keep feeding even during a continuous drag.
+      if (responsive && seeking()) await delay(1000 / 24, undefined, { signal });
+    }
+  }
+  return { commands: feed(), onFrames(n) { written = n; wake?.(); onFrames?.(n); } };
+}
+
+export async function encodeCuda(plan, file, {rate,format,rateFile,signal,windowsIndex,onFrame,timeoutMs,acceptStream,seeking}) {
   const {width,height} = plan;
   const options = cudaDelivery({w:width,h:height},rate,format);
   requirePlan(options && !rateFile);
@@ -127,11 +162,12 @@ export async function encodeCuda(plan, file, {rate,format,rateFile,signal,window
   const count = input.frames.length;
   const cards = plan.overlay ? [plan.overlay] : plan.overlays ?? [];
   const indices = plan.overlayIndices ?? Array(count).fill(plan.overlay ? 0 : -1);
-  const commands = compositeCommands(input,cards,indices);
   let reported = 0;
-  await runNativeComposite(file, {files:input.ranges.map(r => r.file),commands}, {
-    ...options,width,height,count,signal,stallMs:timeoutMs,
+  const { commands, onFrames } = compositeFeed(input, cards, indices, { seeking, signal,
     onFrames(n) { while (reported < n) { onFrame(); reported++; } },
+  });
+  await runNativeComposite(file, {files:input.ranges.map(r => r.file),commands}, {
+    ...options,width,height,count,signal,stallMs:timeoutMs,onFrames,
   });
   await check();
   requirePlan(reported === count);

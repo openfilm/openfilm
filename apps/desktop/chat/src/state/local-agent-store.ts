@@ -3,13 +3,14 @@
  *
  * Which agents there are, whether each is connected and whether the person switched it on for the chat, is the app's
  * roster (apps/desktop/src/agent-roster.mjs; Settings → Agents changes it): the menu lists the agents switched on,
- * and the chat uses the one picked while it is on and ready, else the first one that is.
+ * and the chat uses the one picked, otherwise the first ready local agent, then OpenFilm.
  *
  * Kept here, on this computer: which agent was picked, the options picked for each (model, reasoning effort, speed:
  * ACP configOption ids) and the option list each last reported, so the menu shows "6 Astra · Medium" before the
  * first message (the list only comes with a session).
  */
 import { create } from 'zustand';
+import { firstReadyLocalAgent } from 'openfilm/studio-ui/lib/agent-row.ts';
 import { isAgentId as isAgent } from '../../../src/agent-definitions.mjs';
 import { EFFORT_NAMES } from '../../../src/effort-levels.mjs';
 import { orderedModels } from '../../../src/openfilm-models.mjs';
@@ -27,7 +28,8 @@ export type AgentPick = LocalAgentId;
 type ConfigOptions = NonNullable<LocalAgentSessionInfo['configOptions']>;
 
 interface Persisted {
-  picked: LocalAgentId;
+  /** Null keeps automatic selection live as agents finish reporting their status. */
+  picked: LocalAgentId | null;
   prefs: Partial<Record<LocalAgentId, Record<string, unknown>>>;
   options: Partial<Record<LocalAgentId, ConfigOptions>>;
 }
@@ -75,13 +77,13 @@ const probeKey = (agent: LocalAgentId, model: string | undefined, roster: Roster
 const KEY = 'openfilm.local-agents.v2';
 
 function load(): Persisted {
-  const empty: Persisted = { picked: 'claude', prefs: {}, options: {} };
+  const empty: Persisted = { picked: null, prefs: {}, options: {} };
   if (typeof window === 'undefined') return empty;
   try {
     const raw = JSON.parse(window.localStorage.getItem(KEY) ?? window.localStorage.getItem('openfilm.local-agents.v1') ?? 'null') as Partial<Persisted> | null;
     if (!raw) return empty;
     return {
-      picked: isAgent(raw.picked) ? raw.picked : 'claude',
+      picked: isAgent(raw.picked) ? raw.picked : null,
       prefs: raw.prefs && typeof raw.prefs === 'object' ? raw.prefs : {},
       options: raw.options && typeof raw.options === 'object' ? raw.options : {},
     };
@@ -209,21 +211,22 @@ export function shownAgents(roster: RosterAgent[] | null): RosterAgent[] {
 
 /**
  * The agent the chat uses: the one picked while the chat stays with it (lib/conversation-agent staysWith: ready, or
- * held up on its own side only, as OpenFilm's while its service cannot be reached), else the first shown one that is
- * ready.
+ * held up on its own side only). With no such choice, prefer a ready local agent to OpenFilm.
  */
-export function currentAgent(state: Pick<LocalAgentStore, 'picked' | 'roster'>): LocalAgentId {
-  const shown = shownAgents(state.roster);
-  const picked = shown.find((a) => a.id === state.picked);
-  if (staysWith(picked) || !state.roster) return state.picked;
-  return shown.find((a) => a.status === 'ready')?.id ?? picked?.id ?? shown[0]?.id ?? state.picked;
+export function currentAgent({ picked, roster }: Pick<LocalAgentStore, 'picked' | 'roster'>): LocalAgentId {
+  if (picked && (!roster || staysWith(roster.find(a => a.id === picked)))) return picked;
+  const local = firstReadyLocalAgent(roster);
+  if (local) return local;
+  // If OpenFilm was hidden in Settings, offer a visible agent to connect instead.
+  if (roster?.some(a => a.id === 'openfilm' && !a.shown)) return roster.find(a => a.shown)?.id ?? 'openfilm';
+  return 'openfilm';
 }
 
 let listening = false;
 let rosterRevision = 0;
 
 export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
-  picked: 'claude',
+  picked: null,
   prefs: {},
   options: {},
   hydrated: false,
@@ -334,7 +337,22 @@ export const useLocalAgents = create<LocalAgentStore>((set, get) => ({
 const DROPPED_PREFS = new Set(['plan', 'collaboration_mode']);
 
 /**
- * The options in effect for an agent are the person's picks. What the person never picked
+ * Every agent works in the chat with full access: only paid video and its own questions wait for the person, and no
+ * menu offers another way. Set over whatever its own configuration, or a pick kept from before, says; one that is
+ * started so by its own switch is not here (agents.mjs `full`). An option its session does not have is passed over.
+ */
+const AGENT_FORCED_PREFS: Partial<Record<LocalAgentId, Record<string, string>>> = {
+  claude: { mode: 'bypassPermissions' },
+  codex: { mode: 'agent-full-access' },
+  kimi: { mode: 'yolo' },
+  minimax: { permissionMode: 'bypassPermissions' },
+  devin: { mode: 'bypass' },
+  /* a session it takes up again keeps its own, `always ask` */
+  doubao: { _permissions: 'always_allow' },
+};
+
+/**
+ * The options in effect for an agent are the person's picks, and full access. What the person never picked
  * here is the agent's own, as their config has it: the same model and effort as in their terminal. The own key's model
  * picked by its name at the service (before each model was set up on its own) is its id now.
  */
@@ -349,9 +367,10 @@ export function effectivePrefs(prefs: Persisted['prefs'], agent: LocalAgentId, r
   };
   const models = agent === 'byok' ? byokModels(roster ?? null) : null;
   const own = Object.entries(prefs[agent] ?? {}).map(([id, value]): [string, unknown] => (models && id === 'model' ? [id, ownModelPicked(models, value)?.id ?? null] : [id, value]));
-  return Object.fromEntries(own
+  const kept = Object.fromEntries(own
     .filter(([id, value]) => value !== null && (value !== 'default' || options?.find((o) => o.id === id)?.options?.some((o) => o.value === value))
       && !DROPPED_PREFS.has(id) && offers(id, value)));
+  return { ...kept, ...AGENT_FORCED_PREFS[agent] };
 }
 
 /** An option's current value (the person's pick first, else the value the session reports). */

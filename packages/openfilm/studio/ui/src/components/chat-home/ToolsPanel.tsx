@@ -8,6 +8,7 @@
  * (tools/Bring, Create, Record), each a page of this window and never another over it. Where one is in it is told by who opened it (`place`), so that a
  * press on the small card (ToolMenu) or in a menu comes to the right page.
  */
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Mic, Search, WandSparkles, X, type LucideIcon } from 'lucide-react';
@@ -15,7 +16,6 @@ import { useLanguage, useT } from '@/i18n';
 import { COMMON_SCENES, type ThingId } from '@/lib/home-page';
 import { TOOL_KINDS, found, type ToolKind } from '@/lib/home-tools';
 import { VOICE_USES, wordOfUse } from '@/lib/voice-words';
-import { CommunitySkillsButton } from '../CommunitySkillsButton';
 import { CloneVoiceDialog } from '../library/CloneVoiceDialog';
 import { KindGuide } from '../library/PublishGuide';
 import { fillIn } from '../library-page/words';
@@ -71,7 +71,12 @@ function Nothing({ Drawn, title, text, children }: { Drawn: LucideIcon; title: s
   return <div className={css.nothing}><span><Drawn strokeWidth={1.7} aria-hidden /></span><b>{title}</b><p>{text}</p>{children}</div>;
 }
 
-export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, making, onStart, onGive, onClose }: {
+interface LibraryView {
+  query: string;
+  render: (body: React.ReactNode, header: { at: string; more: React.ReactNode; back?: () => void }) => React.ReactNode;
+}
+
+export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, making, onStart, onGive, onClose, library }: {
   tools: Tools; doing: Doing; hearing: Hearing;
   place: Place; onPlace: (next: Place) => void;
   toast: { show: (words: string) => void; showError: (words: string) => void };
@@ -80,8 +85,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
   onStart: (words: string, name: string, begun: () => void) => void;
   /** a file for what is written */
   onGive: (file: File) => void;
-  onClose: () => void;
-}) {
+} & ({ library: LibraryView; onClose?: never } | { library?: never; onClose: () => void })) {
   const t = useT(), language = useLanguage();
   const { page, sift, mine: owns = false } = place, here = listAt(place);
   const [asked, setAsked] = React.useState('');
@@ -93,16 +97,18 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
   const tongue = React.useSyncExternalStore(voiceTongue.subscribe, voiceTongue.get) || homeLanguage(language);
   const made = useMade(), more = useMore();
   const panel = React.useRef<HTMLDivElement>(null), body = React.useRef<HTMLDivElement>(null), search = React.useRef<HTMLInputElement>(null);
-  const publish = place.publish, given = publish?.thing ? tools.of(publish.thing) : undefined, make = publish ? undefined : place.make, opened = !publish && !make && place.thing ? tools.of(place.thing) : undefined;
+  const scope = useKeepsakeScope();
+  const publish = scope ? place.publish : undefined, given = publish?.thing ? tools.of(publish.thing) : undefined, make = publish ? undefined : place.make, opened = !publish && !make && place.thing ? tools.of(place.thing) : undefined;
   /* a page of its own in place of the list */
   const inside = Boolean(publish || make || opened);
-  const words = asked.trim();
-  if (!inside) last = here;
+  const embedded = Boolean(library);
+  const words = (library?.query ?? asked).trim();
+  if (!embedded && !inside) last = here;
 
   /* ── going about ── */
   const go = (next: Place) => { hearing.stop(); setSaved(false); onPlace(next); };
   const listKey = ({ page: kind, sift: by, mine: own }: Place) => `${own ? 'mine ' : ''}${kind} ${by}`;
-  const open = (next: ToolKind, by = '', own = owns) => { const to: Place = { page: next, sift: by, mine: own }; setAsked(''); setService(''); setOwnTongue(''); setMany(MANY); tops.delete(listKey(to)); go(to); };
+  const open = (next: ToolKind, by = '', own = owns) => { const to: Place = { page: next, sift: by, mine: own }; setAsked(''); setService(''); setOwnTongue(''); setMany(MANY); if (!embedded) tops.delete(listKey(to)); go(to); };
   const back = () => {
     if (publish?.guide) onPlace({ ...here, publish: { ...publish, guide: false } });
     else if (publish && !publish.sent && publish.thing) go({ ...here, publish: { kind: publish.kind } });
@@ -127,9 +133,10 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
     if (make && (field instanceof HTMLInputElement || field instanceof HTMLTextAreaElement) && field.type !== 'checkbox' && field.value) field.blur();
     else if (inside) back();
     else if (asked) setAsked('');
-    else onClose();
+    else onClose?.();
   };
   React.useEffect(() => {
+    if (embedded) return;
     const before = document.activeElement as HTMLElement | null;
     search.current?.focus({ preventScroll: true });
     const covered = () => Boolean(document.querySelector('.of-menu, [data-popover-panel]')) || [...document.querySelectorAll('[aria-modal="true"]')].some((other) => other !== panel.current);
@@ -147,7 +154,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
       /* opened from the small card, which is gone: back to its button */
       (before?.isConnected && before !== document.body ? before : document.querySelector<HTMLElement>('[data-home-tool-menu]'))?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [embedded]);
 
   /* ── what there is ── */
   const skills = [...tools.skills, ...tools.off], voices = [...tools.own, ...(tools.voices ?? [])];
@@ -190,7 +197,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
   ));
 
   /* ── what the list is sifted by ── */
-  const sifted = (next: string) => { const to = { ...here, sift: next }; setMany(MANY); tops.delete(listKey(to)); go(to); };
+  const sifted = (next: string) => { const to = { ...here, sift: next }; setMany(MANY); if (!embedded) tops.delete(listKey(to)); go(to); };
   const whole = () => go({ ...here, sift: '' });
   /* those there is something of */
   const among = owns ? mine : shop;
@@ -210,6 +217,10 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
   const plainUpdates = updates[page].filter((thing) => { const update = doing.newer(thing); return update && !update.needsOpenFilm && !update.adds; });
   const listed = ((): React.ReactNode => {
     drawn.current = 0;
+    if (words && library && page !== 'voices') {
+      const matches = found(shop[page], words, says);
+      return matches.length ? cards(page, matches) : <Nothing Drawn={Search} title={fillIn(t('homeTools.notFound'), { q: words })} text={t('homeTools.notFoundNote')} />;
+    }
     if (words) {
       const heard = found(voices, words, says), some = { skills: found(skills, words, says), connectors: found(tools.connectors, words, says), voices: [...heard.filter((thing) => speaks(tools, thing, tongue)), ...heard.filter((thing) => !speaks(tools, thing, tongue))] };
       return some.skills.length || some.connectors.length || some.voices.length ? groups(some, FOUND, page)
@@ -269,6 +280,37 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
     toast.show(thing ? fillIn(t('homeTools.broughtIn'), { name: thing.name }) : fillIn(t('homeTools.broughtMany'), { n: String(count) }));
     if (thing) go({ page: kindOf(thing), sift: '', mine: true, thing: thing.id }); else open(make && 'kind' in make ? make.kind : page, '', true);
   };
+  const sortPicker = sorts ? <PickList id="sort" words={sortName || t('homeTools.allSorts')} label={t('homeTools.allSorts')} on={Boolean(sift)} value={sift} onChange={sifted} options={[{ id: '', name: t('homeTools.allSorts') }, ...sorts]} /> : null;
+  const contents = <>
+    {publish?.guide ? <KindGuide kind={publish.kind === 'connectors' || given?.kind === 'connector' ? 'plugin' : 'skill'} /> : null}
+    {publish?.sent && given ? <PublishDone thing={given} name={publish.sent.name} again={publish.sent.again} onMore={() => open(kindOf(given), '', false)} onMine={() => open(kindOf(given), '', true)} />
+      : publish && given && skillGiven ? <div key={given.id} hidden={Boolean(publish.guide)}><PublishForm thing={given} skill={skillGiven} catalog={[...tools.skills, ...tools.off, ...tools.connectors].map(skillOf)} made={made} onSaved={setSaved} onSent={(name, again) => go({ ...here, publish: { ...publish, sent: { name, again } } })} /></div>
+        : publish ? publish.guide ? null : <PublishPick kind={publish.kind} tools={tools} made={made} onPick={(thing) => go({ ...here, publish: { kind: publish.kind, thing: thing.id } })} />
+          : make ? <div className={css.make}>{
+            make.what === 'bring' ? <Bring key={make.kind} kind={make.kind} tools={tools} onIn={isIn} />
+              : make.what === 'create' ? <Create kind={make.kind} busy={making.busy} failed={making.failed} onStart={onStart} />
+                : make.what === 'record' ? <RecordPage onGive={onGive} />
+                  : <CloneVoiceDialog inPage={css.clone} from="record" services={[...tools.makers]} onClose={back} onSaved={(voice, now) => { tools.reloadOwn(); if (now) doing.use(tools.asThing(voice)); else { toast.show(fillIn(t('homeTools.broughtVoice'), { name: voice.name })); open('voices', '', true); } }} />
+          }</div>
+          : opened ? <ToolPage key={opened.id} thing={opened} part={place.part} onPart={(part) => onPlace({ ...place, part })} tools={tools} doing={doing} hearing={hearing} own={owns} publish={madeBy(opened) === 'mine' ? publishing(opened, true) : undefined} />
+            : <>
+              {page === 'voices' && !words ? <CloneCard onClone={() => doing.make({ what: 'clone' })} /> : null}
+              {listed}
+            </>}
+  </>;
+  // The Library already has its own navigation, search, keyboard handling and scroll container.
+  if (library) {
+    const actions = opened ? <MoreButton thing={opened} doing={doing} onMore={shared.onMore} /> : !inside && !words ? sortPicker : null;
+    return <>
+      {library.render(
+        <div className={css.library} data-library-community={page} data-keep-picked="">
+          {contents}
+        </div>,
+        { at, more: actions && <span className={css.libraryActions}>{actions}</span>, ...(inside ? { back } : {}) },
+      )}
+      {more.menu}
+    </>;
+  }
   return createPortal(
     <div className={css.shade} onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }} onDragOver={(event) => event.stopPropagation()} onDrop={(event) => event.stopPropagation()}>
       <div ref={panel} role="dialog" aria-modal="true" aria-label={t('homePage.group_tools')} className={css.panel} data-home-tools="">
@@ -284,7 +326,6 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
               <span className={css.gap} />
             </> : <>
               <h2>{words ? fillIn(t('homeTools.looking'), { q: words }) : t('homePage.group_tools')}</h2>
-              {page === 'skills' ? <CommunitySkillsButton className={bits.words} onLeave={onClose} /> : null}
               <label className={css.search} data-alone={page === 'voices' ? '' : undefined}><Search strokeWidth={1.8} aria-hidden /><input ref={search} value={asked} placeholder={t('homeTools.find_often')} aria-label={t('homePage.search')} spellCheck={false} onChange={({ target }) => setAsked(target.value)} />
                 {asked ? <button type="button" aria-label={t('homePage.clear')} onClick={() => { setAsked(''); search.current?.focus(); }}><X strokeWidth={2.4} aria-hidden /></button> : null}</label>
               {page === 'voices' ? null : <button type="button" className={css.add} data-tools-add="" aria-haspopup="menu" aria-expanded={more.on} onClick={(event) => more.open(event, doing.adds(page), 'end')}>{t('homeTools.add')}<ChevronDown strokeWidth={2} aria-hidden /></button>}
@@ -302,7 +343,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
                 <button type="button" className={css.own} data-tools-mine="" aria-pressed={owns && !words} onClick={() => open(page, '', words ? true : !owns)}>
                   {t('homeTools.mine')}{updates[page].length ? <i title={t('homeTools.isNewer')} /> : null}
                 </button>
-                {words ? null : sorts ? <PickList id="sort" words={sortName || t('homeTools.allSorts')} label={t('homeTools.allSorts')} on={Boolean(sift)} value={sift} onChange={sifted} options={[{ id: '', name: t('homeTools.allSorts') }, ...sorts]} /> : <>
+                {words ? null : sorts ? sortPicker : <>
                   <PickList id="who" words={who?.name ?? t('homeTools.anyVoice')} label={t('homeTools.anyVoice')} on={Boolean(who)} value={who?.id ?? ''} onChange={(id) => siftVoices(id, id === 'pair' ? '' : use?.id ?? '')} options={[{ id: '', name: t('homeTools.anyVoice') }, ...WHO]} />
                   <PickList id="use" words={use?.name ?? t('homeTools.anyUse')} label={t('homeTools.anyUse')} on={Boolean(use)} value={use?.id ?? ''} onChange={(id) => siftVoices(who && who.id !== 'pair' ? who.id : '', id)} options={[{ id: '', name: t('homeTools.anyUse') }, ...USES]} />
                   <PickList id="language" words={tools.languages.find(({ code }) => code === (owns ? ownTongue : tongue))?.name ?? (owns ? t('homeTools.anyLanguage') : tongue)} label={t('homeTools.otherLanguage')} find={t('homeTools.findLanguage')} value={owns ? ownTongue : tongue} on={owns && Boolean(ownTongue)}
@@ -313,21 +354,7 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
             </div>
           )}
           <div ref={body} className={css.body} onScroll={onScroll} onClickCapture={keep} onKeyDownCapture={keep} data-tools-body={at}>
-            {publish?.guide ? <KindGuide kind={publish.kind === 'connectors' || given?.kind === 'connector' ? 'plugin' : 'skill'} /> : null}
-            {publish?.sent && given ? <PublishDone thing={given} name={publish.sent.name} again={publish.sent.again} onMore={() => open(kindOf(given), '', false)} onMine={() => open(kindOf(given), '', true)} />
-              : publish && given && skillGiven ? <div key={given.id} hidden={Boolean(publish.guide)}><PublishForm thing={given} skill={skillGiven} tools={tools} made={made} onSaved={setSaved} onSent={(name, again) => go({ ...here, publish: { ...publish, sent: { name, again } } })} /></div>
-                : publish ? publish.guide ? null : <PublishPick kind={publish.kind} tools={tools} made={made} onPick={(thing) => go({ ...here, publish: { kind: publish.kind, thing: thing.id } })} />
-                  : make ? <div className={css.make}>{
-                    make.what === 'bring' ? <Bring key={make.kind} kind={make.kind} tools={tools} onIn={isIn} />
-                      : make.what === 'create' ? <Create kind={make.kind} busy={making.busy} failed={making.failed} onStart={onStart} />
-                        : make.what === 'record' ? <RecordPage onGive={onGive} />
-                          : <CloneVoiceDialog inPage={css.clone} from="record" services={[...tools.makers]} onClose={back} onSaved={(voice, now) => { tools.reloadOwn(); if (now) doing.use(tools.asThing(voice)); else { toast.show(fillIn(t('homeTools.broughtVoice'), { name: voice.name })); open('voices', '', true); } }} />
-                  }</div>
-                  : opened ? <ToolPage key={opened.id} thing={opened} part={place.part} onPart={(part) => onPlace({ ...place, part })} tools={tools} doing={doing} hearing={hearing} own={owns} publish={madeBy(opened) === 'mine' ? publishing(opened, true) : undefined} />
-                    : <>
-                      {page === 'voices' && !words ? <CloneCard onClone={() => doing.make({ what: 'clone' })} /> : null}
-                      {listed}
-                    </>}
+            {contents}
           </div>
         </main>
       </div>

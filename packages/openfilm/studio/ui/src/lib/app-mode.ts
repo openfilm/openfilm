@@ -1,8 +1,8 @@
 /**
  * The app's two modes, switched at the top of the sidebar at any time. Chat: say what film is wanted, watch it, say what
  * to change. A project is laid out as in Studio, the conversation beside the work, but the work is one workbench alone,
- * that of the plugin whose manifest says `chat`, with no tabs, and the conversation tells its steps in fewer words
- * (the chat's lib/developer). Studio: the editors. The rest of the app is the same in both, the sidebar's places, the
+ * that of the plugin whose manifest says `chat`, with no tabs. Studio: the editors. The conversation is the same in both
+ * (River, 2026-12-30: nothing told in fewer words in Chat). The rest of the app is the same in both, the sidebar's places, the
  * page a film is begun on and the library too (River, 2026-12-24), and so are the projects, their films and their
  * conversations: switching changes what is shown of them, never them.
  *

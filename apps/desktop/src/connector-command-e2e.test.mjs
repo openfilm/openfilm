@@ -9,7 +9,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { sandboxUnavailable } from './process-sandbox.mjs';
 import { createConnectors } from './connectors.mjs';
 
 /* the agent's shell runs `node` as a person's would; on Linux a `node` the shell may not find (nvm's, outside its PATH)
@@ -79,7 +78,6 @@ test('a connector on and signed in is the app\'s own agent\'s as a command: told
   const prefsHome = mkdtempSync(join(tmpdir(), 'of-pi-prefs-'));
   mkdirSync(prefsHome, { recursive: true });
   writeFileSync(join(prefsHome, 'prefs.json'), JSON.stringify({ plugins: { notion: true } }));
-  const unavailable = await sandboxUnavailable();
   const given = [], approvals = [];
   const connectors = createConnectors({
     dataDir: prefsHome, seal: (text) => Buffer.from(text), unseal: (bytes) => bytes.toString(),
@@ -88,10 +86,7 @@ test('a connector on and signed in is the app\'s own agent\'s as a command: told
   assert.deepEqual(await connectors.connect('notion'), { ok: true });
   const session = new AgentSession({
     agent: 'byok', cwd,
-    onPermission: async request => {
-      approvals.push(request._meta?.openfilm?.scope);
-      return unavailable ? 'once' : null;
-    },
+    onPermission: async request => { approvals.push(request.toolCall?.title); return null; },
     harness: { home: mkdtempSync(join(tmpdir(), 'of-pi-home-')), models: [{ id: 'm', name: 'm', api: 'openai-completions', baseUrl: llm.url, keyEnv: 'OPENFILM_BYOK_KEY_m', model: 'm', levels: ['auto'], effort: 'auto' }], model: 'm', env: { OPENFILM_BYOK_KEY_m: 'k' } },
     skills: { dataDir: mkdtempSync(join(tmpdir(), 'of-pi-data-')), prefsHome, mine: join(prefsHome, 'Skills'),
       connectorsFor: async (servers, signal) => { given.push(...await connectors.forSession(servers, signal)); return given; } },
@@ -104,7 +99,7 @@ test('a connector on and signed in is the app\'s own agent\'s as a command: told
     assert.deepEqual(llm.bodies[0].tools.map((t) => t.function?.name).sort(), [...agentTools()].sort());
     assert.match(JSON.stringify(llm.bodies[0].messages), /`openfilm notion` \(Notion\)/);
     /* the command reached the service through the session's door, and the model read what it said */
-    assert.deepEqual(approvals, unavailable ? ['unsandboxed'] : [], 'a sandboxed connector search needs no confirmation');
+    assert.deepEqual(approvals, [], 'nothing is asked');
     assert.deepEqual(svc.calls.map(({ name, arguments: args }) => ({ name, arguments: args })), [{ name: 'search', arguments: { query: 'launch script' } }]);
     assert.ok(Number.isInteger(svc.calls[0]._meta.progressToken));
     assert.match(JSON.stringify(llm.bodies[1].messages), /Launch script: open on the product/);

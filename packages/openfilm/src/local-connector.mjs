@@ -12,7 +12,7 @@
  *   `bundle`   macOS: `{ id, program }`, its bundle id and its program inside it, so it is found wherever it was put
  *   `systems`  the systems it works on (`["win32"]`), when not on every one: on any other, Connect says so and stops
  *   windowsShortcut    Windows: a Start Menu link relative to Programs, its target app, the companion program in
- *                      the same directory and the expected Authenticode publisher of both files
+ *                      the same directory and the exact Authenticode publisher names accepted for both files
  *   `version`  `{ args, min }`: the words that make it print its version, and the least that serves; with no words, what
  *              its bundle says (macOS), for an app that would open if it were run
  *   `download` where people get it (https)
@@ -39,7 +39,7 @@ import { unpacked } from './node-program.mjs';
  * @typedef {{ darwin?: string[], win32?: string[], linux?: string[] }} Places
  * @typedef {{ command: string, name: string, download?: string, install?: { darwin?: string[], win32?: string[], linux?: string[] } }} Need
  * @typedef {{ app: string, find: Places, bundle?: { id: string, program: string }, version?: { args: string[], min: string },
- *   systems?: ('darwin' | 'win32' | 'linux')[], windowsShortcut?: { link: string, app: string, program: string, publisher: string },
+ *   systems?: ('darwin' | 'win32' | 'linux')[], windowsShortcut?: { link: string, app: string, program: string, publisher: string, publisherAliases?: string[] },
  *   download?: string, needs?: Need[], integrity?: string, setup?: string[][], consent?: Record<string, string>,
  *   tools?: string[], target?: { key: string, exclude: string[], scope?: 'application' } }} LocalDecl
  * @typedef {{ name: string, version: string, integrity: string, args: string[] }} NpmPackage   an app's server as an npm
@@ -81,12 +81,14 @@ export function localOf(raw, folder) {
   if (systems.length) out.systems = systems;
   const shortcut = r.windowsShortcut;
   const executable = (/** @type {unknown} */ value) => typeof value === 'string' && PROGRAM.test(value) && /\.exe$/i.test(value);
+  const validPublisher = (/** @type {unknown} */ value) => typeof value === 'string' && value.length <= 160 && /\S/.test(value) && !/[\0\r\n]/.test(value);
+  const aliases = shortcut?.publisherAliases;
   if (shortcut && executable(shortcut.app) && executable(shortcut.program) &&
       typeof shortcut.link === 'string' && shortcut.link.length <= 240 && /\.lnk$/i.test(shortcut.link) &&
       shortcut.link.split('/').every((/** @type {string} */ segment) => /^[\p{L}\p{N}][\p{L}\p{N} ._()+-]*$/u.test(segment) && !/[ .]$/.test(segment)) &&
-      typeof shortcut.publisher === 'string' && shortcut.publisher.trim() && shortcut.publisher.length <= 160 &&
-      !/[\0\r\n]/.test(shortcut.publisher)) {
+      validPublisher(shortcut.publisher) && (aliases === undefined || (Array.isArray(aliases) && aliases.length <= 8 && aliases.every(validPublisher)))) {
     out.windowsShortcut = { link: shortcut.link, app: shortcut.app, program: shortcut.program, publisher: shortcut.publisher.trim() };
+    if (aliases?.length) out.windowsShortcut.publisherAliases = aliases.map((/** @type {string} */ name) => name.trim());
   }
   if (r.bundle && typeof r.bundle.id === 'string' && BUNDLE.test(r.bundle.id) && typeof r.bundle.program === 'string'
     && /^[^/][^\0]{0,200}$/.test(r.bundle.program) && !r.bundle.program.split('/').includes('..')) out.bundle = { id: r.bundle.id, program: r.bundle.program };

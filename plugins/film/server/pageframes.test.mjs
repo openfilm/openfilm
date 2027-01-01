@@ -8,6 +8,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startStudio } from 'openfilm/server';
 import { filmHtml } from '../lib/film-doc.mjs';
+import { launch } from '../lib/host.mjs';
 import { listCovers, mainCover, makeCover, setMainCover } from './covers.mjs';
 
 let studio, scratch;
@@ -213,6 +214,63 @@ test('a page\'s poster is drawn clear, what it leaves unpainted transparent; its
   assert.equal(frame.type, 'image/jpeg');
 });
 
+test('a fast scrub can borrow a current page poster, then commits the exact frame with no poster left', async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Scrub') } })).json();
+  const card = '<body style="background:tomato"><script>window.film={duration:3,frame(t){window.last=t}}</script>';
+  const clips = Array.from({ length: 32 }, (_, i) => ({ id: 'p' + i, src: i === 30 ? '镜头 30.html' : 'card.html', at: 3 * i, time: [0, 3] }));
+  const file = clips[30].src;
+  writeFileSync(join(project.path, 'card.html'), card);
+  writeFileSync(join(project.path, file), card);
+  mkdirSync(join(project.path, 'captions'), { recursive: true });
+  writeFileSync(join(project.path, 'captions/en.vtt'), 'WEBVTT\n\n00:01:30.000 --> 00:01:32.000\nChapter 30\n');
+  writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { kind: 'captions', src: 'captions/en.vtt' } }, { clips },
+  ] }));
+  const { folder } = await (await api(`/api/projects/${project.id}`)).json();
+  const poster = (of) => fetch(folder + '__film/scrub-poster?' + new URLSearchParams({ of, w: '320', h: '180' }));
+  assert.equal((await poster(file)).status, 204, 'a miss cannot schedule a render');
+  const ready = await api(`/api/projects/${project.id}/media?path=${encodeURIComponent(file)}&what=poster`);
+  assert.equal(ready.status, 200);
+  assert.deepEqual(await (await poster(file)).arrayBuffer(), await ready.arrayBuffer());
+  assert.equal((await poster('../' + file)).status, 204);
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    // Hold the real page until after the fallback appears, even on a slow test runner.
+    const gate = Promise.withResolvers();
+    await page.route(url => decodeURIComponent(url.pathname).endsWith('/' + file), async route => {
+      if (route.request().isNavigationRequest()) await gate.promise;
+      await route.continue().catch(() => {});
+    });
+    await page.goto(folder + 'film.html?film-missing=skip');
+    await page.waitForFunction(() => !!window.film);
+    const result = await page.evaluate(async () => {
+      await window.film.ready;
+      const { watch } = window.__filmEditor;
+      await watch(1, null, { scrub: true, moving: true });
+      return watch(90.5, null, { scrub: true, moving: true });
+    });
+    assert.equal(result, 'partial');
+    try {
+      await page.waitForSelector('[data-scrub-poster="p30"]', { timeout: 5000 });
+      const caption = await page.evaluate(() => {
+        const layer = document.querySelector('[data-film-captions]');
+        return [layer.querySelector('.cue-text')?.textContent, +layer.style.zIndex > +document.querySelector('[data-scrub-poster]').style.zIndex];
+      });
+      assert.deepEqual(caption, ['Chapter 30', true], 'the current subtitle remains above the poster');
+    } finally { gate.resolve(); }
+    const committed = await page.evaluate(async () => {
+      const { watch, prepareSeekPages, stage } = window.__filmEditor;
+      await prepareSeekPages(90.75);
+      const complete = await watch(90.75);
+      return [complete, stage.clips().find(c => c.id === 'p30').win.last, !!document.querySelector('[data-scrub-poster]')];
+    });
+    assert.deepEqual(committed, [true, 0.75, false]);
+  } finally { await browser.close(); }
+  writeFileSync(join(project.path, file), card + '<!-- changed -->');
+  assert.equal((await poster(file)).status, 204, 'the old poster is no longer usable');
+});
+
 test('a page with no size of its own has its poster in the film\'s shape, filled to its edges', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Four by three') } })).json();
   writeFileSync(join(project.path, 'film.html'), filmHtml({ stage: { w: 1440, h: 1080 }, tracks: [{ clips: [{ id: 'p', src: 'p.html', time: [0, 2] }] }] }));
@@ -378,6 +436,53 @@ test('a page whose ready fails on a file not there says which, by its path in th
   assert.equal(fixed.status, 200);
   assert.equal((await fixed.json()).duration, 3);
 });
+
+test('an abandoned export strip releases its frame only after the last reader leaves and can reopen it immediately', { timeout: 30_000 }, async () => {
+  const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Strip') } })).json();
+  const began = Promise.withResolvers();
+  const gone = Promise.withResolvers();
+  let attempts = 0;
+  const hold = createServer((req, res) => {
+    if (req.url !== '/draw' || ++attempts > 1) { res.writeHead(204); res.end(); return; }
+    res.once('close', () => gone.resolve());
+    began.resolve();
+  });
+  await new Promise((done) => hold.listen(0, '127.0.0.1', () => done(undefined)));
+  try {
+    writeFileSync(join(project.path, 'p.html'), `<!doctype html><body style="background:#06c"><script>
+      window.film = { duration: 4, frame(t) {
+        if (Math.abs(t - 1) > .01) return;
+        return new Promise(resolve => {
+          const img = new Image();
+          img.onload = img.onerror = () => resolve();
+          img.src = 'http://127.0.0.1:${hold.address().port}/draw';
+        });
+      } };
+    </script></body>`);
+    writeFileSync(join(project.path, 'film.html'), filmHtml({ tracks: [{ clips: [{ src: 'p.html' }] }] }));
+    const url = `${studio.origin}/api/projects/${project.id}/media?what=frame&path=film.html&ms=1000&w=240`;
+    const draw = signal => fetch(url, { headers: { 'x-studio-key': studio.key }, signal });
+    const a = new AbortController(), b = new AbortController();
+    const first = draw(a.signal), second = draw(b.signal);
+    await began.promise;
+    a.abort();
+    await assert.rejects(first, { name: 'AbortError' });
+    const stillOpen = await Promise.race([gone.promise.then(() => false), new Promise(ok => setTimeout(() => ok(true), 150))]);
+    assert.equal(stillOpen, true);
+    b.abort();
+    await assert.rejects(second, { name: 'AbortError' });
+    await gone.promise;
+    const fresh = await draw();
+    assert.equal(fresh.status, 200);
+    const kept = await draw();
+    assert.deepEqual(Buffer.from(await kept.arrayBuffer()), Buffer.from(await fresh.arrayBuffer()));
+    assert.equal(attempts, 2);
+  } finally {
+    hold.closeAllConnections();
+    hold.close();
+  }
+});
+
 
 test('a page is opened once for its poster, its thumbnails and its facts, each picture at its own width', async () => {
   const { project } = await (await api('/api/projects', { method: 'POST', body: { path: join(scratch, 'Opened once') } })).json();

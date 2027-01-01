@@ -12,10 +12,84 @@ import { randomUUID } from 'node:crypto';
 import { BrowserMemoryError, guard, MEMORY_MAX_MB } from 'openfilm/kernel/browser-memory';
 import { framesIn } from './direct.mjs';
 import { FilmPage, launch } from './host.mjs';
-import { AS_DRAWN, decoderMemory, encodeHighAac, defaultWorkers, machine, moreWorkers, outOfMemory, peakDecoderMemory, peakWorkerMemory, render, workerMemory } from './render.mjs';
+import { AS_DRAWN, decoderMemory, encodeHighAac, defaultWorkers, machine, moreWorkers, outOfMemory, peakDecoderMemory, peakWorkerMemory, render, saveRender, workerMemory } from './render.mjs';
+import { checkMp4Delivery } from './surface-check.mjs';
 import { chunkFolder } from './render-resume.mjs';
 
 const hasFfmpeg = (() => { try { execFileSync('ffmpeg', ['-version'], { stdio: 'ignore' }); return true; } catch { return false; } })();
+
+test('saveRender preserves the last movie on a failed mux, failed verification and late cancellation', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-delivery-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'film.mp4');
+  writeFileSync(out, 'previous');
+  for (const step of ['mux', 'verify', 'cancel', 'ok']) {
+    const stop = new AbortController();
+    const saving = saveRender(out, { signal: stop.signal }, async file => {
+      assert.notEqual(file, out);
+      assert.match(file, /\.mp4$/);
+      writeFileSync(file, 'new movie');
+      if (step === 'mux') throw new Error('mux');
+    }, async file => {
+      assert.equal(readFileSync(file, 'utf8'), 'new movie');
+      assert.equal(readFileSync(out, 'utf8'), 'previous');
+      if (step === 'verify') throw new Error('verify');
+      if (step === 'cancel') stop.abort(new Error('cancel'));
+    });
+    if (step === 'ok') await saving;
+    else await assert.rejects(saving, { message: step });
+    assert.deepEqual(readdirSync(dir), ['film.mp4']);
+    assert.equal(readFileSync(out, 'utf8'), step === 'ok' ? 'new movie' : 'previous');
+  }
+});
+
+test('saveRender rechecks cancellation when Windows retries a locked destination', { skip: process.platform !== 'win32' }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-delivery-'));
+  const out = join(dir, 'film.mp4'), stop = new AbortController();
+  writeFileSync(out, 'previous');
+  t.after(() => { chmodSync(out, 0o666); rmSync(dir, { recursive: true, force: true }); });
+  chmodSync(out, 0o444);
+  await assert.rejects(saveRender(out, { signal: stop.signal }, async file => writeFileSync(file, 'new movie'), async () => {
+    setTimeout(() => stop.abort(), 100);
+  }), { name: 'AbortError' });
+  assert.deepEqual(readdirSync(dir), ['film.mp4']);
+  assert.equal(readFileSync(out, 'utf8'), 'previous');
+});
+
+test('saveRender keeps a Studio stage in place and moves a finished single part without remuxing', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-delivery-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const part = join(dir, '.partial.mov'), out = join(dir, 'movie.mov');
+  writeFileSync(part, '');
+  const ino = statSync(part).ino;
+  await saveRender(part, { staged: true }, async file => {
+    assert.equal(file, part);
+    writeFileSync(file, 'complete');
+  }, async file => assert.equal(file, part));
+  assert.equal(statSync(part).ino, ino);
+  await saveRender(out, { single: part }, assert.fail, async file => assert.equal(file, part));
+  assert.equal(statSync(out).ino, ino);
+  assert.equal(existsSync(part), false);
+});
+
+test('saveRender verifies the final MP4 sample count, soundtrack and requested HLG before replacing', { skip: !hasFfmpeg }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-delivery-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = join(dir, 'film.mp4');
+  writeFileSync(out, 'previous');
+  const mux = async file => {
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=gray:s=64x64:r=30',
+      '-frames:v', '3', '-c:v', 'libx264', file], { windowsHide: true });
+  };
+  const save = extra => saveRender(out, {}, mux, file => checkMp4Delivery(file,
+    { size: { w: 64, h: 64 }, rate: { num: 30, den: 1 }, count: 3, ...extra }));
+  await assert.rejects(save({ count: 4 }), /picture count/);
+  await assert.rejects(save({ audio: true }), /soundtrack/);
+  await assert.rejects(save({ hlg: true }), /Invalid HEVC/);
+  assert.equal(readFileSync(out, 'utf8'), 'previous');
+  await save({});
+  assert.equal(await framesIn(out), 3);
+});
 
 for (const compose of [true, false]) {
   test(`a ${compose ? 'composed' : 'direct'} export shows the incoming picture at a rounded cut`, { skip: !hasFfmpeg && 'no ffmpeg', timeout: 60_000 }, async () => {

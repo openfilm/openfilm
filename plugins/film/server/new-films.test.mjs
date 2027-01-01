@@ -3,7 +3,7 @@ import test from 'node:test';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { newFilms } from './new-films.mjs';
+import { filmChanges, newFilms } from './new-films.mjs';
 
 const HOUR = 3_600_000;
 const film = (clip = '<img src="a.png#t=0,3" id="a">', w = 1080, h = 1920) =>
@@ -45,4 +45,16 @@ test('films changed since then, the newest first; empty, unread, untouched and m
   assert.equal(films[0].name, 'Film newer');
   assert.equal(films[0].duration, 3);
   assert.ok(Math.abs(films[0].changed - (now - HOUR)) < 2);
+});
+
+test('the index keeps every project at the same time, and a batch only opens its requested films', async (t) => {
+  const { now, project } = await place(t);
+  const projects = await Promise.all(Array.from({ length: 43 }, (_, i) => project('p' + String(i).padStart(2, '0'), film(), now - HOUR)));
+  const changes = await filmChanges(now - 2 * HOUR, [...projects].reverse());
+  assert.equal(changes.length, 43);
+  assert.deepEqual(changes.map(c => c.id), projects.map(p => p.id));
+  assert.deepEqual(Object.keys(changes[0]), ['id', 'changed']);
+  assert.equal((await newFilms(now - 2 * HOUR, projects)).length, 40);
+  const tail = await newFilms(now - 2 * HOUR, projects, ['p40', 'p41', 'p42', 'missing', 'p41']);
+  assert.deepEqual(tail.map(f => f.id), ['p40', 'p41', 'p42']);
 });

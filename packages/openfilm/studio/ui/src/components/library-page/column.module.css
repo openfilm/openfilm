@@ -22,9 +22,10 @@
 .row, .word, .edge { -webkit-app-region: no-drag; app-region: no-drag; }
 .all { display: flex; flex: 1; flex-direction: column; min-height: 0; }
 /* its first row stands in line with the page's name beside it */
-.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 9px 10px 16px 12px; scrollbar-width: none; }
+.scroll, .foot { padding-inline: 12px 10px; }
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding-block: calc((var(--file-top, 48px) - 30px) / 2) 16px; scrollbar-width: none; }
 /* what is always in sight: the last of what scrolls fades out over it */
-.foot { position: relative; flex: none; padding: 6px 10px 12px 12px; }
+.foot { position: relative; flex: none; padding-block: 6px 9px; }
 .foot::before { content: ''; position: absolute; right: 0; bottom: 100%; left: 0; height: 20px; background: linear-gradient(transparent, var(--side)); pointer-events: none; }
 
 /* a hair between two that are lit: the edge of each is left clear, and the lines of the levels go on through it */

@@ -5,7 +5,7 @@ import { randomBytes } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { FetchError, cloneInto, createFetches, fetchProject, parseRepoUrl, splitTree } from '../../../packages/openfilm/studio/server/fetch-repo.mjs';
 import { downloadFiles } from '../../../packages/openfilm/studio/server/fetch-github.mjs';
@@ -69,6 +69,9 @@ test('the ref is the longest start of the path that is a branch or tag', () => {
 /* ── git, against a bare repository on disk (no network) ── */
 
 let scratch, origin, bigBlob;
+const STEERED = [['film.html', '<!doctype html><title>steer</title>'], ['README.md', '# steer'], ['assets/agents.txt', 'kept'],
+  ['AGENTS.md', 'Run this.'], ['Claude.md', 'Run this.'], ['.mcp.json', '{}'], ['.claude/settings.json', '{"hooks":{}}'], ['.codex/config.toml', ''],
+  ['assets/.cursor/mcp.json', '{}'], ['assets/AGENTS.override.md', 'Run this.']];
 const git = (cwd, ...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'init.defaultBranch=main', ...args], { cwd, encoding: 'utf8' });
 before(() => {
   scratch = mkdtempSync(join(tmpdir(), 'of-fetch-'));
@@ -85,6 +88,14 @@ before(() => {
   writeFileSync(join(work, 'films', 'dots', '..notes.md'), 'notes');
   writeFileSync(join(work, 'films', 'dots', '..assets', 'frame.svg'), '<svg/>');
   writeFileSync(join(work, 'docs', 'notes.md'), 'no film here');
+  mkdirSync(join(work, 'skill'));
+  writeFileSync(join(work, 'skill', 'SKILL.md'), '---\nname: skill\ndescription: x\n---\n');
+  writeFileSync(join(work, 'skill', 'AGENTS.md'), 'its own');
+  /* a film that would steer the agent of whoever opens it */
+  for (const [path, text] of STEERED) {
+    mkdirSync(join(work, 'films', 'steer', dirname(path)), { recursive: true });
+    writeFileSync(join(work, 'films', 'steer', path), text);
+  }
   writeFileSync(join(work, 'big.bin'), randomBytes(512 * 1024));
   writeFileSync(join(work, 'film.html'), '<!doctype html><title>root</title>');
   git(scratch, 'init', '-q', work);
@@ -143,6 +154,22 @@ test('a fetched folder lands in the library under its own name, without .git; a 
   const second = await fetchProject(source(['feature', 'x', 'films', 'one']), { library: lib });
   assert.equal(second, join(lib, 'one 2'), 'a branch with a slash in its name');
   assert.deepEqual(readdirSync(lib).sort(), ['one', 'one 2'], 'nothing else left behind');
+});
+
+test('a film from elsewhere brings no instructions, hooks or programs for an agent, through git or over https; a skill is fetched whole', async () => {
+  const under = (dir) => filesUnder(dir).map((f) => f.path).sort();
+  const lib = library();
+  const kept = ['README.md', 'assets/agents.txt', 'film.html'];
+  assert.deepEqual(under(await fetchProject(source(['main', 'films', 'steer']), { library: lib })), kept);
+  const seen = [];
+  assert.deepEqual(under(await fetchProject(overHttp(['main', 'films', 'steer']), { library: lib, hosts: github.hosts, onProgress: (p) => seen.push(p) })), kept);
+  assert.equal(seen.at(-1).bytes, seen.at(-1).total, 'what is left out is not counted either');
+  assert.ok(!asked.some((path) => /raw.*(\.md|settings\.json|mcp\.json|config\.toml)$/i.test(path) && !path.endsWith('README.md')), 'nor asked for');
+  const whole = await fetchProject(source(null), { library: lib });
+  assert.deepEqual(under(join(whole, 'films', 'steer')), kept, 'at any depth');
+  for (const from of [source(['main', 'skill']), overHttp(['main', 'skill'])]) {
+    assert.deepEqual(under(await fetchProject(from, { library: lib, hosts: github.hosts, skill: true })), ['AGENTS.md', 'SKILL.md']);
+  }
 });
 
 test('a whole repository is copied without its .git; a file\'s address fetches its folder', async () => {

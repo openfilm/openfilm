@@ -20,6 +20,7 @@
  * shows it while it is written.
  */
 import React from 'react';
+import { keepsakeScope, watchKeepsakeScope } from 'openfilm/studio';
 import { Loader2 } from 'lucide-react';
 import { useLanguage, useLibraryAdded, useLibraryIndex, useT } from 'openfilm/studio/react';
 import {
@@ -42,7 +43,7 @@ import { CoverPlatform, PLATFORMS, type CoverDevice, type CoverPlatformId } from
 import { TextInspector } from '../TextInspector';
 import workspace from '../InspectorWorkspace.module.css';
 import type { PropsHost } from '../PropertiesSection';
-import { hugText } from '@openfilm/film/page';
+import { filmProgress, hugText } from '@openfilm/film/page';
 import { textPageDrawsArcs } from '../../lib/text-page';
 import { latestOnly } from '../../lib/latest-only';
 import { propsOf, propValue, withPropValue } from '../../lib/component-props';
@@ -459,6 +460,10 @@ function CoverEditor({ projectId, filmTitle, film: outer, open, list, cover, wor
   const t = useT();
   const language = useLanguage();
   const here = open.folder;
+  const personal = React.useSyncExternalStore(watchKeepsakeScope, keepsakeScope, () => null);
+  React.useEffect(() => {
+    if (personal) filmProgress(open.id, (session) => session.designedFor(projectId, here));
+  }, [open.id, projectId, here, personal]);
   const name = open.folder.split('/').pop()!;
   const [loaded, setLoaded] = React.useState<ProjectFilm | null>(null);
   React.useEffect(() => {

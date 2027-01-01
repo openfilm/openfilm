@@ -44,20 +44,25 @@ export async function checkedCompositeHash(file, options) {
   return checkPackets(file, options, undefined, !options.hlg);
 }
 
-/** Segments passed packet-by-packet checks. Verify the final MP4 sample
- * entry, duration and HLG signalling after joining the soundtrack.
- * @param {string} file @param {Surface} options */
-export async function checkHlgDelivery(file, {size:{w,h}, rate:{num,den}, count, signal}) {
-  const fields = 'stream=codec_name,codec_tag_string,profile,pix_fmt,width,height,color_range,color_space,' +
+/** Check the MP4 sample table and soundtrack without scanning the packets again.
+ * An HLG delivery must also retain the exact Main 10 sample entry and timing.
+ * @param {string} file @param {Surface & {audio?:boolean}} options */
+export async function checkMp4Delivery(file, {size:{w,h}, rate:{num,den}, count, signal, hlg, audio = false}) {
+  const fields = 'stream=codec_type,codec_name,codec_tag_string,profile,pix_fmt,width,height,color_range,color_space,' +
     'color_primaries,color_transfer,nb_frames,time_base,duration_ts';
-  const {streams} = parseFfprobeJson(await run('ffprobe',['-select_streams','v','-show_entries',fields,'-of','json','-i',file],signal));
-  const s = streams?.[0];
-  if (streams?.length !== 1 || s.codec_name !== 'hevc' || s.codec_tag_string !== 'hvc1' ||
+  const {streams = []} = parseFfprobeJson(await run('ffprobe',['-show_entries',fields,'-of','json','-i',file],signal));
+  const video = streams.filter((/** @type {any} */ s) => s.codec_type === 'video');
+  const sound = streams.filter((/** @type {any} */ s) => s.codec_type === 'audio');
+  const s = video[0];
+  if (video.length !== 1 || Number(s.nb_frames) !== count || sound.length !== Number(audio)) {
+    throw new Error(hlg ? 'Invalid HEVC Main 10 HLG delivery' : 'Invalid MP4 picture count or soundtrack');
+  }
+  if (hlg && (s.codec_name !== 'hevc' || s.codec_tag_string !== 'hvc1' ||
       s.profile !== 'Main 10' || s.pix_fmt !== 'yuv420p10le' || s.width !== w || s.height !== h ||
       s.color_range !== 'tv' || s.color_space !== 'bt2020nc' || s.color_primaries !== 'bt2020' ||
-      s.color_transfer !== 'arib-std-b67' || Number(s.nb_frames) !== count ||
+      s.color_transfer !== 'arib-std-b67' ||
       s.time_base !== '1/' + (den === 1 ? num*1000 : num) ||
-      s.duration_ts !== (den === 1 ? 1000 : den)*count) throw new Error('Invalid HEVC Main 10 HLG delivery');
+      s.duration_ts !== (den === 1 ? 1000 : den)*count)) throw new Error('Invalid HEVC Main 10 HLG delivery');
 }
 
 /** @param {string} file @param {Surface} options @param {Map<number,Buffer>} [reference]

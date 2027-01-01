@@ -8,7 +8,7 @@ import { savedRoot } from '../../src/locations.mjs';
 import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
 import { PACKS } from './own-packs.mjs';
 import { kindOf, readable, relink } from './files.mjs';
-import { readStore, writeAtomic } from './atomic.mjs';
+import { holding, readStore, writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
 import { listProjects, TOOL_DIR } from './projects.mjs';
 import { playedByPlugins } from './plugin-hooks.mjs';
@@ -16,7 +16,7 @@ import { playedByPlugins } from './plugin-hooks.mjs';
 /** What the library knows of a file of it: its identity (what a project took from it remembers it by), and what the
  * person said of it (its tags, its stars, a note, the page of the web it is of: `url`, '' when that of `from` is not to be said).
  * `from`: whose it is, for one got from a free collection or a page of the web (noteSource).
- * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string, url?: string, from?: Source }} AssetMeta */
+ * @typedef {{ id: string, path: string, tags?: string[], rating?: number, note?: string, url?: string, from?: Source, communityItem?: string }} AssetMeta */
 /** A collection of the library: files gathered by hand (their identities), or a smart one (`rule`, applied as the
  * page's filters are, on the page); `pack`: a pack of the person's own (the Library's Assets).
  * @typedef {{ id: string, name: string, ids: string[], rule?: Record<string, unknown>, pack?: boolean, createdAt: string }} Collection */
@@ -35,10 +35,10 @@ const catalogFile = async () => join(await libraryRoot(), '.openfilm-library.jso
 /** @type {{ file: string; mtime: number; size: number; catalog: Catalog; json: string } | null} */
 let memo = null;
 /** @returns {Promise<Catalog>} */
-async function readCatalog(/** @type {string | undefined} */ file = undefined) {
+async function readCatalog(/** @type {string | undefined} */ file = undefined, /** @type {boolean} */ fresh = false) {
   file ??= await catalogFile();
   const info = await stat(file).catch(() => null);
-  if (info && memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
+  if (!fresh && info && memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
   /* throws while it cannot be read: only one that is not there, or is damaged, is an empty record */
   const text = await readStore(file);
   if (text === null) return empty();
@@ -61,17 +61,20 @@ function editBindings(run) {
 function update(run) {
   const next = queue.then(async () => {
     const file = await catalogFile();
-    const previous = await readCatalog(file);
-    const catalog = structuredClone(previous);
-    const before = memo?.catalog === previous ? memo.json : JSON.stringify(previous);
-    const result = await run(catalog);
-    const after = JSON.stringify(catalog);
-    if (after !== before) {
-      await writeAtomic(file, `${after}\n`);
-      const info = await stat(file);
-      memo = { file, mtime: info.mtimeMs, size: info.size, catalog, json: after };
-    }
-    return result;
+    return holding(file, async () => {
+      /* another OpenFilm may have written this catalog since it was last read here */
+      const previous = await readCatalog(file, true);
+      const catalog = structuredClone(previous);
+      const before = memo?.catalog === previous ? memo.json : JSON.stringify(previous);
+      const result = await run(catalog);
+      const after = JSON.stringify(catalog);
+      if (after !== before) {
+        await writeAtomic(file, `${after}\n`);
+        const info = await stat(file);
+        memo = { file, mtime: info.mtimeMs, size: info.size, catalog, json: after };
+      }
+      return result;
+    });
   });
   queue = next.then(
     () => {},
@@ -267,7 +270,7 @@ async function scanCatalog(scope, recursive, skipFolder) {
     await queue;
     const known = (await readCatalog()).snapshot;
     const live = await listLibrary({ at: scope, known, recursive, skipFolder });
-    return update(async catalog => {
+    const refresh = async (/** @type {Catalog} */ catalog) => {
       if (root !== savedRoot()) throw new HttpError(409, 'The library location changed. Refresh the Library.');
       // A forgotten or replaced link must never be resurrected by a slow read, even if it has the same name.
       let current = scans.get(key) === scan;
@@ -277,7 +280,14 @@ async function scanCatalog(scope, recursive, skipFolder) {
       }
       if (current) publish(catalog, live, scope, recursive, skipFolder && `saved/${skipFolder}`);
       return { catalog, missing: current && live.missing };
-    });
+    };
+    try { return await update(refresh); }
+    catch (error) {
+      // Browsing a read-only library still works. Refresh a private snapshot only for this response.
+      // Metadata edits use update directly and must never report success without writing.
+      if (!['EACCES', 'EPERM', 'EROFS'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
+      return refresh(structuredClone(await readCatalog(undefined, true)));
+    }
   };
   /** @type {{scope: string, run: Promise<{catalog: Catalog, missing: boolean}>}} */
   const scan = { scope, run: run() };
@@ -746,8 +756,13 @@ export async function existingLibraryAsset(/** @type {string} */ root, /** @type
  * the video at `page`, which lasts so long (ms; 0: not known); `shot`: it was taken of that page, as it was seen.
  * @typedef {{ credit: string, license?: string, page?: string, by?: string, file?: string, video?: number, shot?: true, community?: true }} Source
  */
-export async function noteSource(/** @type {string} */ path, /** @type {Source} */ from) {
-  await update(async (catalog) => { (catalog.items[path] ??= { id: randomUUID(), path }).from = from; });
+/** The versioned item id follows a Community copy across renames, even when it has no credit. */
+export async function noteSource(/** @type {string} */ path, /** @type {Source | undefined} */ from, /** @type {string | undefined} */ communityItem = undefined) {
+  await update(async (catalog) => {
+    const item = catalog.items[path] ??= { id: randomUUID(), path };
+    if (from) item.from = from; else delete item.from;
+    if (communityItem) item.communityItem = communityItem; else delete item.communityItem;
+  });
 }
 /** Its line for a project's CREDITS.md, or none: as `landed`, its path there. @param {unknown} path @param {string | undefined} landed */
 export async function sourceLine(path, landed, { communityOnly = false } = {}) {

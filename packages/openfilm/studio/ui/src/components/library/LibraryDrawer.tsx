@@ -23,7 +23,7 @@ import {
   BUILT_IN, TEXT_COMPONENT, askHere, toggleFavorite, builtInItem, prepareLibraryItem, isLibraryItemReady, libraryDragItem, libraryUrl, mayNeedFetch, nameOf, posterUrl, prepareTemplatePreview, previewUrl, setAdded, templateExamplePath, templatePreviewUrl,
   byOpenFilm, inLibrary, makerName, savePack, useLibraryAdded, useLibraryFavorites, useLibraryHere, useLibraryIndex, type HereState, type LibraryCategory, type LibraryItem, type LibraryPack,
 } from '@/lib/library';
-import { openPlugins } from '@/lib/plugins-window';
+import { browseMaterials, openPlugins } from '@/lib/plugins-window';
 import { sideHistory } from '@/lib/side-history';
 import { askShare } from '@/lib/community-share';
 import { OWN_KINDS, OWN_PACKS, ownPacks, packTitle, useOwnPacks, ownPacksKnown } from '@/lib/own-packs';
@@ -484,7 +484,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     const keep = item.kind === 'file' ? saveToEntry(folders, { id: 'save', label: t('saved.add'), many: t('saved.addTo'), icon: <BookmarkPlus size={14} />,
       pick: (into) => keepInMine(`${BUILT_IN}/${item.id}`, into, nameOf(item.name, lang)) }) : [];
     const details = inCommunity ? [{ id: 'details', label: t('assetDrawer.seeDetails'),
-      onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}`, page: `asset:${item.id}` }) }] : [];
+      onSelect: () => browseMaterials(cat, `asset:${item.id}`) }] : [];
     if (!keep.length && !details.length) return;
     e.preventDefault();
     setMenu({ x: e.clientX, y: e.clientY, items: [...keep, ...details] });
@@ -682,7 +682,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
     ...(line.group ? [{ id: 'rename', label: t('assets.rename'), icon: <Pencil size={14} />, onSelect: () => setNaming({ what: 'alias', id: line.group!.replace(/^(?:art|tpl):/, '') }) }] : []),
     { id: 'details', label: t('assetDrawer.packDetails'), icon: <Info size={14} />, onSelect: () => { const f = factsOf(line); if (f) setDetails(f); } },
     /* the Community's packs only: OpenFilm's own are not in the Community (they are its 官方) */
-    ...(inCommunity && !line.official ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <Community size={14} />, onSelect: () => openPlugins({ line: `kind:${cat as LibraryCategory}` }) }] : []),
+    ...(inCommunity && !line.official ? [{ id: 'community', label: t('assetDrawer.seeInCommunity'), icon: <Community size={14} />, onSelect: () => browseMaterials(cat) }] : []),
     /* a pack of the Community's media: its files kept as a folder of the person's own too */
     ...(cat === 'media' && !line.official && line.group ? [{ id: 'save', label: t('assetDrawer.saveToMine'), icon: <BookmarkPlus size={14} />,
       onSelect: () => { const id = line.group!; void savePack(id, lang).then((path) => { refreshSaved(); setNotice(t('saved.added').replace('{n}', '1').replace('{place}', path.split('/').at(-1) ?? '')); },
@@ -964,7 +964,7 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
         ]}
       </div>
       {morePack ? <button type="button" onClick={() => getPack(morePack)} className="flex h-6 shrink-0 items-center rounded-md bg-[var(--accent)] px-2 text-[11px] font-medium text-[var(--accent-fg,#fff)]">{t('assetDrawer.getPack')}</button> : null}
-      <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})}
+      <button type="button" title={t('assetDrawer.openInCommunity')} onClick={() => inCommunity ? browseMaterials(cat) : openPlugins()}
         className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-[11px] text-[var(--text-muted)] transition hover:bg-[var(--bg-hover)] hover:text-[var(--text)]">
         {t('assetDrawer.openInCommunity')}<ArrowUpRight size={12} strokeWidth={2} aria-hidden />
       </button>
@@ -1227,10 +1227,10 @@ export function LibraryDrawer({ media, mediaScope, onMediaScope, onUpload, onKee
                   q ? <Empty icon="search" text={t('assetDrawer.nothing').replace('{q}', query.trim())} />
                     : group === STARRED ? <Empty icon="star" text={t('assetDrawer.noFavorites')} />
                     : getting ? <Empty icon="community" text={t('assetDrawer.communityMoreNone').replace('{kind}', kindName)}
-                        action={t('assetDrawer.openInCommunity')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
+                        action={t('assetDrawer.openInCommunity')} block onAction={() => inCommunity ? browseMaterials(cat) : openPlugins()} />
                     /* nothing got from the Community yet: the way to get some, its kind's page there */
                     : group === COMMUNITY_ALL ? <Empty icon="community" text={t('assetDrawer.communityNone').replace('{kind}', kindName)}
-                        action={t('assetDrawer.getMore')} block onAction={() => openPlugins(inCommunity ? { line: `kind:${cat as LibraryCategory}` } : {})} />
+                        action={t('assetDrawer.getMore')} block onAction={() => inCommunity ? browseMaterials(cat) : openPlugins()} />
                     : cat === 'music' ? <Empty icon="music" text={t('assetDrawer.musicSoon')} action={askMusic ? t('assetDrawer.musicMake') : undefined}
                         onAction={() => askMusic?.({ text: t('assetDrawer.musicAsk'), refs: [] })} />
                         : null

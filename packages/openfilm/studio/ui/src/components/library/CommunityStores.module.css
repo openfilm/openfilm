@@ -1,26 +1,10 @@
-/* The Community's sub-stores (library/CommunityStores): each kind's front page, laid out as people choose it. */
-
-/* a surface a little raised from the page, as the home's cards are */
+/* Community creator directory. */
 .page { --raise: color-mix(in srgb, var(--text) 3.5%, var(--bg-panel)); --line: var(--frame-line); }
 
-/* a part of a store: its name, a word after it, the way to all of it at the right */
-.block { margin-top: 40px; }
-.blockHead { display: flex; align-items: baseline; gap: 10px; min-width: 0; margin-bottom: 14px; }
-.blockHead h2 { flex: none; margin: 0; color: var(--text); font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
-.blockHead > span { min-width: 0; overflow: hidden; color: var(--text-faint); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
-.all { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-left: auto; padding: 2px 4px; border-radius: 6px; color: var(--text-muted); font-size: 12.5px; }
-.all:hover { background: var(--bg-hover); color: var(--text); }
-.all:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .kick { display: inline-flex; flex: none; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12px; font-weight: 600; letter-spacing: .02em; }
 
-/* buttons drawn here: a quiet one, a light one over a picture */
-.glass { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 9px; background: rgb(0 0 0 / .42); color: #fff; font-size: 13px; font-weight: 500; white-space: nowrap; backdrop-filter: blur(8px); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .16); }
-.glass:hover { background: rgb(0 0 0 / .56); }
-.glass:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .quiet { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: 9px; color: var(--text); font-size: 13px; white-space: nowrap; }
 .quiet:hover { background: var(--bg-hover); border-color: color-mix(in srgb, var(--text) 26%, transparent); }
-
-.autoMark { position: absolute; inset: 0; display: grid; place-items: center; }
 
 /* an invitation at a store's foot: make one */
 .make { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; align-items: center; gap: 14px; margin-top: 36px; padding: 16px 18px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
@@ -33,75 +17,6 @@
 
 /* nothing found for what was typed */
 .noneFound { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding: 18px 20px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); color: var(--text-muted); font-size: 13.5px; }
-.noneFound p { flex: 1 1 260px; margin: 0; }
-
-/* ---------- assets: a gallery ---------- */
-/* the wall: one large and four, six where the page is wide; each a picture filling its tile */
-.wall { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; }
-.wallTile { position: relative; aspect-ratio: 16 / 10; min-width: 0; overflow: hidden; border-radius: 14px; background: var(--bg-field); cursor: pointer; isolation: isolate; }
-.wallTile:nth-child(n + 6) { display: none; }
-.wallBig { grid-row: span 2; aspect-ratio: auto; }
-@container community (min-width: 1500px) { .wall { grid-template-columns: 2fr 1fr 1fr 1fr; } .wallTile:nth-child(n + 6) { display: block; } }
-@container community (max-width: 720px) { .wall { grid-template-columns: 1fr 1fr; } .wallBig { grid-column: span 2; grid-row: auto; aspect-ratio: 16 / 9; } }
-.wallTile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.wallTile::after { content: ''; position: absolute; inset: 0; z-index: 1; border-radius: inherit; background: linear-gradient(0deg, rgb(0 0 0 / .62), transparent 42%); box-shadow: inset 0 0 0 1px rgb(255 255 255 / .07); pointer-events: none; transition: background .2s ease; }
-.wallTile:hover::after { box-shadow: inset 0 0 0 1px rgb(255 255 255 / .28); }
-.wallMoving { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .2s ease; }
-.wallMoving[data-playing] { opacity: 1; }
-.wallTile .pill { z-index: 2; top: 12px; left: 12px; }
-.wallName { position: absolute; right: 12px; bottom: 11px; left: 12px; z-index: 2; display: flex; align-items: baseline; gap: 7px; min-width: 0; color: #fff; pointer-events: none; }
-.wallName i { flex: none; padding: 0 6px; border-radius: 5px; background: rgb(255 255 255 / .16); font-size: 10.5px; font-style: normal; font-weight: 600; line-height: 18px; backdrop-filter: blur(6px); }
-.wallName b { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 8px rgb(0 0 0 / .5); }
-.wallBig .wallName { bottom: 16px; left: 18px; }
-.wallBig .wallName b { font-size: 18px; }
-.saveOver { position: absolute; top: 10px; right: 10px; z-index: 2; opacity: 0; transition: opacity .15s ease; }
-.wallTile:hover .saveOver, .wallTile:focus-within .saveOver, .wallBig .saveOver { opacity: 1; }
-.saveOver .glass { height: 28px; padding: 0 10px; font-size: 12px; }
-.savedOver { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 9px; border-radius: 8px; background: rgb(0 0 0 / .5); color: #fff; font-size: 11.5px; font-weight: 500; backdrop-filter: blur(6px); }
-
-/* each kind's way in: its look, its name and how many */
-.doors { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; margin-top: 22px; }
-/* in one row where there is room for them all */
-@container community (min-width: 960px) { .doors { grid-template-columns: none; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; } }
-.door { min-width: 0; padding: 0; border-radius: 12px; text-align: start; }
-.door:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.doorFace { position: relative; display: block; aspect-ratio: 16 / 11; overflow: hidden; border-radius: 11px; background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s ease, box-shadow .2s ease; }
-.door:hover .doorFace { transform: translateY(-2px); box-shadow: 0 10px 22px -8px rgb(0 0 0 / .5), inset 0 0 0 1px color-mix(in srgb, var(--text) 22%, transparent); }
-.doorName { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin-top: 7px; }
-.doorName b { min-width: 0; overflow: hidden; color: var(--text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.doorName i { color: var(--text-faint); font-size: 11.5px; font-style: normal; font-variant-numeric: tabular-nums; }
-
-/* Admin's set of several kinds: what it is for, its things, saved at once */
-.set { margin-top: 36px; padding: 16px 18px 18px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
-.setHead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
-.setHead > b { color: var(--text); font-size: 17px; font-weight: 650; }
-.setNote { min-width: 0; color: var(--text-muted); font-size: 12.5px; }
-.setSave { margin-left: auto; }
-.savedQuiet { display: inline-flex; align-items: center; gap: 6px; color: var(--text-muted); font-size: 12.5px; }
-.setRow { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 168px), 1fr)); gap: 14px; margin-top: 14px; }
-.setThing { min-width: 0; cursor: pointer; border-radius: 10px; }
-.setThing:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-.setFace { position: relative; display: block; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 10px; background: var(--bg-field); box-shadow: inset 0 0 0 1px var(--line); transition: transform .2s ease; }
-.setThing:hover .setFace { transform: translateY(-2px); }
-.setThing > b { display: block; margin-top: 7px; overflow: hidden; color: var(--text); font-size: 13px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.setThing > small { display: block; color: var(--text-faint); font-size: 11.5px; }
-.tick { position: absolute; top: 6px; right: 6px; z-index: 1; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 99px; background: rgb(0 0 0 / .55); color: #fff; backdrop-filter: blur(6px); }
-
-/* stickers lying loose: no box round each, a lift and a turn when pointed at */
-.loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px 14px; padding: 18px 16px 12px; border-radius: 16px; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
-.looseOne { display: flex; min-width: 0; flex-direction: column; align-items: center; gap: 4px; padding: 0; border-radius: 12px; }
-.looseOne > span { position: relative; display: block; width: 100%; aspect-ratio: 1; transition: transform .25s cubic-bezier(.3, 1.4, .5, 1), filter .25s ease; filter: drop-shadow(0 6px 10px rgb(0 0 0 / .28)); }
-.looseOne:nth-child(odd):hover > span { transform: translateY(-4px) rotate(-5deg) scale(1.06); }
-.looseOne:nth-child(even):hover > span { transform: translateY(-4px) rotate(5deg) scale(1.06); }
-.looseOne > small { max-width: 100%; overflow: hidden; color: var(--text-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.looseOne:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-
-/* music beside sounds, each a list that is its own player */
-.listen { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); gap: 0 28px; }
-/* half a page each: the names wider, the waveform shorter */
-.listen [data-library-audio] { grid-template-columns: 44px minmax(0, 1.5fr) minmax(0, 1fr) 46px auto; gap: 12px; }
-.listen [data-audio-rows='music'] [data-library-audio] { grid-template-columns: 44px minmax(0, 1.5fr) minmax(0, 1fr) 40px 58px auto; }
-
 /* ---------- creators: people ---------- */
 /* their background across the top of their card, as their page has it */
 .makerBand { position: absolute; top: 0; right: 0; left: 0; height: 76px; background-size: cover; background-position: center; }

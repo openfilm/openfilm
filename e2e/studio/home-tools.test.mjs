@@ -13,6 +13,7 @@ import { commitSkills, discardSkills, previewArchive, previewFolder } from '../.
 import { addSkills } from '../../packages/openfilm/src/skills.mjs';
 import { zipFiles } from '../../packages/openfilm/studio/server/zip.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const PHOTO = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 let scratch, studio, browser;
@@ -78,6 +79,7 @@ const alone = async (page) => assert.deepEqual(await page.locator('[aria-modal="
 test('a skill of one\'s own is chosen, told of, checked and sent, and then waits among those one made', async (t) => {
   let sent = null, state = null;
   const { page, errors, panel } = await home(t, async (page) => {
+    await signedInDesktop(page);
     await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
     await page.route('**/api/community/mine', (route) => route.fulfill({ json: { signedIn: true, works: state ? [{ key: 'ana/slow-pans', entry: null, kind: 'skill', title: 'Slow pans', state, pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 0, latest: 'sub-1', versions: [] }] : [] } }));
     await page.route('**/api/skills/*/share', (route) => { sent = route.request().postDataJSON(); return route.fulfill({ json: { job: 'job-1' } }); });
@@ -440,8 +442,23 @@ const skillAt = async (folder, name, more = {}) => {
   return folder;
 };
 
+test('guests see the community actions too, and pressing one asks them to sign in', async (t) => {
+  const { page, panel, errors } = await home(t);
+  await page.locator('[data-home-tool-menu]').click();
+  await page.locator('[data-home-tool-list]').getByRole('button', { name: 'Community skills' }).click();
+  await page.locator('[data-sign-in-ask="community"] [data-sign-in-later]').click();
+  await page.locator('[data-sign-in-ask]').waitFor({ state: 'detached' });
+  await page.locator('[data-home-all-tools]').click();
+  await panel.locator('[data-kind="skills"]').click();
+  assert.deepEqual(await adds(page), ['Import a skill', 'Create with OpenFilm', 'Publish to the Community']);
+  await page.locator('.of-menu').getByRole('menuitem', { name: 'Publish to the Community' }).click();
+  await page.locator('[data-sign-in-ask="publish"]').waitFor();
+  assert.equal(await panel.locator('[data-publish-pick]').count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('the one button at the top offers what can be added where one is, in the window and in the small card', async (t) => {
-  const { page, errors, panel } = await home(t, undefined, brings);
+  const { page, errors, panel } = await home(t, signedInDesktop, brings);
   await openAll(page, 'skills');
   assert.deepEqual(await adds(page), ['Import a skill', 'Create with OpenFilm', 'Publish to the Community']);
   /* what is got from elsewhere or made here; a line, and what is given away */
@@ -646,15 +663,50 @@ test('the small card stays as wide as it is however its list is scrolled, on eve
   assert.deepEqual(errors, []);
 });
 
-test('Community skills opens the catalog from the composer and the skills panel (#868)', async (t) => {
-  for (const full of [false, true]) {
-    const { page, panel, errors } = await home(t);
-    if (full) await openAll(page, 'skills');
-    else await page.locator('[data-home-tool-menu]').click();
-    const source = full ? panel : page.locator('[data-home-tool-list]');
-    await source.getByRole('button', { name: 'Community skills' }).click();
-    await source.waitFor({ state: 'hidden' });
-    await page.getByPlaceholder('Search skills', { exact: true }).waitFor();
-    assert.deepEqual(errors, []);
+test('Community skills and All Tools show the same Skills tab without a second catalog (#868)', async (t) => {
+  const { page, panel, errors } = await home(t, signedInDesktop);
+  await page.locator('[data-home-tool-menu]').click();
+  const menu = page.locator('[data-home-tool-list]');
+  await menu.getByRole('button', { name: 'Community skills' }).click();
+  await menu.waitFor({ state: 'hidden' });
+  const skills = panel.locator('[data-kind="skills"][aria-current="page"]');
+  await skills.waitFor();
+  await alone(page);
+  assert.equal(await panel.locator('[data-community-skills]').count(), 0);
+  await panel.locator('[data-tools-close]').click();
+  await panel.waitFor({ state: 'hidden' });
+  await openAll(page, 'skills');
+  await skills.waitFor();
+  await alone(page);
+  assert.deepEqual(errors, []);
+});
+
+test('community notifications open plugin and connector details by their shared skill entry id', async t => {
+  const works = [
+    { name: 'editor', uid: 'Mira/editor', page: true },
+    { name: 'reader', uid: 'Mira/reader', connector: 'reader' },
+  ];
+  const own = { id: 'screening-test', workbench: 'screening-test', builtIn: true, on: false, skills: [], title: { en: 'Screening' }, summary: { en: 'View a film.' } };
+  const notifications = [...works, { name: 'Screening', uid: 'openfilm/screening-test' }].map(({ name, uid }) => ({
+    id: name, kind: 'like', createdAt: new Date().toISOString(), read: true,
+    actor: { name: 'ana', displayName: 'Ana', avatar: null },
+    entry: { id: 'skill:' + uid.toLowerCase(), title: name, hosted: false },
+  }));
+  const { page, errors } = await home(t, async page => {
+    await signedInDesktop(page);
+    await page.route('**/api/community/notifications', route => route.fulfill({ json: { signedIn: true, notifications, unread: 0 } }));
+    await page.route('**/api/skills', route => route.fulfill({ json: { skills: works.map(work => ({
+      ...work, description: 'A community tool.', scripts: 0, version: '1.0.0', source: 'official', installed: false,
+    })) } }));
+    await page.route('**/api/plugins', async route => {
+      const body = await (await route.fetch()).json();
+      await route.fulfill({ json: { ...body, plugins: [...body.plugins, own] } });
+    });
+  }, () => { localStorage.setItem('openfilm.project-sidebar.docked', '1'); });
+  for (const [name, detail] of [['editor', 'data-skill-page="Mira/editor"'], ['reader', 'data-plugin-page="Mira/reader"'], ['Screening', 'data-plugin-page="screening-test"']]) {
+    await page.getByRole('button', { name: /^Notifications/ }).click();
+    await page.locator('[data-notification="like"]').filter({ hasText: name }).click();
+    await page.locator('[' + detail + ']').waitFor();
   }
+  assert.deepEqual(errors, []);
 });

@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const run = promisify(execFile), KEPT = 'openfilm.chat-home';
 let scratch, studio, browser;
@@ -29,7 +30,7 @@ after(async () => {
 });
 
 /** `kept`: what an earlier version of the app wrote of the home. */
-async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, projects } = {}) {
+async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, projects, signedIn = false } = {}) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' });
   t.after(() => page.close());
   await page.clock.setSystemTime(new Date(`${day}T12:00:00`));
@@ -56,6 +57,7 @@ async function home(t, { kept, day = '2026-11-12', theme = 'light', titlebar, pr
   await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
   await page.route('**/api/activities', (route) => route.fulfill({ json: { activities: [] } }));
   await page.route('**/api/home-cards', (route) => route.fulfill({ json: { tools: null, models: null } }));
+  if (signedIn) await signedInDesktop(page);
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-chat-home-page]').waitFor();
   const part = (id) => page.locator(`[data-part="${id}"]`).click();
@@ -156,9 +158,11 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       await column.evaluate((el, top) => { el.scrollTop = top; }, top);
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
       const box = await heading.boundingBox();
-      assert.ok(Math.abs(box.y - (await column.boundingBox()).y) < 1, 'the heading stays at the top');
-      /* its words' part: the last 10 px are where the rows fade */
-      return strip(2, 19);
+      const tools = await page.locator('[data-library-tools]').boundingBox();
+      assert.ok(Math.abs(tools.y - (await column.boundingBox()).y - 2) < 1, 'Tools stays at the top');
+      assert.ok(Math.abs(box.y - tools.y - tools.height) < 1, 'the heading stays below Tools');
+      /* Both labels, excluding the last 10 px where the rows fade. */
+      return strip(-tools.height, tools.height + 21);
     };
     const far = async (a, b) => page.evaluate(async (two) => {
       const [one, other] = await Promise.all(two.map(async (data) => {
@@ -169,11 +173,11 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       }));
       return one.reduce((most, value, i) => Math.max(most, Math.abs(value - other[i])), 0);
     }, [a.toString('base64'), b.toString('base64')]);
-    /* against the same with no rows at all, taken there and then: nothing of them is to be seen behind the words */
-    const rows = (value) => list.evaluate((el, value) => { el.style.visibility = value; }, value);
+    /* Hide the entire list at once. Its covers animate inherited visibility for 160 ms. */
+    const rows = (opacity) => list.evaluate((el, opacity) => { el.style.opacity = opacity; }, opacity);
     for (const top of [120, 137, 400]) {
       const seen = await at(top), under = await strip(34, 60);
-      await rows('hidden');
+      await rows('0');
       const bare = await at(top), empty = await strip(34, 60);
       await rows('');
       assert.ok(await far(seen, bare) <= 6, `${theme}, ${top}: rows seen behind the heading, ${await far(seen, bare)} levels`);
@@ -188,10 +192,10 @@ test('on the sidebar’s glass the heading over the projects has no ground of it
       const box = document.querySelector('[data-projects-heading]').parentElement.getBoundingClientRect(), column = document.querySelector('[data-navigation-column]').getBoundingClientRect();
       return Math.abs(box.bottom - column.bottom) < 1 && !document.querySelector('[data-navigation-column]').firstElementChild.style.overflow;
     });
-    const foot = await strip(11, 19), over = await strip(-60, 58);
+    const foot = await strip(-21, 51), over = await strip(-94, 58);
     await page.locator('[data-navigation-column] > :first-child').evaluate((el) => { el.style.visibility = 'hidden'; });
-    assert.ok(await far(foot, await strip(11, 19)) <= 6, `${theme}: the Library's list seen behind the heading`);
-    assert.ok(await far(over, await strip(-60, 58)) > 60, `${theme}: the Library's list above it is seen`);
+    assert.ok(await far(foot, await strip(-21, 51)) <= 6, `${theme}: the Library's list seen behind Tools or Projects`);
+    assert.ok(await far(over, await strip(-94, 58)) > 60, `${theme}: the Library's list above Tools is seen`);
     assert.deepEqual(errors, []);
   }
 });
@@ -337,7 +341,7 @@ async function movesUnderABar(page, name) {
 }
 
 test('each page of the app has the same scrollbar, over the page and only while it moves', async (t) => {
-  const { page, errors } = await home(t);
+  const { page, errors } = await home(t, { signedIn: true });
   await page.evaluate(() => localStorage.setItem('openfilm.project-sidebar.docked', '1'));
   await page.reload();
   await page.locator('[data-chat-home-page]').waitFor();
@@ -371,7 +375,7 @@ test('what is picked is ringed whole in the first line of the card as well', asy
 test('the scrollbar lies over the page and takes no room: there while the page moves, gone a moment after, and it can be dragged', async (t) => {
   const { page, errors } = await home(t);
   const scroller = page.locator('[data-chat-home] [data-scroller]'), bar = page.locator('[data-scroll-thumb]'), thumb = bar.locator(':scope > div');
-  await page.locator('[data-home-inspiration]').waitFor();
+  await page.locator('[data-chat-home-composer]').waitFor();
   /* long enough to scroll, whatever there is to show */
   await page.locator('[data-chat-home-page]').evaluate((el) => { el.style.paddingBottom = '2000px'; });
   assert.deepEqual([await css(scroller, 'scrollbar-width'), await css(scroller, 'scrollbar-gutter')], ['none', 'auto']);

@@ -59,7 +59,7 @@ test('OpenFilm lists the actions of enabled plugins and their shared libraries',
   const { root, home, film } = places();
   try {
     const ids = async () => (await actionTable({ home, project: film })).map((a) => a.id);
-    const filmActions = ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions'];
+    const filmActions = ['film.look', 'film.render', 'film.export', 'film.history', 'film.track', 'film.captions', 'film.markers'];
     const canvasActions = ['media.get', 'canvas.read', 'canvas.apply', 'canvas.add', 'canvas.save-library'];
     const soundActions = ['sound.mix', 'sound.analyze', 'sound.repair', 'sound.restore'];
     assert.deepEqual(await ids(), [...filmActions, 'cut.add', ...canvasActions, ...soundActions]);
@@ -117,6 +117,26 @@ test('a command\'s words are the action and its input: its args in order, --fiel
   assert.deepEqual(inputFromWords(steps, ['-'], { stdin: () => '[{"op":"wire"}]' }), { steps: [{ op: 'wire' }] });
   assert.equal(actionNamed(table, ['other']), null);
   assert.equal(actionNamed(table, ['steps']), null, 'an action is named under its plugin, never alone');
+});
+
+test('--no-studio leaves frame times positional without changing existing numeric switches (#952)', async (t) => {
+  const { root, home, film } = places();
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const table = await actionTable({ home, project: film });
+  const parse = (id, ...words) => inputFromWords(table.find(a => a.id === id), words);
+  for (const time of ['0', '1']) {
+    assert.deepEqual(parse('film.look', '--no-studio', time), { noStudio: true, target: [time] });
+    assert.deepEqual(parse('film.look', '--no-studio=' + time), { noStudio: time === '1' });
+    assert.deepEqual(parse('film.look', '--loudness=-14', '--apply', time), { loudness: -14, apply: time === '1' });
+    assert.deepEqual(parse('film.render', '--4k', time), { '4k': time === '1' });
+    assert.deepEqual(parse('cut.add', 'a.mp4', '--end', time), { files: ['a.mp4'], end: time === '1' });
+  }
+  const thirdParty = { ...table.find(a => a.id === 'film.look'), own: false };
+  assert.deepEqual(inputFromWords(thirdParty, ['--no-studio', '0']), { noStudio: false });
+  assert.deepEqual(parse('film.look', '--no-studio', 'false', '0'), { noStudio: false, target: ['0'] });
+  for (const action of ['look', 'render']) {
+    assert.match(cli(['film', action, '--help'], { cwd: film, home }).stdout, /--no-studio/);
+  }
 });
 
 test('an action runs checked by its schema; one that spends or sends runs once the person said yes; anyone\'s runs apart', async () => {
@@ -224,7 +244,7 @@ test('as an agent\'s tools (openfilm mcp): each action a tool by its schema, cal
     assert.equal(await answerMcp({ jsonrpc: '2.0', method: 'notifications/initialized' }, where), null);
     const listed = /** @type {any} */ (await answerMcp({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, where)).result.tools;
     assert.deepEqual(listed.map((t) => t.name), ['open', 'skill', 'list_files', 'read_file', 'write_file', 'edit_file', 'delete_file', 'bring_in', 'wait',
-      'film_look', 'film_render', 'film_export', 'film_history', 'film_track', 'film_captions', 'cut_add', 'media_get',
+      'film_look', 'film_render', 'film_export', 'film_history', 'film_track', 'film_captions', 'film_markers', 'cut_add', 'media_get',
       'canvas_read', 'canvas_apply', 'canvas_add', 'canvas_save-library', 'sound_mix', 'sound_analyze', 'sound_repair', 'sound_restore']);
     assert.deepEqual(listed.filter((t) => t.name.startsWith('sound_')).map((t) => t.annotations.readOnlyHint), [false, true, false, false]);
     const cutAdd = listed.find((t) => t.name === 'cut_add');

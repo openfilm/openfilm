@@ -11,6 +11,7 @@ import * as React from 'react';
 import { ArrowUpRight, ChevronDown, Clapperboard, FolderOpen, Github, Plus, SquarePlus } from 'lucide-react';
 import { useT } from '@/i18n';
 import { openPlugins } from '@/lib/plugins-window';
+import { withAccount } from '@/lib/sign-in-gate';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import styles from './ProjectStarts.module.css';
 
@@ -20,7 +21,7 @@ export interface ProjectStartWays {
 }
 
 /** The example films, in the Community (where each has its page: watched, copied into a project, pointed at). */
-export const openExampleFilms = () => openPlugins({ line: 'examples' });
+export const openExampleFilms = () => withAccount('community', () => openPlugins({ line: 'examples' }));
 
 export function NewProjectButton({ busy, onNew, onFolder, onGitHub }: ProjectStartWays) {
   const t = useT();

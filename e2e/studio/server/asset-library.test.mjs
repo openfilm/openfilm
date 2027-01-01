@@ -74,9 +74,12 @@ test('an existing custom projects folder can bring along the old asset library w
     await call('saved/files/bring', 'POST', { into: 'saved', paths: [external], mode: 'link' });
     await rename(external, `${external}-offline`);
 
+    const temporary = ['000000000000', '000000000001', 'abcdef123456'].map(id => `.openfilm-library.json.${id}.tmp`);
+    for (const name of temporary) await writeFile(join(saved, name), 'temporary');
     const moved = await call('locations/saved', 'PUT');
     assert.equal(moved.locations.saved.path, target);
     assert.deepEqual(moved.savedMove, { from: saved, recycled: true });
+    for (const name of temporary) await assert.rejects(lstat(join(target, name)), { code: 'ENOENT' });
     await assert.rejects(lstat(saved), { code: 'ENOENT' });
     assert.equal((await lstat(join(target, 'External'))).isSymbolicLink(), true);
     assert.deepEqual((await call('saved/places')).shelf, ['saved/Clips']);

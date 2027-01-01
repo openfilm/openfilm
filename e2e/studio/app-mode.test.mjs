@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const PHOTO = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
@@ -64,7 +65,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     });
     await page.route('**/api/library', (route) => route.fulfill({ json: { items: [], groups: {} } }));
     const places = () => page.locator('[data-project-sidebar] [data-navigation-page]').evaluateAll((all) => all.map((one) => one.dataset.navigationPage));
-    const PLACES = ['home', 'projects', 'library'];
+    const PLACES = ['home', 'projects', 'library', 'tools'];
     const to = (mode) => page.locator(`[data-app-mode-option="${mode}"]`).click();
 
     /* the window with no project: Home, the app's places docked beside it */
@@ -77,18 +78,20 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     assert.equal(await page.locator('[data-navigation-page="projects"]').innerText(), 'Projects');
     assert.equal(await page.locator('[data-navigation-page="library"]').innerText(), 'Assets');
     assert.equal(await page.locator('[data-navigation-page="library"]').getAttribute('aria-expanded'), 'false');
+    assert.equal(await page.locator('[data-navigation-page="tools"][aria-expanded="false"]').innerText(), 'Tools');
     assert.equal(await page.locator('[data-asset-toggle]').count(), 0);
     assert.equal(await page.locator('[data-library-list], [data-asset-section]').count(), 0);
     const projectBrowser = page.locator('[data-projects-page] [data-project-browser]');
-    await page.locator('[data-home-inspiration] [data-inspiration-browse]').waitFor();
+    await page.locator('[data-home-inspiration]').waitFor();
     assert.equal(await page.locator('[data-project-browser], [data-home-shelf]').count(), 0, 'Home leaves project management to Projects');
     assert.equal(await page.locator('[data-home-pad]').count(), 0);
     assert.equal(await page.locator('[data-navigation-page="explore"]').count(), 0);
 
-    /* its Use action adds a tool to the draft */
+    /* one that is not on yet is switched on first, and its Use action adds it to the draft */
     await page.locator('[data-home-tool-menu]').click();
     await page.locator('[data-home-all-tools]').click();
     await page.locator('[data-home-tools] main > header input').fill('product-ad');
+    await page.locator('[data-see="scene:product-ad"]').getByRole('button', { name: 'Install', exact: true }).click();
     await page.locator('[data-use="scene:product-ad"]').click();
 
     /* its page among the tools, from the drawer under the words; Escape goes to all of them, and from there home */
@@ -127,6 +130,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     await page.route(`**/projects/${project}/poster?*`, route => route.fulfill({ contentType: 'image/png', body: PHOTO }));
     await page.route(`**/projects/${second}/poster?*`, route => route.fulfill({ status: 404 }));
     /* the project: the film, and no editor to choose */
+    await signedInDesktop(page);
     await page.goto(`${studio.origin}/projects/${project}?key=${studio.key}`);
     await page.locator('[data-screening]').waitFor();
     const sidebar = page.locator('[data-project-navigator]');
@@ -287,7 +291,7 @@ test('someone new starts in Chat: an icon, a photo and a line make a film of the
     await group.locator('[data-navigation-session="draft"]').waitFor();
     await page.locator('[data-navigation-page="home"]').click();
     await page.locator('[data-chat-home-page]').waitFor();
-    await page.locator('[data-home-inspiration]').waitFor();
+    await page.locator('[data-home-inspiration] [data-inspiration-browse]').waitFor();
     await page.locator('[data-navigation-page="projects"]').click();
     await projectBrowser.locator(`[data-browser-item="project:${project}"]`).dblclick();
     await projectBrowser.waitFor({ state: 'detached' });

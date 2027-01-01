@@ -38,7 +38,7 @@
  *   projects/<p>/community[/…]   the film as it would be shared with the Community (GET), its render for that (POST
  *                                render: a video into the project's folder) and sharing it (POST share → { job })
  *   films/new                    GET ?since=<ms> → { films }: those of every project changed since, newest first
- *                                (new-films.mjs)
+ *                                index=1 → { changes } with only IDs and times; repeated id selects a batch (new-films.mjs)
  *   community/bound              GET ?owner=&name= → { project }: the project here a film of the Community is, or null
  *   community/edit               POST: a listed film changed in its words alone, no project (startFilmEdit) → { job }
  *   projects/<p>/cover/frame     POST { ms }: the project's cover made of the film at that moment
@@ -75,7 +75,7 @@ import {
   COVER_FRAME_W, CoverError, HttpError, exportsRoot, forgetProject, keepAside, listProjects, openProject, projectById, readCover, reveal, servable, setCover, trashFile,
 } from 'openfilm/plugin-server';
 import { cutoutRequest, stopTracking } from './server/cutout.mjs';
-import { newFilms } from './server/new-films.mjs';
+import { filmChanges, newFilms } from './server/new-films.mjs';
 import { recentExports, rememberExport } from './server/export-history.mjs';
 import { reviewPreview } from './server/review-preview.mjs';
 import { noteExported } from './server/exported.mjs';
@@ -203,11 +203,11 @@ export async function poster(root, folder, width) {
  * A page's frame asked `clear` is drawn on nothing (WebP), to lie over another (Screening's strip), else on black.
  * @param {string} root
  * `look`: a clip's changes to draw a page with, when it is no clip of the film (a saved clip's picture).
- * @param {{ what: string | null, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
+ * @param {{ what: string | null, signal?: AbortSignal, path: string, folder: string, folderOf: (root: string) => string, params: URLSearchParams,
  *   look?: { overrides: unknown[] | null, size: { w: number, h: number } | null } }} ask
  * @returns {Promise<{ json: unknown } | { picture: Buffer, changing: boolean } | null>}
  */
-export async function derive(root, { what, path: at, folder, folderOf, params, look: given }) {
+export async function derive(root, { what, signal, path: at, folder, folderOf, params, look: given }) {
   if (what === 'probe' && isPage(at)) return { json: await pageFacts(root, folder, at).catch(factsRefused) };
   if (what === 'wave' && nestedFilmSrc(at)) {
     const outerRoot = compoundOuter(root);
@@ -235,7 +235,7 @@ export async function derive(root, { what, path: at, folder, folderOf, params, l
     const stage = (what === 'frame' || at !== FILM_PAGE) && !look?.size ? await filmStageOf(root) : null;
     const size = look?.size ?? (stage && !(stage.w === 1920 && stage.h === 1080) ? stage : null);
     const picture = await pageFrame(root, folder, at, what === 'poster' ? -1 : Number(params.get('ms')), what === 'poster' ? 480 : Number(params.get('w')),
-      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1', params.get('kept') === '1').catch(drawRefused);
+      /** @type {object[] | null} */ (look?.overrides ?? null), size, what === 'poster' || params.get('clear') === '1', params.get('kept') === '1', at === FILM_PAGE ? signal : undefined).catch(drawRefused);
     return { picture, changing: true };
   }
   return null;
@@ -610,6 +610,11 @@ export default (studio) => {
       }
       return queuing;
     },
+    'POST /projects/:project/exports/:id/seeking': async ({ params }) => {
+      const project = await studio.project(params.project);
+      exports.seeking(project.id, params.id);
+      return {};
+    },
     'DELETE /projects/:project/exports/:id': async ({ params }) => {
       const project = await studio.project(params.project);
       if (exports.list(project.id).some((j) => j.id === params.id)) exports.cancel(params.id);
@@ -654,7 +659,9 @@ export default (studio) => {
     'GET /films/new': async ({ url }) => {
       const since = Number(url.searchParams.get('since') ?? NaN);
       if (!Number.isFinite(since) || since < 0) throw new studio.HttpError(400, 'since: a time, in milliseconds');
-      return { films: await newFilms(since, await listProjects({ listedOnly: true })) };
+      const listed = await listProjects({ listedOnly: true });
+      if (url.searchParams.get('index') === '1') return { changes: await filmChanges(since, listed) };
+      return { films: await newFilms(since, listed, url.searchParams.getAll('id')) };
     },
     /* Only a verified local export or a submission that kept the listed video. */
     'GET /community/preview': async ({ url }) => {

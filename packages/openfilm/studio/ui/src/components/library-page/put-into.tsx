@@ -3,10 +3,12 @@ import * as React from 'react';
 import { ChevronDown, Film, Pause, Play, Plus, Sparkles } from 'lucide-react';
 import type { Project } from '@/api';
 import { useT } from '@/i18n';
+import { useSpaceText } from '@/i18n/library-files';
 import { posterUrl as projectPoster } from '@/lib/projects-page';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { beginWith, putInNew } from './begin';
 import { useDesk, useTarget } from './desk';
+import info from './info.module.css';
 import css from './parts.module.css';
 import { WaveOf } from './FileCell';
 import { hear, hearAt, hearOn, useHearing } from './listen';
@@ -14,37 +16,81 @@ import { putWords } from './menu';
 import page from './page.module.css';
 import { openSkill } from './skill-dialog';
 import { ItemWave } from './sound';
-import { useStretch } from './stretch';
+import { stretchOf, useStretch } from './stretch';
 import type { Thing, ThingOf } from './things';
 import { clock, fillIn, seconds } from './words';
 
-/** Into the film: the words do it, the chevron says which. */
-export function Put({ things }: { things: readonly Thing[] }) {
+/** File inspector actions distinguish adding whole files from placing selected ranges on the timeline. */
+type FileAction = 'addToProject' | 'appendPart' | 'addAndAppend';
+
+export function Put({ things, filePanel }: { things: readonly Thing[]; filePanel?: boolean }) {
   const t = useT();
   const desk = useDesk();
   const [only] = things;
-  const part = useStretch(desk.tools && things.length === 1 && only?.kind === 'file' ? only.file.path : null);
-  return <PutInto words={(film) => (film ? fillIn(putWords(things, t, part), { film }) : t('libraryPage.putNew'))} onPut={(film) => desk.put(things, film)} onNew={() => putInNew(desk, things)} />;
+  const part = useStretch((filePanel || desk.tools) && things.length === 1 && only?.kind === 'file' ? only.file.path : null);
+  let action: FileAction | undefined;
+  if (filePanel) {
+    const hasPart = things.some(one => one.kind === 'file' && stretchOf(one.file.path));
+    action = !hasPart ? 'addToProject' : things.length === 1 ? 'appendPart' : 'addAndAppend';
+  }
+  return <PutInto action={action} words={(film) => (film ? fillIn(putWords(things, t, part), { film }) : t('libraryPage.putNew'))}
+    onPut={(film) => desk.put(things, film)} onNew={() => putInNew(desk, things)} />;
 }
-/** `words`: what it says, of that film, or with none there is. `quiet`: on a page, where it is not the one main thing. */
-export function PutInto({ words, onPut, onNew, quiet }: { words: (film: string) => string; onPut: (film: Project) => Promise<unknown>; onNew: () => Promise<unknown>; quiet?: boolean }) {
+
+export function PutInto({ words, onPut, onNew, quiet, action }: {
+  words: (film: string) => string;
+  onPut: (film: Project) => Promise<unknown>;
+  onNew: () => Promise<unknown>;
+  quiet?: boolean;
+  action?: FileAction | undefined;
+}) {
   const t = useT();
+  const text = useSpaceText();
   const { list, target, aim } = useTarget();
   const [menu, setMenu] = React.useState<{ x: number; y: number; top: number } | null>(null);
   const [busy, setBusy] = React.useState(false);
   const trigger = React.useRef<HTMLButtonElement>(null);
   const run = async (work: () => Promise<unknown>) => { setBusy(true); try { await work(); } finally { setBusy(false); } };
   if (!list) return null;
-  const items: ContextMenuEntry[] = [
-    ...list.slice(0, 12).map((film) => ({ id: film.id, label: film.name, checked: film.id === target?.id, icon: <FilmPicture film={film} />, onSelect: () => aim(film.id) })),
+  const label = words(target?.name ?? '');
+  const createLabel = action ? text(action === 'addToProject' ? 'newAndAdd' : 'newAndAppend') : t('libraryPage.newFilm');
+  // The file inspector asks for a project on each add. Other panels still select a default.
+  const items: ContextMenuEntry[] = menu ? [
+    ...(action ? list : list.slice(0, 12)).map((film) => ({
+      id: film.id, label: film.name, icon: <FilmPicture film={film} />,
+      ...(!action && { checked: film.id === target?.id }),
+      onSelect: (): void => { if (action) void run(() => onPut(film)); else aim(film.id); },
+    })),
     { id: 'new-line', separator: true as const },
-    { id: 'new', label: t('libraryPage.newFilm'), icon: <Plus size={14} />, onSelect: () => void run(onNew) },
-  ];
+    { id: 'new', label: createLabel, icon: <Plus size={14} />, onSelect: () => void run(onNew) },
+  ] : [];
+  const choose = {
+    ref: trigger,
+    'aria-haspopup': 'menu' as const,
+    'aria-expanded': Boolean(menu),
+    onClick: () => {
+      const box = trigger.current!.getBoundingClientRect();
+      setMenu(menu ? null : { x: box.right, y: box.bottom + 8, top: box.top - 8 });
+    },
+  };
+  const select = menu ? <ContextMenu x={menu.x} y={menu.y} align="end" flipTo={menu.top} trigger={trigger} items={items}
+    className={action ? info.projectMenu : ''} onClose={(escape) => { setMenu(null); if (escape) trigger.current?.focus(); }} /> : null;
+  const add = () => void run(() => (target ? onPut(target) : onNew()));
+  if (action) {
+    if (!list.length) return <button type="button" className={info.main} disabled={busy} data-library-put="" onClick={() => void run(onNew)}>{createLabel}</button>;
+    return <>
+      <button type="button" className={info.main} {...choose} disabled={busy} data-library-put=""
+        title={text(action === 'addToProject' ? 'addHint' : 'appendHint')}>
+        {text(action)}<ChevronDown size={14} strokeWidth={1.8} aria-hidden />
+      </button>
+      {select}
+    </>;
+  }
   return (
     <span className={css.put} data-quiet={quiet || undefined}>
-      <button type="button" disabled={busy} onClick={() => void run(() => (target ? onPut(target) : onNew()))} data-library-put=""><span>{words(target?.name ?? '')}</span></button>
-      {target ? <button ref={trigger} type="button" aria-label={t('libraryPage.whichFilm')} title={t('libraryPage.whichFilm')} aria-expanded={Boolean(menu)} onClick={() => { const box = trigger.current!.getBoundingClientRect(); setMenu(menu ? null : { x: box.right, y: box.bottom + 8, top: box.top - 8 }); }}><ChevronDown size={14} strokeWidth={2} /></button> : null}
-      {menu ? <ContextMenu x={menu.x} y={menu.y} align="end" flipTo={menu.top} trigger={trigger} items={items} onClose={() => setMenu(null)} /> : null}
+      <button type="button" disabled={busy} title={label} onClick={add} data-library-put=""><span>{label}</span></button>
+      {target ? <button type="button" {...choose} aria-label={t('libraryPage.whichFilm')} title={t('libraryPage.whichFilm')}><ChevronDown size={14} strokeWidth={2} /></button> : null}
+      {select}
     </span>
   );
 }

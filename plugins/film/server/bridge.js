@@ -18,8 +18,9 @@
  *            { type: 'pick', x, y, seq }          what is under this stage point
  *            { type: 'shown' }            this load is shown now, over the one it replaces: say when it is on screen
  *   film   → { source: 'openfilm-film', type: 'ready', duration, width, height, sounds, spans, origin }
- *            { type: 'seeked', t, seq, seekSeq, drawn, terminal, drew }  the seek's result, or progress while it is
+ *            { type: 'seeked', t, seq, seekSeq, drawn, partial, terminal, drew }  the seek's result, or progress while it is
  *                                         still pending (`drew`: the seq of the last update the frame drew, 0 none)
+ *                                         `partial`: a scrub missed a page, even if a poster could stand in for it
  *            { type: 'seek-ready', t, seq, seekSeq, drew }    the same frame finished drawing after that limit
  *            { type: 'clock', ping, now }         this page's clock (performance.now) when the ping came
  *            { type: 'played', frames, drawn, late, rendered, ms, spans }   while playing, about once a second over
@@ -201,7 +202,7 @@
   const isCurrent = (seek) => currentSeek === seek && !line;
   const playerCue = () => editor()?.needsPlayerCue?.() ? { playerCue: true } : {};
   const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
-  const seekReady = (seek) => post({ type: 'seek-ready', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
+  const seekReady = (seek, partial = false) => post({ type: 'seek-ready', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0, ...(partial && { partial }) });
   const tryCachedSeek = (seek) => {
     if (!isCurrent(seek) || seek.behind || seek.liveDrawn) return null;
     if (seek.cache === undefined) {
@@ -254,6 +255,8 @@
       const passing = (seek ?? currentSeek)?.scrub && !(seek ?? currentSeek).rested;
       const drawingFrame = Promise.resolve(!watch || behind ? drawn(f, t) : passing ? watch(t, null, { scrub: true, moving: true }) : watch(t));
       let timer;
+      let scrubTimer;
+      let reconsiderScrub;
       let stopWait;
       let cacheTimer;
       let completed;
@@ -261,13 +264,25 @@
         // A multi-camera decode can exceed the cold-page scrub timeout.
         // Let one batch present and keep just the latest pending pointer.
         const native = !behind && seek?.scrub && watch && editor()?.seekingNative?.();
-        const wait = behind ? BEHIND_WAIT_MS : seek?.scrub && watch && !native ? SCRUB_DRAW_MS : FRAME_WAIT_MS;
         const waiting = [
           drawingFrame.then((ready) => (ready === 'partial' ? partialFrame : ready !== false)),
           /* behind the picture, the page may be out of sight: its wait is of the page drawn (whileDrawn) */
           new Promise((done) => {
-            if (behind) stopWait = whileDrawn(wait, () => done(pendingFrame));
-            else timer = setTimeout(() => done(pendingFrame), wait);
+            const expire = () => done(pendingFrame);
+            if (behind) { stopWait = whileDrawn(BEHIND_WAIT_MS, expire); return; }
+            timer = setTimeout(expire, FRAME_WAIT_MS);
+            if (seek?.scrub && watch && !native) scrubTimer = setTimeout(() => {
+              // Coalesce moves while a slow video is actually seeking. As soon
+              // as its decode finishes the latest pointer can take over, even
+              // if the rest of the old drawing is still waiting on effects.
+              // A pointer event may arrive just after this deadline. Keep
+              // the decoder even while the queue is empty, but yield at a cut.
+              const holds = editor()?.pendingScrub?.(t, () => reconsiderScrub());
+              reconsiderScrub = () => {
+                if (applied !== seek.drew || !holds?.(next?.t ?? t)) expire();
+              };
+              reconsiderScrub();
+            }, SCRUB_DRAW_MS);
           }),
         ];
         if (watch && !behind) {
@@ -280,6 +295,11 @@
           if (!seek?.scrub) waiting.push(new Promise((done) => { yieldLiveDraw = () => done(supersededFrame); }));
           else waiting.push(new Promise((done) => {
             yieldScrubDraw = (commit) => {
+              if (commit?.scrub) {
+                if (native && editor()?.redirectScrub?.(commit.t)) done(supersededFrame);
+                else reconsiderScrub?.();
+                return;
+              }
               if (native && commit?.t === t && !commit.behind && !commit.publish &&
                   applied === seek.drew && editor()?.seekingNative?.()) return;
               done(supersededFrame);
@@ -288,13 +308,13 @@
         }
         completed = await Promise.race(waiting);
         if (completed !== true && completed !== partialFrame && seek?.publish) throw new Error('The new film did not draw its first frame in time.');
-      } finally { clearTimeout(timer); stopWait?.(); clearTimeout(cacheTimer); yieldLiveDraw = null; yieldScrubDraw = null; }
+      } finally { clearTimeout(timer); clearTimeout(scrubTimer); stopWait?.(); clearTimeout(cacheTimer); yieldLiveDraw = null; yieldScrubDraw = null; }
       if (seek) {
         if (completed === true || completed === partialFrame) {
           /* a drag's frame with a page left out is drawn, and is not the whole picture: a render of the moment may
              still take its place (tryCachedSeek), which a whole frame never lets it */
           if (completed === true) seek.liveDrawn = true;
-          if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, true);
+          if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, true, completed === partialFrame ? { partial: true } : {});
         } else if (completed === pendingFrame) {
           if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, false);
           if (!behind) {
@@ -303,7 +323,7 @@
               if (!isCurrent(seek)) return;
               if (ready === false) { failSeek(seek); return; }
               if (ready !== 'partial') seek.liveDrawn = true;
-              if (!seek.cached) seekReady(seek);
+              if (!seek.cached) seekReady(seek, ready === 'partial');
             }, () => failSeek(seek));
           }
         } else if (completed === false) failSeek(seek);
@@ -344,7 +364,7 @@
     const seek = currentSeek = next = { ...message, seekSeq: message.seq };
     asked = seek.t;
     yieldLiveDraw?.();
-    if (!seek.scrub) yieldScrubDraw?.(seek);
+    yieldScrubDraw?.(seek);
     if (!seek.scrub || !up) { prepareSeek(seek); return; }
     // Only overlap an in-flight scrub. A pending playback frame cannot be disturbed.
     if (yieldScrubDraw) editor()?.prepareScrub?.(seek.t);
@@ -377,6 +397,7 @@
   let refresh = 1000 / 60;
   let lastTick = 0;
   let previousGap = 0, forecast = 0;
+  let catchUpUntil = 0;
   /* what the editor is told about how playing goes: frames drawn and late, and late frames per half second of film */
   const emptyTally = () => ({ frames: 0, drawn: 0, late: 0, since: 0, spans: new Map(), detail: new Set() });
   let tally = emptyTally();
@@ -413,6 +434,16 @@
     const end = Math.max(0, (up.duration ?? Infinity) - 1e-3);
     let t = Math.min(lineAt(forecast), end);
     if (line.fps > 0) t = Math.min(Math.floor(t * line.fps + 1e-6) / line.fps, end);
+    // A short scheduling gap can move the forecast across two film frames
+    // even though both still fit on a high-refresh display. Use this refresh
+    // for the missing frame and leave the audio anchor and forecast untouched.
+    // Never defer a cut, replay a backlog, or fall behind at display rate.
+    if (!drawing && lastT != null && line.rate === 1 && interval > refresh * 1.5 &&
+        Math.round((t - lastT) * line.fps) === 2 &&
+        (!catchUpUntil || now < catchUpUntil) && editor()?.canRecoverFrame?.(lastT, t)) {
+      catchUpUntil ||= now + interval;
+      t = (Math.round(lastT * line.fps) + 1) / line.fps;
+    } else if (!drawing && t !== lastT) catchUpUntil = 0;
     const half = Math.floor(t * 2) / 2;
     const span = count(half, late, t === lastT ? missedFrame : drawing, now);
     if (drawing || t === lastT) return;
@@ -512,6 +543,11 @@
     /* before the next frame is drawn: the one asked for after them shows them */
     if (m.type === 'overrides') { if (!editor()) tweaks = Array.isArray(m.list) && m.list.length ? m.list : null; return; }
     if (m.type === 'seek') { seekTo(m); return; }
+    if (m.type === 'play-intent') {
+      if (currentSeek && currentSeek.seq === m.seq && !currentSeek.scrub && !currentSeek.behind)
+        editor()?.prioritizePlayback?.();
+      return;
+    }
     if (m.type === 'play') {
       clearPreparation();
       currentSeek = null;
@@ -531,7 +567,7 @@
          playback take the next refresh instead of waiting a second for the obsolete still. */
       if (!line) { yieldLiveDraw?.(); yieldScrubDraw?.(); }
       line = anchor;
-      previousGap = forecast = 0;
+      previousGap = forecast = catchUpUntil = 0;
       next = null;
       refreshStill = false;
       lastT = null;

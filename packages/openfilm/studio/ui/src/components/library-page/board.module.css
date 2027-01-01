@@ -103,6 +103,11 @@
 .empty i:nth-child(4) { grid-area: d; }
 .empty i:nth-child(5) { grid-area: e; }
 .sheet[data-over] .empty i { background: color-mix(in srgb, var(--text) 13%, transparent); }
-.empty p { color: var(--text-muted); font-size: 14px; line-height: 22px; }
-.empty button { color: var(--text); font-weight: 500; pointer-events: auto; text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--text) 34%, transparent); text-underline-offset: 4px; }
-.empty button:hover { text-decoration-color: currentColor; }
+.empty section { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 0 12px; }
+.empty p { margin-top: -14px; color: var(--text-muted); font-size: 12px; line-height: 18px; text-align: center; }
+.empty button { display: flex; align-items: center; justify-content: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 8px; background: var(--bg-hover); color: var(--text); font-size: 13px; font-weight: 500; pointer-events: auto; }
+.empty button:first-child { color: var(--bg-panel); background: var(--text); }
+.empty button:first-child:hover { opacity: .88; }
+.empty button + button:hover { background: var(--bg-pressed); }
+@container board (max-width: 400px) { .empty > div { zoom: .72; } }
+@media (max-height: 510px) { .empty > div { display: none; } }

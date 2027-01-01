@@ -432,6 +432,8 @@ const CURVES = { 'ease-in': [0.42, 0, 1, 1], 'ease-out': [0, 0, 0.58, 1], 'ease-
 const LEVEL_CURVES = ['linear', ...Object.keys(CURVES)];
 /** How many straight steps a curved stretch is heard as (within a tenth of a dB of the curve). */
 const CURVE_STEPS = 16;
+/** The most ramps levelsExpression adds up in one sum: a curve's own. */
+const RAMPS_ADDED = CURVE_STEPS;
 /** @type {WeakMap<object, [number, number][]>} */
 const straightened = new WeakMap();
 
@@ -472,21 +474,31 @@ function straightLevels(levels) {
  * A volume over time, `[[seconds into the sound, level, curve?], …]` in order, as an ffmpeg expression of `u` (its
  * seconds): the first level before the first point, the last after the last, and between two the level's cube root
  * straight from one to the next, or its curve's way when the first names one (film-doc.mjs levelAt), heard as
- * straight steps on it (straightLevels), written as a sum of clamped ramps so a hundred points nest nothing.
- * Empty without points.
+ * straight steps on it (straightLevels), written as a sum of clamped ramps. ffmpeg nests a sum one level deeper with
+ * each term and refuses one of about a hundred ("Cannot allocate memory", with any amount of it free), which music
+ * that gives way to three stretches of speech has: a longer line is halved by time until each piece is a short sum,
+ * so a sample also asks for a few ramps only, however long the line. Empty without points.
  * @param {([number, number] | [number, number, string])[] | undefined} levels @param {string} u
  */
 export function levelsExpression(levels, u) {
   if (!levels?.length) return '';
   const roots = straightLevels(levels).map(([x, v]) => [x, Math.cbrt(v)]);
-  const terms = [];
-  for (let i = 1; i < roots.length; i++) {
-    const dy = roots[i][1] - roots[i - 1][1];
-    if (Math.abs(dy) < 1e-9) continue;
-    terms.push(`${dy < 0 ? '-' : '+'}${num(Math.abs(dy))}*clip((${u}-${num(roots[i - 1][0])})/${num(roots[i][0] - roots[i - 1][0])},0,1)`);
-  }
-  if (!terms.length) return num(levels[0][1]);
-  return `pow(${num(roots[0][1])}${terms.join('')},3)`;
+  if (roots.every(([, y]) => Math.abs(y - roots[0][1]) < 1e-9)) return num(levels[0][1]);
+  /** The line from its point `a` to its point `b`. @param {number} a @param {number} b @returns {string} */
+  const line = (a, b) => {
+    if (b - a > RAMPS_ADDED) {
+      const half = (a + b) >> 1;
+      return `if(lt(${u},${num(roots[half][0])}),${line(a, half)},${line(half, b)})`;
+    }
+    let sum = num(roots[a][1]);
+    for (let i = a + 1; i <= b; i++) {
+      const dy = roots[i][1] - roots[i - 1][1];
+      if (Math.abs(dy) < 1e-9) continue;
+      sum += `${dy < 0 ? '-' : '+'}${num(Math.abs(dy))}*clip((${u}-${num(roots[i - 1][0])})/${num(roots[i][0] - roots[i - 1][0])},0,1)`;
+    }
+    return sum;
+  };
+  return `pow(${line(0, roots.length - 1)},3)`;
 }
 
 /** A volume over time's level at `u` seconds into its sound: as levelsExpression says it (film-doc.mjs levelAt). */
@@ -1008,6 +1020,42 @@ function tempoInputs(clips, at, repeats) {
   });
 }
 
+/** From this many sounds on, they are cut and placed in groups: one by one, the work grows with their number squared. */
+const GROUPED = 16;
+
+// Sent straight to every cut, each decoded frame passes as many trims as the recording has cuts.
+// Send it to groups of cuts near each other in the recording first, each taking whole frames
+// around its own (as sparseAudio does), so every cut still gets the frames it got.
+function splitCuts(clips, takes, input) {
+  const split = (from, list) => `${from}asplit=${list.length}${list.map((i) => `[s${i}]`).join('')}`;
+  if (takes.length < GROUPED) return [split(input, takes)];
+  const size = Math.ceil(Math.sqrt(takes.length));
+  const sorted = [...takes].sort((a, b) => (clips[a].from ?? 0) - (clips[b].from ?? 0));
+  const near = Array.from({ length: Math.ceil(sorted.length / size) }, (_, g) => sorted.slice(g * size, (g + 1) * size));
+  return [`${input}asplit=${near.length}${near.map((list) => `[near${list[0]}]`).join('')}`, ...near.map((list) => {
+    const end = Math.max(...list.map((i) => clips[i].to ?? Infinity));
+    const until = Number.isFinite(end) ? `atrim=end=${num(end + 0.2)},` : '';
+    return split(`[near${list[0]}]${until}aselect='isnan(t)+gte(t+samples_n/sample_rate,${num((clips[list[0]].from ?? 0) - 0.2)})',`, list);
+  })];
+}
+
+// Sounds that follow one another, in groups: delayed from the film's start, each would add its own
+// silence up to there to the mix. No two sounds of a group play at once, so the sum of the groups
+// adds the same numbers in the same order.
+function followingSounds(clips) {
+  if (clips.length < GROUPED) return clips.map((_, i) => [i]);
+  const size = Math.ceil(Math.sqrt(clips.length));
+  const groups = [];
+  let end = Infinity;
+  clips.forEach((c, i) => {
+    const group = groups.at(-1);
+    if (group && group.length < size && Math.round(c.at * RATE) >= end) group.push(i);
+    else groups.push([i]);
+    end = c.to == null ? Infinity : Math.round((c.at + (c.to - (c.from ?? 0)) / (c.speed ?? 1)) * RATE);
+  });
+  return groups;
+}
+
 function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
   const repetitions = period ? clips.length : 1;
   if (period) {
@@ -1052,7 +1100,7 @@ function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
       const takes = tempoInputs(clips, at, repeats);
       const prefix = earliest > 0 ? `atrim=start=${num(earliest)},` : '';
       const clock = first.roundedAac ? alignRoundedAac : rawMacDv(path) && at.some(i => clips[i].from > 0) ? `aresample=${RATE},` : '';
-      splits.push(`[${sound}]${clock}${prefix}${sparseAudio(clips, takes)}asplit=${takes.length}${takes.map((i) => `[s${i}]`).join('')}`);
+      splits.push(...splitCuts(clips, takes, `[${sound}]${clock}${prefix}${sparseAudio(clips, takes)}`));
       for (const i of takes) {
         const c = clips[i];
         const cut = c.from > 0 || c.to != null ? `atrim=${c.from > 0 ? `start=${num(c.from)}` : ''}${c.from > 0 && c.to != null ? ':' : ''}${c.to != null ? `end=${num(c.to)}` : ''},` : '';
@@ -1061,9 +1109,11 @@ function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
       }
     }
   }
+  const groups = followingSounds(clips);
+  const starts = groups.flatMap((group) => group.map(() => (group.length > 1 ? Math.round(clips[group[0]].at * RATE) : 0)));
   const chains = clips.map((c, i) => {
     // Delay each placement separately and preserve the original floating-point sum order.
-    const place = period ? `aloop=loop=${repetitions - 1}:size=${period}:start=0[a${i}]` : `adelay=${Math.round(c.at * RATE)}S:all=1[a${i}]`;
+    const place = period ? `aloop=loop=${repetitions - 1}:size=${period}:start=0[a${i}]` : `adelay=${Math.round(c.at * RATE) - starts[i]}S:all=1[a${i}]`;
     if (!source[i]) return `[repeat${i}]${place}`;
     const fade = fadeFilter(c.fade);
     const trim = `${audioDirection(c, origins[i], sampleClocks.has(i))}${clipTempo(c, i)}${fade ? `,${fade}` : ''}`;
@@ -1079,8 +1129,12 @@ function groupedMixGraph(clips, duration, uses, seekable, period = undefined) {
      first, from its samples (it starts at 0 and has no gaps): at times amix's frames come without any (ffmpeg 8 on
      Linux, about one mix in 25 with three inputs), and apad, which pads by them, then padded nothing and a film whose
      last sound ended before it did got a mix that ended there */
-  const sum = `${clips.map((_, i) => `[a${i}]`).join('')}amix=inputs=${clips.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB,apad=whole_dur=${duration},atrim=0:${duration}[out]`;
-  return { inputs, filter: [...splits, ...chains, sum].join(';') };
+  const added = (/** @type {string[]} */ sounds) => `${sounds.join('')}amix=inputs=${sounds.length}:normalize=0:dropout_transition=0,asetpts=N/SR/TB`;
+  const placed = groups.map((group) => (group.length > 1 ? `[g${group[0]}]` : `[a${group[0]}]`));
+  const joins = groups.filter((group) => group.length > 1)
+    .map((group) => `${added(group.map((i) => `[a${i}]`))},adelay=${starts[group[0]]}S:all=1[g${group[0]}]`);
+  const sum = `${added(placed)},apad=whole_dur=${duration},atrim=0:${duration}[out]`;
+  return { inputs, filter: [...splits, ...chains, ...joins, sum].join(';') };
 }
 
 /** @type {Promise<string> | null} */

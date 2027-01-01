@@ -921,8 +921,9 @@ async function startStudio(t) {
   current = home;
   await home.locator('[data-chat-home-page]').waitFor();
   const studio = async page => {
-    await page.locator('[data-sidebar-account]').first().click();
-    await page.locator('[data-account-row="studio"]').click();
+    // These fixtures exercise local drafts without an OpenFilm account, so use the desktop bridge.
+    await page.evaluate(() => window.openfilmDesktop.showExamples({ kind: 'community', tab: 'studio' }));
+    await page.locator('[data-creator-studio]').waitFor();
   };
   return { app, dir, run, home, pageAt, studio, capture, shots, focus: page => { current = page; } };
 }

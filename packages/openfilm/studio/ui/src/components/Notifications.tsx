@@ -21,6 +21,7 @@ import { studioHost } from '@/lib/host';
 import { isActivity, loadNotifications, markNotificationsRead, noticesOf, useNotifications, type CommunityNotification, type Notice } from '@/lib/community-notifications';
 import { ago } from '@/lib/relative-time';
 import { openExample, openPlugins, showPluginsLine, type PluginsLine } from '@/lib/plugins-window';
+import { reviewNote } from '@/lib/community-review';
 import { useCommunityService } from '@/lib/community-service';
 import { BrandLogo } from './BrandLogo';
 import { eventDestination } from '../../../../src/community-event.mjs';
@@ -54,7 +55,7 @@ function openWhat(n: Notice) {
   if (n.kind === 'review') { showPluginsLine('publish', n.work ?? null); return; }
   if (n.kind === 'featured' && !n.entry) { showPluginsLine('me'); return; }
   if (n.kind === 'update') return;
-  if (n.kind === 'award') { if (n.award) openActivity(n.award.activity); return; }
+  if (n.kind === 'award' || n.kind === 'contest') { const at = n.award ?? n.contest; if (at) openActivity(at.activity); return; }
   if (n.kind === 'news') {
     if (n.news.activity) { openActivity(n.news.id); return; }
     const link = n.news.link;
@@ -66,8 +67,9 @@ function openWhat(n: Notice) {
   }
   if (n.kind === 'follow' || !n.entry) { showPluginsLine(`author:${n.actor.name}`); return; }
   const [kind, rest] = [n.entry.id.slice(0, n.entry.id.indexOf(':')), n.entry.id.slice(n.entry.id.indexOf(':') + 1)];
-  if (kind === 'skill') openPlugins({ line: 'skills', page: rest });
-  else if (kind === 'pack') openPlugins({ line: 'assets', page: `pack:${rest}` });
+  // Community entries use the same prefix for skills, plugins and connectors. Their detail page resolves the uid.
+  if (kind === 'skill') openPlugins({ page: rest });
+  else if (kind === 'pack') openPlugins({ page: `pack:${rest}` });
   else if (kind === 'example') { const [owner, name] = rest.split('/'); openExample(n.entry.hosted ? `${owner}.${name}` : name ?? rest); }
 }
 
@@ -83,7 +85,7 @@ function usePendingPosts(open: boolean) {
   const owner = useOwner();
   const [pending, setPending] = React.useState<{ owner: string; rows: Draft[] }>();
   React.useEffect(() => {
-    if (!open || !studioHost?.social || !extended(owner)) return;
+    if (!open || owner === 'local' || !studioHost?.social || !extended(owner)) return;
     let active = true;
     void studioHost.social.load(owner).then(records => {
       if (!active) return;
@@ -171,16 +173,18 @@ export function NotificationsButton() {
         </li>
       );
     }
-    const mark = n.kind === 'award' ? <span className={styles.mark}><Trophy size={17} strokeWidth={1.8} aria-hidden /></span> : n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
+    const mark = n.kind === 'contest' && n.contest?.outcome === 'returned' ? <span className={styles.mark} data-tone="bad"><CircleAlert size={17} aria-hidden /></span>
+      : n.kind === 'award' || n.kind === 'contest' ? <span className={styles.mark}><Trophy size={17} strokeWidth={1.8} aria-hidden /></span> : n.kind === 'update' || n.kind === 'featured' ? <span className={styles.mark}><BrandLogo size={16} /></span>
       : n.kind === 'review' ? <span className={styles.mark} data-tone={n.state === 'approved' ? 'good' : 'bad'}>{n.state === 'approved' ? <CircleCheck size={17} aria-hidden /> : <CircleAlert size={17} aria-hidden />}</span>
         : <span className={styles.face}><Face actor={n.actor} /></span>;
     const line = n.kind === 'update' ? sentence(n.update.manual ? 'update.cardTitle' : 'notifications.updateReady', { '{version}': n.update.version })
       : n.kind === 'review' ? sentence(`notifications.review_${n.state}`, { '{title}': n.title })
         : n.kind === 'award' ? sentence('notifications.award', { '{title}': inLanguage(n.award?.title ?? {}, language), '{n}': new Intl.NumberFormat(language).format(n.award?.credits ?? 0) })
+        : n.kind === 'contest' ? sentence(`notifications.contest_${n.contest?.outcome === 'returned' ? 'returned' : 'selected'}`, { '{title}': inLanguage(n.contest?.title ?? {}, language) })
         : n.kind === 'featured' ? sentence(n.entry ? 'notifications.featured' : 'notifications.featuredMaker', { '{title}': n.entry?.title ?? '' })
           : sentence(n.kind === 'like' && row.others ? 'notifications.likeMore' : `notifications.${n.kind}`,
             { '{name}': n.actor.displayName || n.actor.name, '{title}': n.entry?.title ?? '', '{n}': new Intl.NumberFormat(language).format(row.others) });
-    const excerpt = n.kind === 'review' ? (n.state !== 'approved' ? n.note : undefined) : n.kind === 'update' ? undefined : n.comment?.excerpt;
+    const excerpt = n.kind === 'review' ? (n.state !== 'approved' && n.note ? reviewNote(n.note, t).summary : undefined) : n.kind === 'contest' ? n.contest?.note : n.kind === 'update' ? undefined : n.comment?.excerpt;
     /* a new version: told, with the way to restart into it (read once the panel showed it) */
     if (n.kind === 'update') {
       return (
@@ -204,7 +208,7 @@ export function NotificationsButton() {
           {mark}
           <span className={styles.words}>
             <span className={styles.line}>{line}</span>
-            {excerpt ? <span className={styles.excerpt}>{n.kind === 'review' ? excerpt : `“${excerpt}”`}</span> : null}
+            {excerpt ? <span className={styles.excerpt}>{n.kind === 'review' || n.kind === 'contest' ? excerpt : `“${excerpt}”`}</span> : null}
             <span className={styles.when}>{ago(n.createdAt, language)}</span>
           </span>
           {unreadDot}

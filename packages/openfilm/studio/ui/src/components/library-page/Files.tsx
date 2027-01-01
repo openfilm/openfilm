@@ -7,6 +7,7 @@
 import * as React from 'react';
 import { ArrowUpRight, FolderOpen, Image, Images, Unlink } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { useBoards } from '@/lib/library-boards';
 import { isPicked, usePicked } from '@/lib/library-picked';
 import { comesAndGoes, diskOf } from '@/lib/library-away';
 import { folderOf, folderPlace, MADE, RECENT, TIDY } from '@/lib/library-kinds';
@@ -24,7 +25,6 @@ import { SAVED } from '@/lib/saved';
 import { ArrangeButton } from './Arrange';
 import { Away } from './Away';
 import { useLanding } from './adds';
-import { useColumn } from './column-here';
 import { AudioRows } from './audio';
 import { cell } from './cell';
 import { useDesk } from './desk';
@@ -82,12 +82,11 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const current = scope.active;
   const location = scope.active.dir ? dirInSpace(at, scope.active.dir) : folderOf(at) ?? '';
   const band = bandCell.use() && desk.tools;
-  const { tree } = useFolders();
+  const { tree, top: rootFolders } = useFolders();
   const known = useKnown(asked.conditions, band);
   const { seen } = known;
   const small = useLibraryPlace() === 'film';
   const { title, say, files: inside, dir, film, disk, given, gone } = usePlace(at, known, view.deep || small);
-  const column = useColumn();
   const landing = useLanding();
   const land = landing === SAVED ? '' : relOf(landing);
   /* a film or a disk, there no longer */
@@ -133,13 +132,14 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
   const press = (id: Condition) => pressCondition(id, lang);
   const onKind = (id: Kind) => { typed.forEach(press); kindCell.set(id); };
   const narrows: KindsNow = { all: kinds, on: shown, onPress: onKind };
-  /* the folders in this one stand over its own files; with no room for the column of them, the first of all do */
-  const inIt = dir ? tree.get(dir)?.kids.length ?? 0 : 0;
+  /* All files is the library root. Its folders stay above the complete collection at every desktop width. */
+  const boards = useBoards();
+  const inIt = !at ? rootFolders.length + (boards?.length ?? 0) : dir ? tree.get(dir)?.kids.length ?? 0 : 0;
   const onTitle = folder ? (name: string) => void nameFolder(folder, name, follow).catch((error: unknown) => sayError(toldOf(error, t('libraryPage.failed')))) : undefined;
   /* a folder with nothing but folders in it is told of by what is in those */
   const held = React.useMemo(() => (dir && !small && !inside.length && inIt ? wall.files.filter((file) => beneath(file.dir, dir)) : null), [dir, small, inside, inIt, wall.files]);
   useHere(there ? { all: held ?? inside, shown: held ?? files, title, onTitle, folder: folder || undefined, kind: shown, onKind, narrows: !held, top: !at } : null);
-  const cards = there && !small && !shown && !asked.conditions.length && (inIt > 0 || (column.tiles && !at));
+  const cards = there && !small && !shown && !asked.conditions.length && inIt > 0;
   return (
     <>
       <Frame at={place} title={title}
@@ -160,8 +160,8 @@ export function FilesPage({ at, asked }: { at: string; /** what narrows it: cond
           {...(at ? { all: wall.files, onAll: () => desk.go({ kind: 'files', at: '' }) } : {})} /> : undefined}>
         {moved.length ? <Moved moved={moved} /> : null}
         {there && small && dir ? <Deeper dir={dir} /> : null}
-        {cards ? <FolderRow dir={dir} files={wall.files} /> : null}
-        {cards && dir && files.length ? <h2 className={page.contents}>{fillIn(words('contents'), { n: files.length.toLocaleString() })}</h2> : null}
+        {cards ? <FolderRow dir={dir} boards={at ? [] : boards ?? []} /> : null}
+        {cards && files.length ? <h2 className={page.contents}>{dir ? fillIn(words('contents'), { n: files.length.toLocaleString() }) : t('libraryKinds.files')}</h2> : null}
         {wall.away ? <Away at={wall.away} />
           : !wall.ready ? (wall.error ? <Blank title={t('libraryPage.readFailed')}>{t('libraryPage.triesAgain')}</Blank> : <Waiting />)
           : first ? <Hello landing={landing} />
@@ -232,7 +232,7 @@ function Hello({ landing, folder = false }: { landing: string; folder?: boolean 
       <div><h2>{words('drop')}</h2><p>{folder ? t('libraryPage.folderEmptyNote') : words('importHint')}</p></div>
       <div className={page.sources}>
         <button type="button" data-first-from="files" onClick={() => void chooseFiles(false, landing)}><Image size={20} strokeWidth={1.6} />{words('importFiles')}</button>
-        <button type="button" onClick={() => void chooseFiles(true, landing)}><FolderOpen size={20} strokeWidth={1.6} />{words('linkFolder')}</button>
+        {!folder && <button type="button" onClick={() => void chooseFiles(true, landing)}><FolderOpen size={20} strokeWidth={1.6} />{words('linkFolder')}</button>}
         {!folder && <button type="button" disabled={busy} aria-busy={busy || undefined} data-library-samples="" onClick={() => void samples()}><Images size={20} strokeWidth={1.6} />{t('firstTime.samples')}</button>}
       </div>
     </section>

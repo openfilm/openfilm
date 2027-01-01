@@ -7,6 +7,7 @@ import { chromium } from 'playwright-core';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 test('project cards open on click and rename in place; desktop tabs keep switching and closing actions', { timeout: 60_000 }, async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-project-title-'));
@@ -24,7 +25,7 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
     await mkdir(recentRoot, { recursive: true });
     await writeFile(join(recentRoot, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [] }));
     await openProject(recentRoot);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     const coverRequest = async (suffix, body) => {
       const response = await fetch(`${studio.origin}/api/plugins/film/projects/${project.id}/covers${suffix}`, {
         method: 'POST', headers: { 'x-studio-key': studio.key, 'content-type': 'application/json' }, body: JSON.stringify(body),
@@ -155,9 +156,13 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
 
     await page.getByRole('button', { name: 'Export', exact: true }).click();
     const exports = page.getByRole('dialog', { name: 'Export', exact: true });
-    await exports.getByRole('button', { name: 'Share to the Community…', exact: true }).waitFor();
-    await page.keyboard.press('Escape');
+    const share = exports.getByRole('button', { name: 'Share to the Community…', exact: true });
+    await exports.waitFor();
+    /* without an account it is there too, and asks for a sign-in */
+    await share.click();
     await exports.waitFor({ state: 'detached' });
+    await page.locator('[data-sign-in-ask="publish"] [data-sign-in-later]').click();
+    await page.locator('[data-sign-in-ask]').waitFor({ state: 'detached' });
 
     const before = await button.boundingBox();
     const titleBefore = await title.boundingBox();
@@ -217,10 +222,15 @@ test('project cards open on click and rename in place; desktop tabs keep switchi
         },
       };
     }, { id: project.id });
+    await signedInDesktop(page);
     await page.reload();
     const tabs = page.locator('[data-project-tabs]');
     await tabs.getByRole('tab', { name: 'Renamed in place', exact: true }).waitFor();
     assert.equal(await arrow.count(), 0, 'desktop projects use tabs instead of the browser card arrow');
+    await page.getByRole('button', { name: 'Export', exact: true }).click();
+    await share.waitFor();
+    await page.keyboard.press('Escape');
+    await exports.waitFor({ state: 'detached' });
     await tabs.getByRole('tab', { name: 'Other open film', exact: true }).click();
     assert.deepEqual(await page.evaluate(() => window.tabEvents), ['show:other']);
     await tabs.locator('[data-project-tab="other"]').getByRole('button').last().click();

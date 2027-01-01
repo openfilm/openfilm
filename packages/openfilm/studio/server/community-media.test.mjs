@@ -63,6 +63,12 @@ test('a media pack of the Community is kept as a folder of the person\'s own, ea
   assert.ok((await (await api('/api/library/added')).json()).ids.includes('ana/city'));
   /* again: another folder beside it, never over it */
   assert.equal((await (await api('/api/library/packs/save', { pack: 'ana/city', lang: 'en' })).json()).path, 'saved/City');
+  /* A second file library gets its own copy even if the pack has already been added. */
+  const spaces = await (await api('/api/saved/spaces', { action: 'create', name: 'Footage' })).json();
+  const space = spaces.spaces.find((s) => s.id === spaces.active);
+  const other = await (await api('/api/library/packs/save', { pack: 'ana/city', lang: 'en' })).json();
+  assert.equal(other.path, `saved/${space.dir}/City`);
+  assert.deepEqual(readFileSync(join(root, other.path, 'street.mp4')), video);
   /* no such pack, or one with no media: said */
   assert.equal((await api('/api/library/packs/save', { pack: 'ana/none' })).status, 404);
 
@@ -71,6 +77,20 @@ test('a media pack of the Community is kept as a folder of the person\'s own, ea
   const one = await (await api('/api/saved/files/from-library', { from: `openfilm/${sky.id}`, into: 'saved/City', name: 'Blue sky' })).json();
   assert.equal(one.path, 'saved/City/Blue sky.jpg');
   assert.ok(existsSync(join(root, 'saved', 'City', 'Blue sky.jpg')));
+  // Saves from different windows can refer to separate local copies of the same version.
+  const { board } = await (await api('/api/library/boards', { name: 'City' })).json();
+  const append = async (paths, shapes) => (await api(`/api/library/boards/${board.id}/pictures`, { paths, shapes })).json();
+  const first = await Promise.all([append([one.path]), append(['saved/City/sky.jpg'])]);
+  assert.equal(first.flatMap(result => result.ids).length, 1);
+  const clip = 'saved/City/street.mp4';
+  const mixed = await append([one.path, clip, clip], [1, 9 / 16, 1]);
+  assert.equal(mixed.added, 1);
+  const { board: now } = await (await api(`/api/library/boards/${board.id}`)).json();
+  assert.equal(now.things.length, 2);
+  assert.deepEqual(mixed.ids, [now.things[1].id]);
+  assert.equal(now.things[1].path, clip);
+  assert.equal(now.things[1].w / now.things[1].h, 9 / 16);
+  assert.deepEqual(await append([one.path, clip]), { added: 0, ids: [] });
   const { sourceLine } = await import('./asset-library.mjs');
   for (const path of [one.path, 'saved/城市/素材 street.mp4']) {
     assert.deepEqual(await sourceLine(path, 'assets/media'), [

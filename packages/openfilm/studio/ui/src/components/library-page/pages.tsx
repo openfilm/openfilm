@@ -4,12 +4,13 @@
  */
 import * as React from 'react';
 import { useFileSpaces } from '@/lib/file-spaces';
-import { FREE, folderOf, showLibrarySpot, leaveLibraryPicker, looksHere, pageOfItsOwn, boardOf, SITES, TAGS, TIDY, type LibrarySpot } from '@/lib/library-kinds';
+import { isToolKind, communityPack, FREE, folderOf, showLibrarySpot, leaveLibraryPicker, looksHere, pageOfItsOwn, boardOf, SITES, TAGS, TIDY, type LibrarySpot } from '@/lib/library-kinds';
 import { letGoAll, pickedNow, renewPicked } from '@/lib/library-picked';
-import { useLibraryPlace } from '@/lib/library-place';
+import { useLibraryPlace, type Place } from '@/lib/library-place';
 import type { Asked } from '@/lib/library-search';
 import { onLibraryWall, type OwnFile } from '@/lib/library-wall';
 import { alikeCell } from './alike';
+import { MediaCommunity } from './MediaCommunity';
 import { MusicPage, SoundPage } from './AudioPages';
 import { BrandsPage } from './Brands';
 import { ConnectorsPage } from './Connectors';
@@ -35,15 +36,17 @@ import { VoicePage } from './VoicePage';
 
 /** Whether what is asked for is looked for in all there is: the free sites, the bin and what is installed have searches of
  * their own, and one's files are narrowed by a condition where they are. */
-export function searches(spot: LibrarySpot, { words, conditions }: Asked): boolean {
+export function searches(spot: LibrarySpot, { words, conditions }: Asked, place: Place): boolean {
+  if (place === 'page' && isToolKind(spot.kind)) return false;
   if (looksHere(spot)) return false;
   return words.length > 0 || (conditions.length > 0 && (spot.kind !== 'files' || spot.at === TIDY || boardOf(spot.at) !== null));
 }
 
 export function KindPage({ spot, asked }: { spot: LibrarySpot; asked: Asked }): React.ReactNode {
+  const place = useLibraryPlace();
   const like = likeCell.use();
   if (like) return <LikePage path={like.path} at={like.at} />;
-  if (searches(spot, asked)) return <SearchPage asked={asked} />;
+  if (searches(spot, asked, place)) return <SearchPage asked={asked} />;
   const Look = LOOK_PAGES[spot.kind as keyof typeof LOOK_PAGES];
   if (Look) return <Look at={spot.at} />;
   switch (spot.kind) {
@@ -51,12 +54,14 @@ export function KindPage({ spot, asked }: { spot: LibrarySpot; asked: Asked }): 
     case 'sound': return <SoundPage />;
     case 'voice': return <VoicePage />;
     case 'skill': return <SkillsPage at={spot.at} />;
-    case 'plugin': return <ToolsPage key="plugin" sort="editors" />;
-    case 'connector': return <ConnectorsPage key="connector" />;
+    case 'plugin': return <ToolsPage key="plugin" sort="editors" at={spot.at} />;
+    case 'connector': return <ConnectorsPage key="connector" at={spot.at} />;
     case 'fav': return <FavsPage />;
     case 'role': return <RolesPage at={spot.at} />;
     case 'brand': return <BrandsPage at={spot.at} />;
     default: {
+      const pack = communityPack(spot.at);
+      if (pack !== null) return <MediaCommunity id={pack} />;
       const board = boardOf(spot.at);
       return board !== null ? <BoardsPage at={board} asked={asked} /> : spot.at === FREE ? <StockPage asked={asked} /> : spot.at === TIDY ? <TidyPage /> : spot.at === SITES ? <SitesPage asked={asked} /> : spot.at === TAGS ? <TagsPage asked={asked} /> : <FilesPage at={spot.at} asked={asked} />;
     }
@@ -103,7 +108,7 @@ export function useLeaving(spot: LibrarySpot, asked: Asked): void {
     likeCell.set(null, place);
     /* what narrows one's files goes along from folder to folder, and no further */
     if (spot.kind !== 'files' || pageOfItsOwn(spot.at)) narrowCell.set([], place);
-    if (was.kind === spot.kind) return;
+    if (was.kind === spot.kind && spot.kind !== 'skill' && !(spot.kind === 'files' && communityPack(spot.at) !== null)) return;
     alikeCell.set(null, place);
     letGo();
   }, [spot, letGo, place]);

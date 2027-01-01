@@ -59,6 +59,9 @@ test(
       page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 8000);
       const errors = [];
       page.on('pageerror', (error) => errors.push(error.message));
+      page.on('response', response => {
+        if (response.status() === 403) errors.push('Forbidden: ' + new URL(response.url()).pathname);
+      });
       await page.addInitScript(() => {
         if (!localStorage.getItem('openfilm.language')) localStorage.setItem('openfilm.language', 'en');
         /* Studio's windows: someone new starts in Chat, whose window with no project is its home (studio/ui lib/app-mode) */
@@ -123,6 +126,27 @@ test(
       const accountState = () => ({ providers: [{ id: 'openfilm', name: 'OpenFilm', verbs: [], models: {}, ...identity, profile: { name: 'Studio editor', avatar: null }, others }], signingIn });
       const profile = { name: 'fixture-editor', displayName: 'Studio editor', bio: '', avatar: '/fixture-account-avatar.svg', since: '' };
       await page.route((url) => url.pathname === '/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile } }));
+      // Only the window has a test account. Its Home and inbox must not ask the guest Studio.
+      const home = {
+        '/api/examples': { examples: [] },
+        '/api/activities': { activities: [] },
+        '/api/community/stats': { stats: {} },
+        '/api/community/tutorials': { tutorials: [] },
+        '/api/community/featured': { featured: { shelves: [], makers: [] } },
+        '/api/community/badges/inbox': { cards: [], badges: [] },
+        '/api/community/share': { shares: [] },
+        '/api/community/service': { state: 'available' },
+        '/api/community/notifications': { signedIn: true, notifications: [], unread: 0 },
+        '/api/community/notifications/unread': { signedIn: true, unread: 0 },
+        '/api/community/submissions': { signedIn: true, submissions: [] },
+        '/api/community/social': { items: {} },
+        '/api/community/social/mine': { signedIn: true, liked: [] },
+      };
+      await page.route(url => Object.hasOwn(home, url.pathname), route => {
+        const request = route.request();
+        if (request.method() !== 'GET') return route.fallback();
+        return route.fulfill({ json: home[new URL(request.url()).pathname] });
+      });
       await page.route((url) => url.pathname === profile.avatar, (route) => route.fulfill({
         contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="teal"/></svg>',
       }));
@@ -168,7 +192,11 @@ test(
         let signOutRequests = 0;
         await page.route((url) => url.pathname === scoped, (route) => {
           signOutRequests++;
-          return route.fulfill({ json: accountState() });
+          const state = accountState();
+          const [own] = state.providers;
+          return route.fulfill({ json: { ...state, providers: [
+            { ...own, source: null, account: null, accountId: undefined, profile: undefined, others: [] },
+          ] } });
         });
         const confirmation = page.getByRole('dialog', { name: 'Sign out of OpenFilm?' });
         const cancel = confirmation.getByRole('button', { name: 'Cancel' });
@@ -185,12 +213,6 @@ test(
         await cancel.click();
         await confirmation.waitFor({ state: 'hidden' });
         assert.equal(signOutRequests, 0);
-        await signOut.click();
-        const cleared = page.waitForResponse((r) => new URL(r.url()).pathname === scoped && r.request().method() === 'DELETE');
-        await confirmation.getByRole('button', { name: 'Sign out', exact: true }).click();
-        await cleared;
-        await confirmation.waitFor({ state: 'hidden' });
-        assert.equal(signOutRequests, 1);
         assert.equal(await account.getByText(other.account, { exact: true }).count(), 0);
         assert.equal(await account.getByRole('button', { name: 'Add account', exact: true }).count(), 0);
         const settings = page.getByRole('dialog');
@@ -221,12 +243,26 @@ test(
         await page.evaluate(() => window.openAccountSettings());
         await account.getByRole('link', { name: 'View usage on website' }).waitFor();
         assert.equal(await nav.getByRole('textbox').inputValue(), '');
+        await signOut.click();
+        const cleared = page.waitForResponse((r) => new URL(r.url()).pathname === scoped && r.request().method() === 'DELETE');
+        await confirmation.getByRole('button', { name: 'Sign out', exact: true }).click();
+        await cleared;
+        await confirmation.waitFor({ state: 'hidden' });
+        assert.equal(signOutRequests, 1);
+        /* signed out, Account stays first and says what can be done without one */
+        await settings.getByRole('heading', { name: /OpenFilm is completely free/i }).waitFor();
+        assert.equal(await nav.getByRole('button').first().innerText(), 'Account');
+        assert.equal(await settings.getByRole('link', { name: 'Manage account' }).count(), 0);
         await settings.getByRole('button', { name: 'Done', exact: true }).click();
       } finally { services.resolve(); }
+      // The next window starts signed in again, with a second saved account.
+      await page.reload();
+      await showProjects();
       const accountMenu = page.locator('[data-sidebar-account]');
       await sidebarToggle.click();
       await accountMenu.locator(`img[src="${profile.avatar}"]`).waitFor();
       await accountMenu.click();
+      await page.getByRole('menuitem', { name: 'Creator Studio' }).waitFor();
       await page.locator('[data-account-head="switch"]').click();
       const accounts = page.locator('[data-accounts-menu]');
       await accounts.getByRole('menuitemradio', { name: 'Other editor' }).waitFor();

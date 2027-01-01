@@ -37,10 +37,11 @@ const oneLine = (text = '') => {
 
 /**
  * The report's text.
- * @param {{ version: string, flavor: string, packaged: boolean, channel?: string | null, electron: string, pathSource: string | null,
+ * @param {{ version: string, flavor: string, packaged: boolean, channel?: string | null, electron: string, pathSource: string | null, sound?: string | null,
  *           agents: Array<Parameters<typeof agentLine>[0]>, versions: Record<string, Parameters<typeof agentLine>[1]>, home?: string }} facts
+ * `sound`: how loud Windows plays this app (windows-sound.mjs); null when nothing was played, or not on Windows
  */
-export function appReport({ version, flavor, packaged, channel = null, electron, pathSource, agents, versions, home = homedir() }) {
+export function appReport({ version, flavor, packaged, channel = null, electron, pathSource, sound = null, agents, versions, home = homedir() }) {
   const own = agents.filter((a) => a.id !== 'byok');
   const byok = agents.find((a) => a.id === 'byok');
   return [
@@ -48,6 +49,7 @@ export function appReport({ version, flavor, packaged, channel = null, electron,
     '',
     `  App            ${version} (${flavor}${packaged ? '' : ', from source'}${channel ? `, ${channel} updates` : ''}; Electron ${electron})`,
     `  PATH from      ${pathSource ?? 'not read yet'}`,
+    ...(sound ? [`  Sound          ${sound}`] : []),
     '',
     'Agents',
     '',

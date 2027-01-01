@@ -1,8 +1,4 @@
-/**
- * A skill, a plugin or a connector is the person's or it is not, and nothing between: in the Community's stores one that
- * is not has Install, and one that is what it is for; among the person's own, taking it out is in its More, after which it
- * is in the store again. None is turned off, and none is starred: what is saved to come back to is a film or a post.
- */
+/** Install and use tools in the Community. Enable, disable and remove them in Tools. */
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -10,6 +6,7 @@ import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'SKILLS', 'TRASH_DIR'];
 const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -33,10 +30,14 @@ after(async () => {
 const skill = (uid, more = {}) => ({ uid, name: uid.split('/')[1], as: uid.replace('/', '-'), description: 'Rain over a street at night.', scripts: 0, source: 'official', installed: false, version: '1.0.0',
   shown: { title: { en: uid.split('/')[1] }, summary: { en: 'Rain over a street at night' } }, ...more });
 
-/** Studio with two of the Community's skills, rain turned off in an earlier OpenFilm and snow not got. */
-async function open(t) {
+/** Studio with one disabled skill, one to install, and enough results to exercise search beyond the first row. */
+async function open(t, setup = signedInDesktop) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
-  t.after(() => page.close());
+  t.after(async () => {
+    // Skills reload in the background after an install or a change of page.
+    await page.unrouteAll({ behavior: 'wait' });
+    await page.close();
+  });
   page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
   const errors = [], asked = [], theirs = new Map([['mira/rain', skill('mira/rain', { installed: true, off: true })], ['mira/snow', skill('mira/snow')]]);
   page.on('pageerror', (error) => errors.push(error.message));
@@ -61,7 +62,8 @@ async function open(t) {
     const { pathname } = new URL(route.request().url()), method = route.request().method();
     if (pathname === '/api/skills' && method === 'GET') {
       const body = await (await route.fetch()).json();
-      return route.fulfill({ json: { ...body, skills: [...body.skills.filter((one) => one.core || one.source === 'mine'), ...theirs.values()], catalog: { read: new Date().toISOString() } } });
+      return route.fulfill({ json: { ...body, skills: [...body.skills.filter((one) => one.core || one.source === 'mine'), ...theirs.values(),
+        ...['other-1', 'other-2', 'other-3', 'other-4'].map(name => skill('mira/' + name))], catalog: { read: new Date().toISOString() } } });
     }
     const [, , , uid, what] = pathname.split('/').map(decodeURIComponent), one = theirs.get(uid);
     if (!one || method === 'GET') return route.fallback();
@@ -71,6 +73,7 @@ async function open(t) {
     if (what === 'installed') { const { off: _was, ...rest } = one; theirs.set(uid, { ...rest, installed: body.installed ?? body.on }); return route.fulfill({ json: { installed: body.installed ?? body.on } }); }
     return route.fallback();
   });
+  await setup?.(page);
   await page.goto(`${studio.origin}/?key=${studio.key}`);
   await page.locator('[data-navigation-column]').first().waitFor();
   /** to a page of the app, as the way back to it goes there */
@@ -85,59 +88,136 @@ async function open(t) {
   };
   return { page, errors, asked, go };
 }
-const NONE = '[role="switch"]:visible, [data-save]:visible, [data-star]:visible';
+const oldStores = '[data-community-store="skills"], [data-community-store="plugins"], [data-community-store="assets"], [data-store-row]';
 
-test('a skill is installed from the store, used, and taken out among one\'s own: it is in the store again', async (t) => {
-  const { page, errors, asked, go } = await open(t);
-  await go({ page: 'community', line: 'skills', item: null, sub: null });
-  const install = page.getByRole('button', { name: 'Install snow', exact: true });
-  await install.waitFor();
-  assert.equal(await page.getByRole('button', { name: /^(Turn on|Turn off)/ }).count(), 0);
-  /* the one turned off before stands as any other, and is on again once it is used */
-  await page.getByRole('button', { name: 'Use rain', exact: true }).click();
-  await page.waitForFunction(() => window.testUsed.includes('mira-rain'));
-  assert.deepEqual(asked, [['mira/rain', 'on', { on: true }]]);
-  await install.click();
-  await page.getByRole('button', { name: 'Use snow', exact: true }).waitFor();
-  assert.equal(asked.length, 2);
+async function inlineCommunity(page, kind) {
+  const column = page.locator(`[data-library-column="${kind}"]`);
+  await column.locator('[data-place="community"][aria-selected="true"]').waitFor();
+  const panel = page.locator(`[data-library-community="${kind}s"]`);
+  await panel.waitFor();
+  const [left, right] = await Promise.all([column.boundingBox(), panel.boundingBox()]);
+  assert.ok(right.x >= left.x + left.width - 1, 'the community appears beside the existing filter column');
+  assert.equal(await page.locator(oldStores + ', [data-home-tools], [aria-modal="true"], [data-tools-close]').count(), 0);
+  return panel;
+}
 
-  await go({ page: 'library', place: 'tools:skills', at: '' });
+async function community(page, kind) {
+  await page.locator(`[data-library-column="${kind}"] [data-place="community"]`).click();
+  return inlineCommunity(page, kind);
+}
+
+async function returnToList(page, kind, filter = '') {
+  const row = page.locator(`[data-library-column="${kind}"] [data-place="${filter}"]`);
+  await row.click();
+  await page.locator(`[data-library-community="${kind}s"]`).waitFor({ state: 'detached' });
+  assert.equal(await row.getAttribute('aria-selected'), 'true');
+}
+
+test('Skills and Connectors open Community beside their filters without a modal', async (t) => {
+  const { page, errors } = await open(t);
+  await page.locator('[data-library-tools]').click();
+  const column = page.locator('[data-library-column="skill"]');
+  await column.locator('[data-place="off"]').click();
+  const skills = await community(page, 'skill');
+  const search = page.locator('[data-library-search]');
+  await search.fill('other-');
+  const matches = skills.locator('[data-see^="skill:mira/other-"]');
+  await matches.nth(3).waitFor();
+  assert.equal(await matches.count(), 4);
+  await search.fill('snow');
+  await skills.locator('[data-see="skill:mira/snow"] [data-act="install"]').waitFor();
+  assert.equal(await matches.count(), 0);
+  await returnToList(page, 'skill', 'off');
+  await page.locator('[data-row-id="mira/rain"] [aria-checked="false"]').waitFor();
+  await page.locator('[data-tools-list] [data-tool-kind="connector"]').click();
+  const connectors = await community(page, 'connector');
+  await connectors.locator('[data-see^="connector:"]').first().waitFor();
+  await returnToList(page, 'connector');
+  await page.locator('[data-tool-kind="connector"][aria-current="page"]').waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('a skill is installed from the inline community, managed in Skills and available again after removal', async (t) => {
+  const { page, errors, asked } = await open(t);
+  await page.locator('[data-library-tools]').click();
   const own = page.locator('[data-library-pane="tools"]');
-  await own.getByRole('button', { name: 'Use snow', exact: true }).waitFor();
-  assert.equal(await own.locator(NONE).count(), 0, 'nothing of one\'s own is switched or starred');
+  const rain = own.locator('[data-row-id="mira/rain"]');
+  await rain.locator('[role="switch"][aria-checked="false"]').click();
+  await rain.locator('[role="switch"][aria-checked="true"]').waitFor();
+  assert.deepEqual(asked, [['mira/rain', 'on', { on: true }]]);
+  await rain.click({ position: { x: 48, y: 20 } });
+  await own.locator('[data-installed-detail]').getByRole('button', { name: 'Use', exact: true }).click();
+  await page.waitForFunction(() => window.testUsed.includes('mira-rain'));
+  await page.locator('[data-library-back]').click();
+
+  const skills = await community(page, 'skill');
+  const search = page.locator('[data-library-search]');
+  const card = skills.locator('[data-see="skill:mira/snow"]');
+  await search.fill('snow');
+  await card.locator('[data-act="install"]').click();
+  await card.locator('[data-use]').waitFor();
+  assert.deepEqual(asked[1], ['mira/snow', 'installed', { installed: true }]);
+  await returnToList(page, 'skill');
+  await page.locator('[data-tool-kind="skill"][aria-current=page]').waitFor();
+  const snow = own.locator('[data-row-id="mira/snow"]');
+  const toggle = snow.getByRole('switch');
+  await toggle.click();
+  await snow.locator('[role="switch"][aria-checked=false]').waitFor();
+  await toggle.click();
+  await snow.locator('[role="switch"][aria-checked=true]').waitFor();
+  assert.deepEqual(asked.slice(2), [['mira/snow', 'on', { on: false }], ['mira/snow', 'on', { on: true }]]);
+  assert.deepEqual(await page.evaluate(() => window.testUsed), ['mira-rain']);
+  assert.equal(await page.locator('[data-library-info], [data-library-info-toggle]').count(), 0);
   await own.getByRole('button', { name: 'Manage snow', exact: true }).click();
   assert.deepEqual(await page.getByRole('menuitem').allInnerTexts(), ['See details', 'Uninstall']);
   await page.getByRole('menuitem', { name: 'Uninstall' }).click();
-  await own.getByRole('button', { name: 'Use snow', exact: true }).waitFor({ state: 'detached' });
+  await snow.waitFor({ state: 'detached' });
   assert.equal(await page.getByRole('dialog').count(), 0, 'it can be got again, so nothing is asked');
   /* one the person made goes to the trash, which is asked about */
+  const mine = own.locator('[data-store-card]').filter({ hasText: /slow.pans/i }).first();
+  assert.equal(await mine.locator('img, video, canvas').count(), 0);
+  await mine.click({ position: { x: 48, y: 20 } });
+  const details = own.locator('[data-installed-detail]');
+  await details.waitFor();
+  await details.getByRole('switch').waitFor();
+  assert.equal(await page.locator('[data-library-info], [data-library-info-toggle]').count(), 0);
+  assert.equal(await details.locator('input[type="file"], video, [data-work-media]').count(), 0);
+  await page.locator('[data-library-back]').click();
   await own.getByRole('button', { name: /^Manage slow.pans$/i }).click();
   await page.getByRole('menuitem', { name: /^Move to/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
   await own.getByRole('button', { name: /^Manage slow.pans$/i }).waitFor();
 
-  await go({ page: 'community', line: 'skills', item: null, sub: null });
-  await install.waitFor();
+  await community(page, 'skill');
+  await search.fill('snow');
+  await card.locator('[data-act="install"]').waitFor();
   assert.deepEqual(errors, []);
 });
 
-test('a skill\'s page has its button and the heart, and no saving nor turning off', async (t) => {
+test('a saved community skill link opens inline and supports installation and use', async (t) => {
   const { page, errors, go } = await open(t);
   await go({ page: 'community', line: 'skills', item: 'mira/snow', sub: null });
-  const shown = page.locator('[data-like]:visible').first();
-  await shown.waitFor();
-  assert.equal(await page.locator(NONE).count(), 0);
-  await page.getByRole('button', { name: 'Install', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Use', exact: true }).first().waitFor();
-  assert.equal(await page.getByText(/Turn (on|off)|Turned off/).count(), 0);
+  const panel = await inlineCommunity(page, 'skill');
+  const detail = panel.locator('[data-tool-page="skill:mira/snow"]');
+  await detail.locator('[data-act="install"]').click();
+  await detail.locator('[data-use]').waitFor();
+  assert.equal(await page.locator(oldStores).count(), 0);
+  await page.locator('[data-library-back]').click();
+  await inlineCommunity(page, 'skill');
+  await page.locator('[data-library-search]').fill('snow');
+  await panel.locator('[data-see="skill:mira/snow"] [data-use]').click();
+  await panel.waitFor({ state: 'detached' });
+  await page.locator('[data-home-using="skill:mira/snow"]').waitFor();
   assert.deepEqual(errors, []);
 });
 
-test('the wheel over an installed plugin scrolls its details in Assets', async (t) => {
+test('an installed plugin opens in place and its details scroll in Tools', async (t) => {
   const { page, errors, go } = await open(t);
-  await page.setViewportSize({ width: 1440, height: 700 });
+  await page.setViewportSize({ width: 1440, height: 480 });
   await go({ page: 'library', place: 'tools:editors', at: '' });
-  await page.locator('[data-bench-tile="screening"]').click();
+  const tile = page.locator('[data-bench-tile="screening"]');
+  await tile.click();
+  assert.equal(await page.locator('[data-library-info], [data-library-info-toggle]').count(), 0);
   const body = page.locator('[data-library-body]');
   const title = body.locator('[data-plugin-page="screening"] h1');
   await title.hover();
@@ -150,7 +230,7 @@ test('the wheel over an installed plugin scrolls its details in Assets', async (
 });
 
 test('an editor OpenFilm comes with is taken out and installed again; a film\'s work with it is not touched', async (t) => {
-  const { page, errors, go } = await open(t);
+  const { page, errors, go } = await open(t, signedInDesktop);
   await go({ page: 'library', place: 'tools:editors', at: '' });
   const own = page.locator('[data-library-pane="tools"]'), canvas = own.locator('[data-bench-tile="canvas"]');
   await canvas.waitFor();
@@ -158,11 +238,30 @@ test('an editor OpenFilm comes with is taken out and installed again; a film\'s 
   await canvas.locator('[data-manage]').click();
   await page.getByRole('menuitem', { name: 'Uninstall' }).click();
   await canvas.waitFor({ state: 'detached' });
-  await go({ page: 'community', line: 'plugins', item: null, sub: null });
-  const install = page.getByRole('button', { name: 'Install Canvas', exact: true });
+  const column = page.locator('[data-library-column="plugin"]');
+  await column.locator('[data-place="community"]').click();
+  const plugins = page.locator('[data-installed-tools="community"]');
+  const install = plugins.getByRole('button', { name: 'Install Canvas', exact: true });
+  await install.waitFor();
+  assert.equal(await page.locator(oldStores).count(), 0);
   await install.click();
   await install.waitFor({ state: 'detached' });
-  await go({ page: 'library', place: 'tools:editors', at: '' });
+  await column.locator('[data-place=""]').click();
+  await plugins.waitFor({ state: 'detached' });
   await canvas.waitFor();
+  assert.deepEqual(errors, []);
+});
+
+test('links to the retired stores land in the current plugin and material columns', async (t) => {
+  const { page, errors, go } = await open(t);
+  for (const [line, target] of [
+    ['plugins', '[data-library-column="plugin"] [data-place="community"][aria-selected="true"]'],
+    ['kind:music', '[data-library-column="music"] [data-place="community"][aria-selected="true"]'],
+    ['assets', '[data-media-community]'],
+  ]) {
+    await go({ page: 'community', line, item: null, sub: null });
+    await page.locator(target).waitFor();
+    assert.equal(await page.locator(oldStores + ', [data-community-page], [data-home-tools]').count(), 0);
+  }
   assert.deepEqual(errors, []);
 });

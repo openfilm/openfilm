@@ -62,8 +62,9 @@ export const NOTE = 'openfilm_context_note';
  *   what an agent is to know now; `mine`, the person's skills folder
  * @typedef {{ cwd: string, given: string[], listed: CatalogueSkill[], mine?: string, connectors: Connector[], instructions: Instructions[], linked?: LinkedMedia[], roles?: Role[], brands?: Brand[], revision?: string | string[] }} Told
  *   what it was told: `given` every skill's name then, `listed` those it was told of, as they were
- * @typedef {{ catalogueLines: (skills: CatalogueSkill[]) => string[], mineLine?: (mine: string) => string }} NoteLib
- *   how the skills are said (openfilm/skills): their lines, and where the person's skills folder is
+ * @typedef {{ catalogueLines: (skills: CatalogueSkill[]) => string[], mineLine?: (mine: string) => string, skillsNote?: string }} NoteLib
+ *   how the skills are said (openfilm/skills): their lines, and where the person's skills folder is; `skillsNote`, a line
+ *   after them for an agent with a skill tool of its own (OWN_SKILL_TOOL)
  */
 
 /**
@@ -215,14 +216,14 @@ const toldNow = (now) => ({ cwd: now.cwd, given: now.skills.map((s) => s.name), 
  * @param {Context} now @param {NoteLib & { head: string }} lib
  * @returns {{ text: string, told: Told }}
  */
-export function wholeContext(now, { catalogueLines, head, mineLine }) {
+export function wholeContext(now, { catalogueLines, head, mineLine, skillsNote }) {
   const told = toldNow(now);
   fileNote(now.files, undefined, told);
   const text = [
     `<${CONTEXT}>`,
     [
       `The project's folder, where you work: ${now.cwd}`,
-      now.skills.length ? `${head}\n${catalogueLines(now.skills).join('\n')}` : 'Skills: none, no OpenFilm plugin is on.',
+      now.skills.length ? [head, ...catalogueLines(now.skills), ...(skillsNote ? [skillsNote] : [])].join('\n') : 'Skills: none, no OpenFilm plugin is on.',
       now.mine && mineLine ? mineLine(now.mine) : '',
       now.connectors.length ? connectorsText(now.connectors) : '',
       'These are all enabled skills and connected tools. For an unlisted integration check `openfilm actions` once, then ask the person to enable it if missing. Never probe internal interfaces.',
@@ -244,7 +245,7 @@ export function wholeContext(now, { catalogueLines, head, mineLine }) {
  * @param {Told} was @param {Context} now @param {NoteLib} lib
  * @returns {{ text: string, told: Told }}
  */
-export function contextNote(was, now, { catalogueLines, mineLine }) {
+export function contextNote(was, now, { catalogueLines, mineLine, skillsNote }) {
   const told = toldNow(now);
   const given = new Set(was.given);
   const listed = new Map(was.listed.map((s) => [s.name, s]));
@@ -252,7 +253,7 @@ export function contextNote(was, now, { catalogueLines, mineLine }) {
   const fresh = now.skills.filter((s) => !given.has(s.name) || (listed.has(s.name) && !same(listed.get(s.name), s)));
   const parts = [];
   if (now.cwd !== was.cwd) parts.push(`The project's folder is now ${now.cwd}.`);
-  if (fresh.length) parts.push(`Skills given now, or changed (\`openfilm skill <name>…\` prints them):\n${catalogueLines(fresh).join('\n')}`);
+  if (fresh.length) parts.push(`Skills given now, or changed (\`openfilm skill <name>…\` prints them):\n${[...catalogueLines(fresh), ...(skillsNote ? [skillsNote] : [])].join('\n')}`);
   if (now.mine && now.mine !== was.mine && mineLine) parts.push(mineLine(now.mine));
   if (!same(now.connectors, was.connectors)) parts.push(now.connectors.length ? connectorsText(now.connectors) : 'No service is signed in here now: there are no connectors.');
   /* all of them again when one came, went or is called otherwise */
@@ -340,10 +341,18 @@ export function replyLanguageNote(blocks) {
   return language ? `<${REPLY_LANGUAGE_TAG}>${REPLY_LANGUAGE[language]}</${REPLY_LANGUAGE_TAG}>` : '';
 }
 
-/** What `openfilm/skills` gives the catalogue with. */
-export async function catalogueLib() {
+/**
+ * Said after OpenFilm's skills to an agent other than the app's own, which may have a skill tool of its own, told to
+ * call it for any skill listed. That tool knows only the agent's own skills and does not find OpenFilm's (CodeBuddy
+ * 2.168.3: "Can not find skill", seen in it; DeepSeek Harness: "unknown or no longer available", read in its source).
+ * Nor is a skill's name a file: CodeBuddy's Read of one that is not there is a failed step.
+ */
+export const OWN_SKILL_TOOL = 'These are not in any skill tool of your own, nor files to open by these names: read them only by running `openfilm skill <name>…` in your shell.';
+
+/** What `openfilm/skills` gives the catalogue with. `outside`: for an agent other than the app's own. */
+export async function catalogueLib({ outside = false } = {}) {
   const { CATALOGUE_HEAD, asRun, catalogueLines, mineLine } = await skillsLib();
-  return { catalogueLines: (/** @type {CatalogueSkill[]} */ skills) => catalogueLines(skills), head: CATALOGUE_HEAD, asRun, mineLine };
+  return { catalogueLines: (/** @type {CatalogueSkill[]} */ skills) => catalogueLines(skills), head: CATALOGUE_HEAD, asRun, mineLine, ...(outside ? { skillsNote: OWN_SKILL_TOOL } : {}) };
 }
 
 /** A told record read back, checked: null when it is not one. @param {unknown} raw @returns {Told | null} */

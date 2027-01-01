@@ -1,6 +1,6 @@
 /**
- * Settings, opened from the app menu at the top left: on the left a search, the person's account by its picture and
- * name, and the other sections; on the right the section, titled groups of rows on cards. Account (including usage and billing), General (the theme and the language), Agents (in an app with a chat: the agents
+ * Settings, opened from the app menu at the top left: on the left a search, the account and the other sections. On the right,
+ * Account (setup, or usage and billing once signed in), General (the theme and language), Agents (in an app with a chat: the agents
  * it can use), Services (which model makes each kind of media, and the services connected for it), MCP (how an agent outside OpenFilm works
  * in it) and Developer; the search finds a section by any phrase on it. At the
  * foot of the nav, links to OpenFilm's code and website.
@@ -99,10 +99,13 @@ function OpenSettings({ onClose, section: opening }: { onClose: () => void; sect
 
   const nameOf = (id: SettingsSection) => t(`settings.sections.${id}`);
 
-  /* the sections a search finds: by their names and by every phrase on them */
-  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => [
-    id, [t(`settings.sections.${id}`), ...[SECTION_WORDS[id]].flat().flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase(),
-  ])) as Record<SettingsSection, string>, [t, language, studioHost?.notifications]);
+  /* Keep searches for agents and services pointed at their own sections, even with shortcuts on Account. */
+  const words = React.useMemo(() => Object.fromEntries((Object.keys(SECTION_WORDS) as OwnSection[]).map((id) => {
+    const groups = id === 'account' && !signedIn
+      ? ['settings.signedOut.title', 'settings.signedOut.account', 'settings.account.group', 'settings.account.signIn', 'settings.account.local']
+      : [SECTION_WORDS[id]].flat();
+    return [id, [t(`settings.sections.${id}`), ...groups.flatMap((under) => phrasesUnder(under, language))].join('\n').toLowerCase()];
+  })) as Record<SettingsSection, string>, [t, language, signedIn, studioHost?.notifications]);
   const needle = query.trim().toLowerCase();
   const found = ownNav().filter((id) => !needle || words[id].includes(needle));
   const showing: SettingsSection | null = found.includes(section) ? section : found[0] ?? null;
@@ -146,8 +149,8 @@ function OpenSettings({ onClose, section: opening }: { onClose: () => void; sect
               {area ? t(`settings.storage.area.${area}`) : t('settings.storage.group')}
             </span>
           ) : showing ? nameOf(showing) : undefined}
-          untitled={showing === 'account' && signedIn}>
-          {showing === 'account' && <AccountGroup onClose={onClose} />}
+          untitled={showing === 'account'}>
+          {showing === 'account' && <AccountGroup onClose={onClose} onOpen={(id) => { setQuery(''); setSection(id); }} />}
           {showing === 'general' && (sub === 'storage'
             ? (area ? <StorageAreaPage area={area} /> : <StorageGroup titled={false} onArea={setArea} />)
             : <GeneralSection onStorage={() => setSub('storage')} />)}
@@ -192,7 +195,6 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       <SettingsGroup title={t('settings.storage.group')}>
         <StorageEntry onOpen={onStorage} />
       </SettingsGroup>
-      {studioHost?.agentWait ? <AgentWaitGroup /> : null}
       {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
@@ -217,25 +219,6 @@ function WindowGroup() {
         description={t('settings.window.trayHint')}
         control={on === null ? null : <SettingsSwitch checked={on} label={t('settings.window.tray')} onChange={(next) => { setOn(next); void tray?.set(next); }} />}
       />
-    </SettingsGroup>
-  );
-}
-
-function AgentWaitGroup() {
-  const t = useT();
-  const pref = studioHost?.agentWait;
-  const [minutes, setMinutes] = React.useState<number | null>(null);
-  React.useEffect(() => {
-    if (!pref) return;
-    void pref.get().then(setMinutes);
-    return pref.onChange(setMinutes);
-  }, [pref]);
-  return (
-    <SettingsGroup title={t('settings.agentWait.group')}>
-      <SettingsItem title={t('settings.agentWait.label')} description={t('settings.agentWait.hint')}
-        control={minutes == null ? null : <SettingsSelect label={t('settings.agentWait.label')} value={String(minutes)}
-          options={[10, 15, 30, 60, 0].map(m => ({ value: String(m), label: m ? t('settings.agentWait.minutes').replace('{n}', String(m)) : t('settings.agentWait.never') }))}
-          onChange={(next) => { void pref?.set(Number(next)); }} />} />
     </SettingsGroup>
   );
 }
@@ -360,7 +343,7 @@ function AppAboutGroup() {
     if (!state || looked.current) return;
     looked.current = true;
     const stale = state.checkedAt == null || Date.now() - state.checkedAt > CHECKED_FRESH_MS;
-    if (stale && ['idle', 'current', 'error'].includes(state.status)) void update?.check?.();
+    if (stale && ['idle', 'current', 'error', 'ready'].includes(state.status)) void update?.check?.();
   }, [state, update]);
   const check = () => { setRefused(null); void update?.check?.(); };
   const restart = () => {
@@ -400,7 +383,7 @@ function AppAboutGroup() {
       <SettingsItem
         mark={<ProviderMark id="openfilm" size={20} />}
         title={`OpenFilm ${s?.version ?? ''}`.trim()}
-        badge={s?.channel === 'beta' ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11px] font-medium text-[var(--text-muted)]">beta</span> : null}
+        badge={s?.isBetaBuild ? <span className="rounded-full bg-[var(--bg-field)] px-2 py-px text-[11px] font-medium text-[var(--text-muted)]">beta</span> : null}
         description={description}
         control={<>{hasNotes(s?.version) ? <WhatsNewLink /> : null}{control}</>}
       >

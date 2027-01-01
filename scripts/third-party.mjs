@@ -16,6 +16,7 @@ const options = {
   'elkjs@0.12.2': ['EPL-2.0 OR GPL-3.0-or-later', 'EPL-2.0'],
   'dompurify@3.5.1': ['(MPL-2.0 OR Apache-2.0)', 'Apache-2.0'],
   'jszip@3.10.2': ['(MIT OR GPL-3.0-or-later)', 'MIT'],
+  'node-forge@1.5.0': ['(BSD-3-Clause OR GPL-2.0)', 'BSD-3-Clause'],
   '@anthropic-ai/claude-agent-sdk@0.3.280': ['SEE LICENSE IN README.md', 'Anthropic terms (see LICENSE.md)'],
 };
 const blocknote = ['core', 'mantine', 'react', 'code-block'].map((pkg) => '@blocknote/' + pkg + '@0.57.0');

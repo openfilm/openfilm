@@ -165,14 +165,13 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .acts > :first-child > button:first-child:not(:last-child) { border-radius: 7px 0 0 7px; }
 .act { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: 7px; background: var(--bg-hover); color: color-mix(in srgb, var(--text) 88%, transparent); }
 .act:is(:hover, [aria-expanded='true']) { background: var(--bg-pressed); color: var(--text); }
-.main, .make, .out { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; border-radius: 7px; font-size: 13px; }
-.main, .make { background: var(--text); color: var(--bg-panel); font-weight: 500; }
-:is(.main, .make):hover { opacity: .9; }
+.main, .out { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; height: 32px; border-radius: 7px; font-size: 13px; }
+.main { background: var(--text); color: var(--bg-panel); font-weight: 500; }
+.main:hover { opacity: .9; }
 .out { background: var(--bg-hover); }
 .out:hover { background: var(--bg-pressed); }
 .out:disabled { opacity: .6; }
-.scroll > :is(.make, .out) { margin-top: 20px; }
-.scroll > .make + .out { margin-top: 8px; }
+.scroll > .out { margin-top: 20px; }
 .scroll > .hear { margin: 0 0 14px; }
 /* a clip from its beginning to its end; a recording, heard */
 .runs { display: flex; align-items: center; gap: 6px; margin-top: 12px; }
@@ -224,13 +223,86 @@ div.view > span { position: absolute; inset: 0; width: 100%; height: 100%; }
 .tags[data-none] input { font-size: 13px; cursor: inherit; }
 .tags[data-none] input::placeholder { color: var(--text); }
 .tags[data-none] input:focus::placeholder { color: var(--text-muted); }
-/* a website that is open: its mark and its name; what is kept from it */
-.siteHead { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.siteHead > div { min-width: 0; }
-.siteHead :is(b, small) { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.siteHead b { font-size: 14px; font-weight: 500; line-height: 20px; }
-.siteHead small { color: var(--text-muted); font-size: 12px; line-height: 18px; }
-.keptOf { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-.keptOf button { position: relative; overflow: hidden; aspect-ratio: 1; border-radius: 5px; background: var(--cell); }
-.keptOf button > * { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.keptOf button:hover { filter: brightness(1.1); }
+/* File library. The tool row and project controls stay in place when the details scroll. */
+.files { --field-focus: color-mix(in srgb, var(--text) 38%, transparent); --label-width: min(28%, 68px); }
+[data-library-desk] .info > header { height: calc(var(--file-top) - 6px); padding: 0 var(--end) 6px 16px; gap: 2px; }
+[data-library-desk] .info > header b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.files > header b { color: var(--text); font-weight: 600; }
+.files > header .act { width: 28px; height: 28px; background: none; color: color-mix(in srgb, var(--text) 80%, transparent); -webkit-app-region: no-drag; }
+.files > header .act:is(:hover, [aria-expanded='true']) { background: var(--bg-hover); color: var(--text); }
+.files > header [data-library-keep][aria-pressed='true'] { color: var(--like); }
+.toolDivider { width: 1px; height: 14px; margin: 0 4px; background: color-mix(in srgb, var(--text) 15%, transparent); }
+.actionsMenu:global(.of-menu) {
+  --menu-row-h: 32px; --menu-row-px: 9px; --menu-radius: 11px; --menu-pad: 5px;
+  --menu-gap: 9px; --menu-icon: 15px; --menu-icon-box: 16px; --menu-font: 13px;
+  --menu-sep-margin: 5px 8px; min-width: 202px; max-width: min(320px, 90vw);
+}
+.actionsMenu :global(.of-menu-item:not([data-danger]) .of-menu-icon) { color: color-mix(in srgb, var(--menu-text) 78%, transparent); }
+.actionsMenu :global(.of-menu-hint) { font-size: 11px; }
+.info.files > header + .scroll { padding-top: 6px; }
+
+/* Show the whole preview. The type, dimensions and size read as one caption under the editable name. */
+.files .look { padding: 0; }
+.files .look .view { border-radius: 7px; box-shadow: var(--shadow-sm); }
+.files .look .view::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--well-edge); pointer-events: none; }
+.expand, .files .look .view .ending { display: none; }
+.files .view:is(:hover, :focus-visible) .expand { display: block; position: absolute; top: 7px; right: 7px; box-sizing: content-box; padding: 5px; border-radius: 6px; background: rgba(0,0,0,.6); color: white; pointer-events: none; }
+.fileName { margin-top: 10px; }
+.files .fileName .name { padding: 3px 5px; background: none; box-shadow: none; font-size: 14px; font-weight: 600; line-height: 21px; text-align: center; }
+.files .fileName .name:hover { background: var(--bg-hover); box-shadow: none; }
+.files .fileName .name:focus { background: var(--well); box-shadow: inset 0 0 0 1px var(--field-focus); }
+.summary { margin: 1px 0 0; color: var(--text-muted); text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; line-height: 18px; user-select: text; }
+
+/* A shared reading edge for editable values and file properties. */
+.files :is(.editable, .kv) { display: grid; grid-template-columns: var(--label-width) minmax(0, 1fr); column-gap: 8px; align-items: center; font-size: 12px; }
+.editable, .editable + .kv { margin: 16px 0 0; padding-top: 16px; border-top: 1px solid var(--frame-line); }
+.editable { row-gap: 10px; }
+.files :is(.editable, .kv) dt { color: var(--text-muted); white-space: normal; line-height: 17px; overflow-wrap: anywhere; }
+.editable dt { align-self: start; padding-top: 5px; }
+.editable dd { min-width: 0; margin: 0; }
+.files .dots { align-items: center; margin: 0; padding: 0; gap: 8px; box-shadow: none; }
+.files .dots > * { width: 17px; height: 17px; }
+.files .stars { align-items: center; height: 26px; margin-left: -4px; }
+.files .stars button { display: grid; place-items: center; width: 25px; height: 100%; }
+.files .stars svg { width: 17px; height: 17px; }
+.files .stars button[aria-pressed='true'], .files .stars button:is(:hover, :has(~ button:hover)) { color: light-dark(#b26d07, var(--star)); }
+.files .stars button:hover ~ button { color: var(--text-faint); }
+.editable .tags { gap: 5px; }
+.editable .tags:not([data-none]) input:not(:focus)::placeholder { opacity: 0; }
+.editable .tagged { box-shadow: none; color: var(--text); }
+.editable .tags[data-none] label, .editable .out { gap: 4px; width: fit-content; height: 26px; padding-inline: 7px 9px; border-radius: 6px; font-size: 12px; }
+.editable .tags[data-none] input { font-size: inherit; }
+.editable .tags:has(.other) { flex-wrap: nowrap; }
+.editable .tags:has(.other) .tagged { min-width: 0; }
+.files .editable .note, .files .editable .web input { height: auto; padding: 5px 9px; margin: 0; box-shadow: inset 0 0 0 1px var(--well-edge); font: inherit; line-height: 19px; }
+.files .editable .note { max-height: 9em; overflow-y: auto; }
+.files .editable .web { margin: 0; }
+.files .editable .web:has(a) input { padding-right: 30px; }
+.files .editable .web a { top: 3px; right: 3px; }
+.files .editable .web input:hover { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text) 16%, transparent); }
+.files .editable .web input:focus, .files .editable .note:focus, .editable .tags label:focus-within { box-shadow: inset 0 0 0 1px var(--field-focus); }
+.files .kv { line-height: 25px; }
+.files .kv dd { color: color-mix(in srgb, var(--text) 90%, transparent); font: inherit; font-variant-numeric: tabular-nums; }
+.files .kv .taken { white-space: normal; line-height: 18px; }
+.files .kept svg { color: var(--text-muted); }
+.files .kept:hover svg { color: var(--text); }
+.info.files .bar > span { flex: none; width: 38%; }
+.info.files .bar > small { color: var(--text); font: inherit; font-variant-numeric: tabular-nums; }
+.info.files .title + .lines { margin-top: 6px; line-height: 21px; }
+.files .scroll > .name { font-weight: 600; }
+
+/* The project list opens above the action, leaving the footer a single row. */
+.fileFoot { display: flex; flex: none; gap: 8px; padding: 12px 15px 14px; border-top: 1px solid var(--frame-line); }
+.fileFoot > button { min-width: 0; min-height: 34px; height: auto; gap: 6px; padding: 6px 8px; font-size: 13px; line-height: 18px; text-wrap: balance; }
+.fileFoot .out { flex: 1 1 0; }
+.fileFoot .main { flex: 1.7 1 0; }
+.fileFoot .main[aria-expanded='true'] { opacity: .88; }
+.fileFoot button svg { flex: none; }
+.fileFoot button:disabled { opacity: .6; }
+.projectMenu { min-inline-size: 202px; max-inline-size: min(320px, 90vw); max-block-size: min(380px, 100vh - 76px) !important; }
+@media (max-height: 720px) {
+  .files .fileName { margin-top: 5px; }
+  .editable, .editable + .kv { row-gap: 5px; margin-top: 10px; padding-top: 10px; }
+  .files .kv { row-gap: 0; line-height: 22px; }
+  .fileFoot { padding-block: 8px; }
+}

@@ -1,0 +1,1981 @@
+{
+  "base": "90935bac1645e17af151b02ed6856623a68d1c57",
+  "date": "2026-12-30",
+  "environment": {"os":"Windows 11 Pro 26200","gpu":"RTX 5060 Ti 8151 MiB","igpu":"AMD Radeon Graphics","cpu":"Ryzen 9 9900X","driver":"621.47","cudaDriver":"13.5","memoryGiB":32,"node":"v24.14.1","ffmpeg":"9.0.2","ffprobe":"9.0.2","electron":"45.4.1","chromium":"156.0.8078.4","pnpm":"9.15.9","gradeSha256":"2a27c6e26b1f72c485896365cee5fdc04b6863bb3afb4a50a9c8a1f160317405","electronChromium":"156.0.8078.100","packagedNode":"24.22.3","disk":["NVMe SN850X","NVMe SN570"]},
+  "test": {
+    "width": 2160,
+    "height": 3840,
+    "rate": 30,
+    "frames": 330,
+    "codec": "H.264 4:2:0 limited BT.709",
+    "cameraCount": 3,
+    "screenHz": 120,
+    "scalePct": 125,
+    "proxy": false,
+    "cutSeconds": 8,
+    "originalRestartsAtCut": true,
+    "actualFileSamplesVerified": 990,
+    "byteWindowsVerified": 12,
+    "mediaAccessRejections": 4,
+    "definition": "Clock in ms. Per-video rVFC saved independently. On each pre-paint callback sample visible selected VideoFrame.timestamp, count distinct three-way matching PTS changes while pointer is down. Not physical scanout. Release stable requires all selected cameras on correct clip with expected PTS within 2 ms and no visible orphan for 100 ms. For warm/resume firstStableSampleMs measures the subsequent pause, firstCommonMs the release target (0 when already present). lagTimelineMs is a media-time offset, not a wall-clock delay.",
+    "scenarios": {"fast":"40 positions, 2.4 to 6.3 s","reverse":"40 positions, 6.3 to 2.4 s","turn":"41 positions, 2.4 to 5.46, back to 3.3 then 5.28 s","warm":"17 positions 2.4 to 4.8 s, space immediately","cut":"6.55, 6.70, 8.25 s, hold then release","resume":"as warm from the other side of the cut"},
+    "order": "fresh profile each launch, AB BA AB. A = dev AVC index unavailable or NSIS v3. B = v4 first integration, v5 range reuse or v6 final. Real windows with default scheduling. 14 ms plus input dispatch time between moves. Burst variant uses a 20 ms wall clock schedule with coalescing; actual received inputs logged.",
+    "statistics": "Nearest-rank P50 and P95, unrounded input times may include application sampling. Background pairs report ordinary median and nearest-rank P95.",
+    "intermediateTiming": "gesture, durationMs, simultaneousDistinct, firstStableSampleMs, firstCommonMs"
+  },
+  "packages": {
+    "v3": {
+      "setupBytes": 413272677,
+      "setupSHA256": "dc1ab5bb3214b2975509f6496ee415f70a6a1aff40fdafbcb0a0410caa3e07c1",
+      "archive": "embedded",
+      "offset": 191978,
+      "physicalSize": 412655964,
+      "product": "OpenFilm Preview",
+      "version": "0.6.1",
+      "flavor": "preview",
+      "helpersSHA256": {"openfilm-preview.exe":"06b908d5d2d5d70b9e4f62b72a1fa08c0518c8ac6fe79f014c78a86e3c2d2a75","openfilm-grade.exe":"2a27c6e26b1f72c485896365cee5fdc04b6863bb3afb4a50a9c8a1f160317405","openfilm-compose.exe":"bfa0571c5f78c84cf885b398272791753ec32e40decfd8e0843341472de8bcd0"},
+      "files": 11505,
+      "unpackedFiles": 11505,
+      "diff": []
+    },
+    "v4": {
+      "setupBytes": 413280177,
+      "setupSHA256": "2ef07e2eef3952010214c477a8963c92afc9863e986a325969d59d5bc04fdc3a",
+      "archive": "embedded",
+      "offset": 191976,
+      "physicalSize": 412663466,
+      "product": "OpenFilm Preview",
+      "version": "0.6.1",
+      "flavor": "preview",
+      "helpersSHA256": {"openfilm-preview.exe":"06b908d5d2d5d70b9e4f62b72a1fa08c0518c8ac6fe79f014c78a86e3c2d2a75","openfilm-grade.exe":"2a27c6e26b1f72c485896365cee5fdc04b6863bb3afb4a50a9c8a1f160317405","openfilm-compose.exe":"bfa0571c5f78c84cf885b398272791753ec32e40decfd8e0843341472de8bcd0"},
+      "files": 11507,
+      "unpackedFiles": 11507,
+      "diff": []
+    },
+    "v5": {
+      "setupBytes": 413280502,
+      "setupSHA256": "0318ae9684c7f3ea723a6c0afecba0502fa7d586a73e4f7711ea899d1790fadf",
+      "archive": "embedded",
+      "offset": 192004,
+      "physicalSize": 412663681,
+      "product": "OpenFilm Preview",
+      "version": "0.6.1",
+      "flavor": "preview",
+      "helpersSHA256": {"openfilm-preview.exe":"06b908d5d2d5d70b9e4f62b72a1fa08c0518c8ac6fe79f014c78a86e3c2d2a75","openfilm-grade.exe":"2a27c6e26b1f72c485896365cee5fdc04b6863bb3afb4a50a9c8a1f160317405","openfilm-compose.exe":"bfa0571c5f78c84cf885b398272791753ec32e40decfd8e0843341472de8bcd0"},
+      "files": 11507,
+      "unpackedFiles": 11507,
+      "diff": []
+    },
+    "v6": {
+      "setupBytes": 413280649,
+      "setupSHA256": "a4d61a54aecac88a40f64ef38892d6997fa29ca0f6ee1b00a9e4b3a919ca33c0",
+      "archive": "embedded",
+      "offset": 191980,
+      "physicalSize": 412663934,
+      "product": "OpenFilm Preview",
+      "version": "0.6.1",
+      "flavor": "preview",
+      "helpersSHA256": {"openfilm-preview.exe":"06b908d5d2d5d70b9e4f62b72a1fa08c0518c8ac6fe79f014c78a86e3c2d2a75","openfilm-grade.exe":"2a27c6e26b1f72c485896365cee5fdc04b6863bb3afb4a50a9c8a1f160317405","openfilm-compose.exe":"bfa0571c5f78c84cf885b398272791753ec32e40decfd8e0843341472de8bcd0"},
+      "files": 11507,
+      "unpackedFiles": 11507,
+      "diff": []
+    }
+  },
+  "comparisons": {
+    "dev4": {
+      "control": {
+        "runs": [
+          {"name":"dev4a1","totals":{"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},"timing":[["fast",2514.3,0,940.1,936.9],["reverse",1714.5,0,367,376.68],["turn",1819.6,0,765.8,756.56],["warm",719.5,0,785.2,691.93],["cut",547.8,1,15,0],["resume",737.7,0,779,708.72]]},
+          {"name":"dev4a2","totals":{"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},"timing":[["fast",2574.2,0,915,929],["reverse",2052.1,0,363.4,370.54],["turn",1653,0,751.5,758.14],["warm",712.9,0,791.5,691.97],["cut",575.6,1,20.3,0],["resume",695,0,797.8,709.24]]},
+          {"name":"dev4a3","totals":{"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},"timing":[["fast",2593.1,0,909.4,912.76],["reverse",1849.9,0,377,372.06],["turn",1645.9,0,749.8,760.64],["warm",743.2,0,783.7,699.52],["cut",594.3,1,16.5,0],["resume",733.4,0,791.9,722.75]]}
+        ],
+        "summary": {
+          "fast": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":915,"p95":940.1,"max":940.1},"targetMs":{"n":3,"p50":929,"p95":936.9,"max":936.9},"playing":null,"lag":null,"cut":null},
+          "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":367,"p95":377,"max":377},"targetMs":{"n":3,"p50":372.06,"p95":376.68,"max":376.68},"playing":null,"lag":null,"cut":null},
+          "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":751.5,"p95":765.8,"max":765.8},"targetMs":{"n":3,"p50":758.14,"p95":760.64,"max":760.64},"playing":null,"lag":null,"cut":null},
+          "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":785.2,"p95":791.5,"max":791.5},"targetMs":{"n":3,"p50":691.97,"p95":699.52,"max":699.52},"playing":{"n":9,"p50":805.92,"p95":824.62,"max":824.62},"lag":null,"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.74,"p95":1.83,"max":1.83},"releaseMs":{"n":3,"p50":16.5,"p95":20.3,"max":20.3},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":189.9,"p95":220.6,"max":220.6}},
+          "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":791.9,"p95":797.8,"max":797.8},"targetMs":{"n":3,"p50":709.24,"p95":722.75,"max":722.75},"playing":{"n":9,"p50":810.55,"p95":839.15,"max":839.15},"lag":null,"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      },
+      "treatment": {
+        "runs": [
+          {"name":"dev4b1","totals":{"avcStarts":49,"avcContinued":191,"avcHits":60,"avcPackets":2847,"avcFrames":180,"avcFallbacks":0,"avcRedirects":38},"timing":[["fast",2694.6,38,63.2,0],["reverse",2564.7,4,137.8,124],["turn",1595.6,6,29.1,5.58],["warm",723.1,1,809.4,431.28],["cut",490.1,1,15,0],["resume",706,1,823.8,87.74]]},
+          {"name":"dev4b2","totals":{"avcStarts":48,"avcContinued":193,"avcHits":53,"avcPackets":3020,"avcFrames":177,"avcFallbacks":0,"avcRedirects":37},"timing":[["fast",2648.9,35,33.1,0],["reverse",2514.3,4,176.3,152.06],["turn",1656.9,8,30,0],["warm",712.7,1,813.5,374.27],["cut",488.1,1,16,0],["resume",722.4,1,814.2,86.02]]},
+          {"name":"dev4b3","totals":{"avcStarts":46,"avcContinued":198,"avcHits":50,"avcPackets":2758,"avcFrames":171,"avcFallbacks":0,"avcRedirects":39},"timing":[["fast",2541.6,35,47.3,0],["reverse",2541.3,3,180.2,161.47],["turn",1612.2,7,29.3,17.67],["warm",711.1,1,784.4,412.57],["cut",484.6,1,17.9,0],["resume",739.2,1,790.7,61.18]]}
+        ],
+        "summary": {
+          "fast": {"counts":[38,35,35],"perSecond":{"n":3,"p50":13.77,"p95":14.1,"max":14.1},"releaseMs":{"n":3,"p50":47.3,"p95":63.2,"max":63.2},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "reverse": {"counts":[4,4,3],"perSecond":{"n":3,"p50":1.56,"p95":1.59,"max":1.59},"releaseMs":{"n":3,"p50":176.3,"p95":180.2,"max":180.2},"targetMs":{"n":3,"p50":152.06,"p95":161.47,"max":161.47},"playing":null,"lag":{"n":3,"p50":200,"p95":300,"max":300},"cut":null},
+          "turn": {"counts":[6,8,7],"perSecond":{"n":3,"p50":4.34,"p95":4.83,"max":4.83},"releaseMs":{"n":3,"p50":29.3,"p95":30,"max":30},"targetMs":{"n":3,"p50":5.58,"p95":17.67,"max":17.67},"playing":null,"lag":{"n":3,"p50":533.3,"p95":533.3,"max":533.3},"cut":null},
+          "warm": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.4,"p95":1.41,"max":1.41},"releaseMs":{"n":3,"p50":809.4,"p95":813.5,"max":813.5},"targetMs":{"n":3,"p50":412.57,"p95":431.28,"max":431.28},"playing":{"n":9,"p50":1193.27,"p95":1228.78,"max":1228.78},"lag":{"n":3,"p50":1933.3,"p95":1933.3,"max":1933.3},"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":2.05,"p95":2.06,"max":2.06},"releaseMs":{"n":3,"p50":16,"p95":17.9,"max":17.9},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":126.6,"p95":127.4,"max":127.4}},
+          "resume": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.38,"p95":1.42,"max":1.42},"releaseMs":{"n":3,"p50":814.2,"p95":823.8,"max":823.8},"targetMs":{"n":3,"p50":86.02,"p95":87.74,"max":87.74},"playing":{"n":9,"p50":870.12,"p95":898.12,"max":898.12},"lag":{"n":3,"p50":1200,"p95":1366.7,"max":1366.7},"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      }
+    },
+    "pkg4": {
+      "control": {
+        "runs": [
+          {"name":"pkg4a1","totals":{},"timing":[["fast",2705.3,1,910.5,921.03],["reverse",2018.5,0,375,381.84],["turn",1669.8,0,688,691.77],["warm",745.8,0,787,696.55],["cut",539.3,1,17.1,0],["resume",703.1,0,839.9,722.28]]},
+          {"name":"pkg4a2","totals":{},"timing":[["fast",2759.8,0,873.4,874.01],["reverse",1656.3,0,377.5,389.52],["turn",1659.6,0,751.4,757.59],["warm",719.2,0,811.8,688.22],["cut",528.9,1,16.2,0],["resume",717.3,0,842,718.64]]},
+          {"name":"pkg4a3","totals":{},"timing":[["fast",2532.1,0,952.3,939.36],["reverse",1568.4,0,363.9,367.55],["turn",1858.8,1,765,752.5],["warm",824.8,0,776.1,695.54],["cut",546,1,16.9,0],["resume",807.9,0,821.8,719.25]]}
+        ],
+        "summary": {
+          "fast": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":0.37,"max":0.37},"releaseMs":{"n":3,"p50":910.5,"p95":952.3,"max":952.3},"targetMs":{"n":3,"p50":921.03,"p95":939.36,"max":939.36},"playing":null,"lag":{"n":1,"p50":866.7,"p95":866.7,"max":866.7},"cut":null},
+          "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":375,"p95":377.5,"max":377.5},"targetMs":{"n":3,"p50":381.84,"p95":389.52,"max":389.52},"playing":null,"lag":null,"cut":null},
+          "turn": {"counts":[0,0,1],"perSecond":{"n":3,"p50":0,"p95":0.54,"max":0.54},"releaseMs":{"n":3,"p50":751.4,"p95":765,"max":765},"targetMs":{"n":3,"p50":752.5,"p95":757.59,"max":757.59},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+          "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":787,"p95":811.8,"max":811.8},"targetMs":{"n":3,"p50":695.54,"p95":696.55,"max":696.55},"playing":{"n":9,"p50":794.02,"p95":822.52,"max":822.52},"lag":null,"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.85,"p95":1.89,"max":1.89},"releaseMs":{"n":3,"p50":16.9,"p95":17.1,"max":17.1},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":172.9,"p95":173.2,"max":173.2}},
+          "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":839.9,"p95":842,"max":842},"targetMs":{"n":3,"p50":719.25,"p95":722.28,"max":722.28},"playing":{"n":9,"p50":817.68,"p95":847.88,"max":847.88},"lag":null,"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      },
+      "treatment": {
+        "runs": [
+          {"name":"pkg4b1","totals":{"avcStarts":43,"avcContinued":194,"avcHits":54,"avcPackets":2725,"avcFrames":168,"avcFallbacks":0,"avcRedirects":39},"timing":[["fast",2356.5,34,64.8,0],["reverse",2281.1,3,74.6,71.1],["turn",1574.5,5,17.3,7.65],["warm",735.4,1,806.5,367.07],["cut",497,1,16.6,0],["resume",750.4,1,804.7,53.69]]},
+          {"name":"pkg4b2","totals":{"avcStarts":49,"avcContinued":205,"avcHits":58,"avcPackets":2884,"avcFrames":183,"avcFallbacks":0,"avcRedirects":41},"timing":[["fast",2564.4,36,60.9,0],["reverse",2127.8,3,148.8,125.7],["turn",1622.3,7,35.2,0],["warm",718.6,1,788.8,372.87],["cut",510.8,1,18.2,0],["resume",779.3,2,811.6,26.03]]},
+          {"name":"pkg4b3","totals":{"avcStarts":46,"avcContinued":201,"avcHits":53,"avcPackets":2809,"avcFrames":174,"avcFallbacks":0,"avcRedirects":40},"timing":[["fast",2475.4,35,59.2,0],["reverse",2372.7,3,40.8,36.7],["turn",1604.9,7,29.5,0],["warm",677.1,1,779.4,419.78],["cut",522.4,1,18.3,0],["resume",778.4,2,761,30.74]]}
+        ],
+        "summary": {
+          "fast": {"counts":[34,36,35],"perSecond":{"n":3,"p50":14.14,"p95":14.43,"max":14.43},"releaseMs":{"n":3,"p50":60.9,"p95":64.8,"max":64.8},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "reverse": {"counts":[3,3,3],"perSecond":{"n":3,"p50":1.32,"p95":1.41,"max":1.41},"releaseMs":{"n":3,"p50":74.6,"p95":148.8,"max":148.8},"targetMs":{"n":3,"p50":71.1,"p95":125.7,"max":125.7},"playing":null,"lag":{"n":3,"p50":200,"p95":300,"max":300},"cut":null},
+          "turn": {"counts":[5,7,7],"perSecond":{"n":3,"p50":4.31,"p95":4.36,"max":4.36},"releaseMs":{"n":3,"p50":29.5,"p95":35.2,"max":35.2},"targetMs":{"n":3,"p50":0,"p95":7.65,"max":7.65},"playing":null,"lag":{"n":3,"p50":366.7,"p95":733.3,"max":733.3},"cut":null},
+          "warm": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.39,"p95":1.48,"max":1.48},"releaseMs":{"n":3,"p50":788.8,"p95":806.5,"max":806.5},"targetMs":{"n":3,"p50":372.87,"p95":419.78,"max":419.78},"playing":{"n":9,"p50":1163.27,"p95":1210.18,"max":1210.18},"lag":{"n":3,"p50":1800,"p95":1933.3,"max":1933.3},"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.96,"p95":2.01,"max":2.01},"releaseMs":{"n":3,"p50":18.2,"p95":18.3,"max":18.3},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":142.4,"p95":154.4,"max":154.4}},
+          "resume": {"counts":[1,2,2],"perSecond":{"n":3,"p50":2.57,"p95":2.57,"max":2.57},"releaseMs":{"n":3,"p50":804.7,"p95":811.6,"max":811.6},"targetMs":{"n":3,"p50":30.74,"p95":53.69,"max":53.69},"playing":{"n":9,"p50":829.43,"p95":864.79,"max":864.79},"lag":{"n":3,"p50":300,"p95":1200,"max":1200},"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      }
+    },
+    "pkg5": {
+      "control": {
+        "runs": [
+          {"name":"pkg5a1","totals":{},"timing":[["fast",2522.4,1,931.2,934.15],["reverse",1844.1,0,361.4,364.08],["turn",1673.6,0,749.5,762.41],["warm",717.1,0,783.1,687.69],["cut",566,1,17,0],["resume",696,0,767.1,725.16]]},
+          {"name":"pkg5a2","totals":{},"timing":[["fast",2567.4,1,943.4,939.27],["reverse",1707.1,0,380.1,374.44],["turn",1663.9,0,751.8,756.97],["warm",705.9,0,783.7,694.93],["cut",561.7,1,17.5,0],["resume",736.1,0,791.6,717.11]]},
+          {"name":"pkg5a3","totals":{},"timing":[["fast",2695,1,934.5,924.63],["reverse",1698.5,0,376.5,378.58],["turn",1674.3,0,753.4,760.71],["warm",676.2,0,827.2,684.82],["cut",552.3,1,17.7,0],["resume",772,0,773.4,716.55]]}
+        ],
+        "summary": {
+          "fast": {"counts":[1,1,1],"perSecond":{"n":3,"p50":0.39,"p95":0.4,"max":0.4},"releaseMs":{"n":3,"p50":934.5,"p95":943.4,"max":943.4},"targetMs":{"n":3,"p50":934.15,"p95":939.27,"max":939.27},"playing":null,"lag":{"n":3,"p50":966.7,"p95":1066.7,"max":1066.7},"cut":null},
+          "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":376.5,"p95":380.1,"max":380.1},"targetMs":{"n":3,"p50":374.44,"p95":378.58,"max":378.58},"playing":null,"lag":null,"cut":null},
+          "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":751.8,"p95":753.4,"max":753.4},"targetMs":{"n":3,"p50":760.71,"p95":762.41,"max":762.41},"playing":null,"lag":null,"cut":null},
+          "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":783.7,"p95":827.2,"max":827.2},"targetMs":{"n":3,"p50":687.69,"p95":694.93,"max":694.93},"playing":{"n":9,"p50":799.63,"p95":828.43,"max":828.43},"lag":null,"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.78,"p95":1.81,"max":1.81},"releaseMs":{"n":3,"p50":17.5,"p95":17.7,"max":17.7},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":189.5,"p95":190.3,"max":190.3}},
+          "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":773.4,"p95":791.6,"max":791.6},"targetMs":{"n":3,"p50":717.11,"p95":725.16,"max":725.16},"playing":{"n":9,"p50":824.86,"p95":845.01,"max":845.01},"lag":null,"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      },
+      "treatment": {
+        "runs": [
+          {"name":"pkg5b1","totals":{"avcStarts":33,"avcContinued":260,"avcHits":70,"avcPackets":2969,"avcFrames":261,"avcFallbacks":0,"avcRedirects":33},"timing":[["fast",2356.5,40,70.8,0],["reverse",2068.4,5,205.5,201.59],["turn",1567.5,17,17,5.15],["warm",700.5,11,808.8,0],["cut",487.4,1,16.7,0],["resume",719.1,1,784.7,85.82]]},
+          {"name":"pkg5b2","totals":{"avcStarts":34,"avcContinued":277,"avcHits":58,"avcPackets":3165,"avcFrames":251,"avcFallbacks":0,"avcRedirects":37},"timing":[["fast",2508.6,35,181.9,163.75],["reverse",2057.1,5,28.6,7.38],["turn",1588.6,17,17.4,0],["warm",677.3,10,763.9,0],["cut",484.2,1,14.7,0],["resume",720.7,1,805.8,83.97]]},
+          {"name":"pkg5b3","totals":{"avcStarts":33,"avcContinued":267,"avcHits":69,"avcPackets":2975,"avcFrames":258,"avcFallbacks":0,"avcRedirects":36},"timing":[["fast",2459.5,40,76.6,0],["reverse",1961.2,5,146.2,142.8],["turn",1584.8,17,30.4,9.9],["warm",689.5,9,781.1,0],["cut",499.4,1,19.6,0],["resume",780.9,2,813,41.47]]}
+        ],
+        "summary": {
+          "fast": {"counts":[40,35,40],"perSecond":{"n":3,"p50":16.26,"p95":16.97,"max":16.97},"releaseMs":{"n":3,"p50":76.6,"p95":181.9,"max":181.9},"targetMs":{"n":3,"p50":0,"p95":163.75,"max":163.75},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "reverse": {"counts":[5,5,5],"perSecond":{"n":3,"p50":2.43,"p95":2.55,"max":2.55},"releaseMs":{"n":3,"p50":146.2,"p95":205.5,"max":205.5},"targetMs":{"n":3,"p50":142.8,"p95":201.59,"max":201.59},"playing":null,"lag":{"n":3,"p50":200,"p95":200,"max":200},"cut":null},
+          "turn": {"counts":[17,17,17],"perSecond":{"n":3,"p50":10.73,"p95":10.85,"max":10.85},"releaseMs":{"n":3,"p50":17.4,"p95":30.4,"max":30.4},"targetMs":{"n":3,"p50":5.15,"p95":9.9,"max":9.9},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "warm": {"counts":[11,10,9],"perSecond":{"n":3,"p50":14.76,"p95":15.7,"max":15.7},"releaseMs":{"n":3,"p50":781.1,"p95":808.8,"max":808.8},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":{"n":9,"p50":808.43,"p95":855.2,"max":855.2},"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":2.05,"p95":2.07,"max":2.07},"releaseMs":{"n":3,"p50":16.7,"p95":19.6,"max":19.6},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":131.2,"p95":135.2,"max":135.2}},
+          "resume": {"counts":[1,1,2],"perSecond":{"n":3,"p50":1.39,"p95":2.56,"max":2.56},"releaseMs":{"n":3,"p50":805.8,"p95":813,"max":813},"targetMs":{"n":3,"p50":83.97,"p95":85.82,"max":85.82},"playing":{"n":9,"p50":861.87,"p95":912.52,"max":912.52},"lag":{"n":3,"p50":1200,"p95":1366.7,"max":1366.7},"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      }
+    },
+    "dev6": {
+      "control": {
+        "runs": [
+          {
+            "name": "dev6a1",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1440.3,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2760.3,"targetMs":6267,"common":1,"uniquePerSecond":0.36,"perCamera":[1,4,3],"avcPerCamera":[0,0,0],"rVfcCommon":5,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":1066.7,"p95":1066.7,"max":1066.7},"sameFrameBeforeRelease":false,"firstCommonMs":910.8,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":890.2},
+              {"kind":"reverse","input":39,"durationMs":1998.9,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[1,1,0],"avcPerCamera":[0,0,0],"rVfcCommon":2,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":384.22,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":374.8},
+              {"kind":"turn","input":40,"durationMs":1792.4,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[0,0,0],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":765.01,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":748.8},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 789.4,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [1,1,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 695.17,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 792.8,
+                "resume": {"firstAdvanceMs":[831.87,801.57,801.57],"moved":true,"visible":3,"stoppedAt":5600,"first":[4800,4800,4800],"last":[5533.333,5533.333,5533.333],"backwards":0,"preTarget":[0,0,0],"count":[23,23,23],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":563.4,"targetMs":8233,"common":1,"uniquePerSecond":1.77,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":22.9,"cut":{"correct":true,"stable":true,"ms":173.6,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 821.9,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 722.21,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 780.1,
+                "resume": {"firstAdvanceMs":[848.11,818.81,818.81],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5466.667,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,22,22],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0}
+          },
+          {
+            "name": "dev6a2",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1316.5,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2438.2,"targetMs":6267,"common":0,"uniquePerSecond":0,"perCamera":[3,2,2],"avcPerCamera":[0,0,0],"rVfcCommon":4,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":917.97,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":920.8},
+              {"kind":"reverse","input":39,"durationMs":2212.3,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[2,2,0],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":322.64,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":328},
+              {"kind":"turn","input":40,"durationMs":1707.9,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[2,1,0],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":755.09,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":752.2},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 731.1,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 689.69,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 811.1,
+                "resume": {"firstAdvanceMs":[824.39,795.49,795.49],"moved":true,"visible":3,"stoppedAt":5600,"first":[4800,4800,4800],"last":[5533.333,5533.333,5533.333],"backwards":0,"preTarget":[0,0,0],"count":[22,23,23],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":555.5,"targetMs":8233,"common":1,"uniquePerSecond":1.8,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":19,"cut":{"correct":true,"stable":true,"ms":174,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 716.7,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 716.25,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 801.8,
+                "resume": {"firstAdvanceMs":[831.65,812.55,812.55],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5466.667,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,22,22],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0}
+          },
+          {
+            "name": "dev6a3",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1429.6,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2542.5,"targetMs":6267,"common":0,"uniquePerSecond":0,"perCamera":[3,4,0],"avcPerCamera":[0,0,0],"rVfcCommon":4,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":935.42,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":934.3},
+              {"kind":"reverse","input":39,"durationMs":1683.4,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[1,1,2],"avcPerCamera":[0,0,0],"rVfcCommon":2,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":383.37,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":378},
+              {"kind":"turn","input":40,"durationMs":1669.8,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[1,0,0],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":666.66,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":683.2},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 717.8,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 691.68,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 787.7,
+                "resume": {"firstAdvanceMs":[824.48,795.38,795.38],"moved":true,"visible":3,"stoppedAt":5633,"first":[4800,4800,4800],"last":[5533.333,5566.667,5566.667],"backwards":0,"preTarget":[0,0,0],"count":[22,24,24],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":569,"targetMs":8233,"common":1,"uniquePerSecond":1.76,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":17.5,"cut":{"correct":true,"stable":true,"ms":190.6,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 699.5,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 714.23,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 750.6,
+                "resume": {"firstAdvanceMs":[836.53,808.93,808.93],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5500,5533.333,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,22,21],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0}
+          }
+        ],
+        "summary": {
+          "fast": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":0.36,"max":0.36},"releaseMs":{"n":3,"p50":920.8,"p95":934.3,"max":934.3},"targetMs":{"n":3,"p50":917.97,"p95":935.42,"max":935.42},"playing":null,"lag":{"n":1,"p50":1066.7,"p95":1066.7,"max":1066.7},"cut":null},
+          "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":374.8,"p95":378,"max":378},"targetMs":{"n":3,"p50":383.37,"p95":384.22,"max":384.22},"playing":null,"lag":null,"cut":null},
+          "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":748.8,"p95":752.2,"max":752.2},"targetMs":{"n":3,"p50":755.09,"p95":765.01,"max":765.01},"playing":null,"lag":null,"cut":null},
+          "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":792.8,"p95":811.1,"max":811.1},"targetMs":{"n":3,"p50":691.68,"p95":695.17,"max":695.17},"playing":{"n":9,"p50":801.57,"p95":831.87,"max":831.87},"lag":null,"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.77,"p95":1.8,"max":1.8},"releaseMs":{"n":3,"p50":19,"p95":22.9,"max":22.9},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":174,"p95":190.6,"max":190.6}},
+          "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":780.1,"p95":801.8,"max":801.8},"targetMs":{"n":3,"p50":716.25,"p95":722.21,"max":722.21},"playing":{"n":9,"p50":818.81,"p95":848.11,"max":848.11},"lag":null,"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      },
+      "treatment": {
+        "runs": [
+          {
+            "name": "dev6b1",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1515.5,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2601.2,"targetMs":6267,"common":40,"uniquePerSecond":15.38,"perCamera":[40,40,40],"avcPerCamera":[40,40,40],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":40,"p50":0,"p95":0,"max":100},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":80.7},
+              {"kind":"reverse","input":39,"durationMs":2800.6,"targetMs":2400,"common":6,"uniquePerSecond":2.14,"perCamera":[6,6,6],"avcPerCamera":[6,6,6],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":6,"p50":100,"p95":200,"max":200},"sameFrameBeforeRelease":false,"firstCommonMs":100.99,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":105.3},
+              {"kind":"turn","input":40,"durationMs":1652.9,"targetMs":5267,"common":17,"uniquePerSecond":10.28,"perCamera":[23,23,23],"avcPerCamera":[23,23,23],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":1066.7,"max":1066.7},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":40.8},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 730.6,
+                "targetMs": 4800,
+                "common": 12,
+                "uniquePerSecond": 16.42,
+                "perCamera": [12,12,12],
+                "avcPerCamera": [12,12,12],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":12,"p50":0,"p95":733.3,"max":733.3},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 778.9,
+                "resume": {"firstAdvanceMs":[851.3,812.9,822.5],"moved":true,"visible":3,"stoppedAt":5600,"first":[4833.333,4833.333,4833.333],"last":[5500,5533.333,5533.333],"backwards":0,"preTarget":[0,0,0],"count":[19,21,21],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":496.6,"targetMs":8233,"common":1,"uniquePerSecond":2.01,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":19.2,"cut":{"correct":true,"stable":true,"ms":121.8,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 746.1,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [2,2,2],
+                "avcPerCamera": [1,1,1],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 735.16,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 781.9,
+                "resume": {"firstAdvanceMs":[879.26,840.56,840.56],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[20,21,20],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":36,"avcContinued":280,"avcHits":68,"avcPackets":3174,"avcFrames":267,"avcFallbacks":0,"avcRedirects":37}
+          },
+          {
+            "name": "dev6b2",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1955.8,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2386.6,"targetMs":6267,"common":40,"uniquePerSecond":16.76,"perCamera":[40,40,40],"avcPerCamera":[40,40,40],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":40,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":61.1},
+              {"kind":"reverse","input":39,"durationMs":1704.6,"targetMs":2400,"common":5,"uniquePerSecond":2.93,"perCamera":[5,5,5],"avcPerCamera":[5,5,5],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":5,"p50":300,"p95":600,"max":600},"sameFrameBeforeRelease":false,"firstCommonMs":107.2,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":126.8},
+              {"kind":"turn","input":40,"durationMs":1494.8,"targetMs":5267,"common":17,"uniquePerSecond":11.37,"perCamera":[20,20,20],"avcPerCamera":[20,20,20],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":1433.3,"max":1433.3},"sameFrameBeforeRelease":false,"firstCommonMs":15.84,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":28.6},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 648.5,
+                "targetMs": 4800,
+                "common": 12,
+                "uniquePerSecond": 18.5,
+                "perCamera": [12,12,12],
+                "avcPerCamera": [12,12,12],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":12,"p50":0,"p95":733.3,"max":733.3},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 781.5,
+                "resume": {"firstAdvanceMs":[856.26,828.26,828.26],"moved":true,"visible":3,"stoppedAt":5600,"first":[4833.333,4833.333,4833.333],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,21,21],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":482.8,"targetMs":8233,"common":1,"uniquePerSecond":2.07,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":16.2,"cut":{"correct":true,"stable":true,"ms":123.9,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 744.7,
+                "targetMs": 4800,
+                "common": 1,
+                "uniquePerSecond": 1.34,
+                "perCamera": [2,2,2],
+                "avcPerCamera": [1,1,1],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":1,"p50":1066.7,"p95":1066.7,"max":1066.7},
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 693.33,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 745.6,
+                "resume": {"firstAdvanceMs":[866.83,838.23,838.23],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5466.667,5500,5500],"backwards":0,"preTarget":[1,1,1],"count":[21,22,22],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":32,"avcContinued":263,"avcHits":68,"avcPackets":2922,"avcFrames":261,"avcFallbacks":0,"avcRedirects":32}
+          },
+          {
+            "name": "dev6b3",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1442,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2475.1,"targetMs":6267,"common":40,"uniquePerSecond":16.16,"perCamera":[40,40,40],"avcPerCamera":[40,40,40],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":40,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":65.3},
+              {"kind":"reverse","input":39,"durationMs":2355.7,"targetMs":2400,"common":6,"uniquePerSecond":2.55,"perCamera":[6,6,6],"avcPerCamera":[6,6,6],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":6,"p50":100,"p95":600,"max":600},"sameFrameBeforeRelease":false,"firstCommonMs":218.73,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":240},
+              {"kind":"turn","input":40,"durationMs":1618,"targetMs":5267,"common":17,"uniquePerSecond":10.51,"perCamera":[21,21,21],"avcPerCamera":[21,21,21],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":1066.7,"max":1066.7},"sameFrameBeforeRelease":false,"firstCommonMs":6.26,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":16.9},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 738.4,
+                "targetMs": 4800,
+                "common": 12,
+                "uniquePerSecond": 16.25,
+                "perCamera": [12,12,12],
+                "avcPerCamera": [12,12,12],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":12,"p50":0,"p95":733.3,"max":733.3},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 785.9,
+                "resume": {"firstAdvanceMs":[981.97,952.87,952.87],"moved":true,"visible":3,"stoppedAt":5567,"first":[4833.333,4833.333,4833.333],"last":[5466.667,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[19,21,21],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":476.9,"targetMs":8233,"common":1,"uniquePerSecond":2.1,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":17,"cut":{"correct":true,"stable":true,"ms":115,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 702.2,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [1,1,1],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 753.11,
+                "afterCommitBeforeTarget": ["cut-233333"],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 764.9,
+                "resume": {"firstAdvanceMs":[889.91,851.11,851.11],"moved":true,"visible":3,"stoppedAt":5533,"first":[4800,4800,4800],"last":[5433.333,5466.667,5466.667],"backwards":0,"preTarget":[0,0,0],"count":[20,21,21],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":35,"avcContinued":266,"avcHits":68,"avcPackets":3050,"avcFrames":261,"avcFallbacks":0,"avcRedirects":33}
+          }
+        ],
+        "summary": {
+          "fast": {"counts":[40,40,40],"perSecond":{"n":3,"p50":16.16,"p95":16.76,"max":16.76},"releaseMs":{"n":3,"p50":65.3,"p95":80.7,"max":80.7},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "reverse": {"counts":[6,5,6],"perSecond":{"n":3,"p50":2.55,"p95":2.93,"max":2.93},"releaseMs":{"n":3,"p50":126.8,"p95":240,"max":240},"targetMs":{"n":3,"p50":107.2,"p95":218.73,"max":218.73},"playing":null,"lag":{"n":3,"p50":100,"p95":300,"max":300},"cut":null},
+          "turn": {"counts":[17,17,17],"perSecond":{"n":3,"p50":10.51,"p95":11.37,"max":11.37},"releaseMs":{"n":3,"p50":28.6,"p95":40.8,"max":40.8},"targetMs":{"n":3,"p50":6.26,"p95":15.84,"max":15.84},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "warm": {"counts":[12,12,12],"perSecond":{"n":3,"p50":16.42,"p95":18.5,"max":18.5},"releaseMs":{"n":3,"p50":781.5,"p95":785.9,"max":785.9},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":{"n":9,"p50":851.3,"p95":981.97,"max":981.97},"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":2.07,"p95":2.1,"max":2.1},"releaseMs":{"n":3,"p50":17,"p95":19.2,"max":19.2},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":121.8,"p95":123.9,"max":123.9}},
+          "resume": {"counts":[0,1,0],"perSecond":{"n":3,"p50":0,"p95":1.34,"max":1.34},"releaseMs":{"n":3,"p50":764.9,"p95":781.9,"max":781.9},"targetMs":{"n":3,"p50":735.16,"p95":753.11,"max":753.11},"playing":{"n":9,"p50":851.11,"p95":889.91,"max":889.91},"lag":{"n":1,"p50":1066.7,"p95":1066.7,"max":1066.7},"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":1,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      }
+    },
+    "pkg6": {
+      "control": {
+        "runs": [
+          {
+            "name": "pkg6a1",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 930.7,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2609,"targetMs":6267,"common":0,"uniquePerSecond":0,"perCamera":[2,0,0],"avcPerCamera":[0,0,0],"rVfcCommon":4,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":900.86,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":905},
+              {"kind":"reverse","input":39,"durationMs":1720,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[0,1,0],"avcPerCamera":[0,0,0],"rVfcCommon":2,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":372.44,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":364.7},
+              {"kind":"turn","input":40,"durationMs":1639,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[1,1,2],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":751.31,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":748.7},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 724.1,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 693.28,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 803.9,
+                "resume": {"firstAdvanceMs":[858.38,829.28,838.88],"moved":true,"visible":3,"stoppedAt":5600,"first":[4800,4800,4800],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[19,22,21],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":561.5,"targetMs":8233,"common":1,"uniquePerSecond":1.78,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":15,"cut":{"correct":true,"stable":true,"ms":187.9,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 763.4,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 719.56,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 777.8,
+                "resume": {"firstAdvanceMs":[887.26,858.26,868.16],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5466.667,5466.667,5466.667],"backwards":0,"preTarget":[0,0,0],"count":[21,20,20],"orphan":0}
+              }
+            ],
+            "totals": {}
+          },
+          {
+            "name": "pkg6a2",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 925.8,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2509.1,"targetMs":6267,"common":0,"uniquePerSecond":0,"perCamera":[1,2,0],"avcPerCamera":[0,0,0],"rVfcCommon":4,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":928.12,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":934.5},
+              {"kind":"reverse","input":39,"durationMs":1680.9,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[1,0,0],"avcPerCamera":[0,0,0],"rVfcCommon":2,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":382.45,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":376.4},
+              {"kind":"turn","input":40,"durationMs":1595.7,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[1,2,1],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":738.61,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":751.2},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 718.4,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [1,0,1],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 694.27,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 792.4,
+                "resume": {"firstAdvanceMs":[822.37,801.97,801.97],"moved":true,"visible":3,"stoppedAt":5600,"first":[4800,4800,4800],"last":[5500,5533.333,5533.333],"backwards":0,"preTarget":[0,0,0],"count":[22,23,23],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":546.9,"targetMs":8233,"common":1,"uniquePerSecond":1.83,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":18,"cut":{"correct":true,"stable":true,"ms":176.7,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 733.9,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 725.24,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 776.3,
+                "resume": {"firstAdvanceMs":[850.54,821.54,821.54],"moved":true,"visible":3,"stoppedAt":5633,"first":[4800,4800,4800],"last":[5566.667,5566.667,5566.667],"backwards":0,"preTarget":[0,0,0],"count":[24,24,24],"orphan":0}
+              }
+            ],
+            "totals": {}
+          },
+          {
+            "name": "pkg6a3",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 945.1,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2537.5,"targetMs":6267,"common":0,"uniquePerSecond":0,"perCamera":[2,2,1],"avcPerCamera":[0,0,0],"rVfcCommon":4,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":939.1,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":942.7},
+              {"kind":"reverse","input":39,"durationMs":1591.2,"targetMs":2400,"common":0,"uniquePerSecond":0,"perCamera":[0,1,0],"avcPerCamera":[0,0,0],"rVfcCommon":2,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":367.99,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":360.6},
+              {"kind":"turn","input":40,"durationMs":1722.1,"targetMs":5267,"common":0,"uniquePerSecond":0,"perCamera":[3,2,0],"avcPerCamera":[0,0,0],"rVfcCommon":3,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":null,"sameFrameBeforeRelease":false,"firstCommonMs":756.85,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":748.5},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 698.5,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 1,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 690.75,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 781.3,
+                "resume": {"firstAdvanceMs":[826.15,806.15,796.85],"moved":true,"visible":3,"stoppedAt":5633,"first":[4800,4800,4800],"last":[5533.333,5566.667,5566.667],"backwards":0,"preTarget":[0,0,0],"count":[22,21,23],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":557.4,"targetMs":8233,"common":1,"uniquePerSecond":1.79,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":17.2,"cut":{"correct":true,"stable":true,"ms":190.6,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 685.2,
+                "targetMs": 4800,
+                "common": 0,
+                "uniquePerSecond": 0,
+                "perCamera": [0,0,0],
+                "avcPerCamera": [0,0,0],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": null,
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 713.38,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 825.7,
+                "resume": {"firstAdvanceMs":[848.48,819.18,819.18],"moved":true,"visible":3,"stoppedAt":5633,"first":[4800,4800,4800],"last":[5566.667,5566.667,5566.667],"backwards":0,"preTarget":[0,0,0],"count":[23,24,24],"orphan":0}
+              }
+            ],
+            "totals": {}
+          }
+        ],
+        "summary": {
+          "fast": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":934.5,"p95":942.7,"max":942.7},"targetMs":{"n":3,"p50":928.12,"p95":939.1,"max":939.1},"playing":null,"lag":null,"cut":null},
+          "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":364.7,"p95":376.4,"max":376.4},"targetMs":{"n":3,"p50":372.44,"p95":382.45,"max":382.45},"playing":null,"lag":null,"cut":null},
+          "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":748.7,"p95":751.2,"max":751.2},"targetMs":{"n":3,"p50":751.31,"p95":756.85,"max":756.85},"playing":null,"lag":null,"cut":null},
+          "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":792.4,"p95":803.9,"max":803.9},"targetMs":{"n":3,"p50":693.28,"p95":694.27,"max":694.27},"playing":{"n":9,"p50":822.37,"p95":858.38,"max":858.38},"lag":null,"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.79,"p95":1.83,"max":1.83},"releaseMs":{"n":3,"p50":17.2,"p95":18,"max":18},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":187.9,"p95":190.6,"max":190.6}},
+          "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":777.8,"p95":825.7,"max":825.7},"targetMs":{"n":3,"p50":719.56,"p95":725.24,"max":725.24},"playing":{"n":9,"p50":848.48,"p95":887.26,"max":887.26},"lag":null,"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      },
+      "treatment": {
+        "runs": [
+          {
+            "name": "pkg6b1",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 1141.1,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2496.4,"targetMs":6267,"common":40,"uniquePerSecond":16.02,"perCamera":[40,40,40],"avcPerCamera":[40,40,40],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":40,"p50":0,"p95":0,"max":100},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":66},
+              {"kind":"reverse","input":39,"durationMs":2175.8,"targetMs":2400,"common":5,"uniquePerSecond":2.3,"perCamera":[5,5,5],"avcPerCamera":[5,5,5],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":5,"p50":200,"p95":300,"max":300},"sameFrameBeforeRelease":false,"firstCommonMs":105.43,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":127},
+              {"kind":"turn","input":40,"durationMs":1580.5,"targetMs":5267,"common":17,"uniquePerSecond":10.76,"perCamera":[24,24,24],"avcPerCamera":[24,24,24],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":900,"max":900},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":26.1},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 703.6,
+                "targetMs": 4800,
+                "common": 12,
+                "uniquePerSecond": 17.06,
+                "perCamera": [12,12,12],
+                "avcPerCamera": [12,12,12],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":12,"p50":0,"p95":733.3,"max":733.3},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 841.4,
+                "resume": {"firstAdvanceMs":[943.87,915.67,915.67],"moved":true,"visible":3,"stoppedAt":5567,"first":[4833.333,4833.333,4833.333],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,21,21],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":507.3,"targetMs":8233,"common":1,"uniquePerSecond":1.97,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":15.1,"cut":{"correct":true,"stable":true,"ms":150.5,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 711.8,
+                "targetMs": 4800,
+                "common": 1,
+                "uniquePerSecond": 1.4,
+                "perCamera": [2,2,2],
+                "avcPerCamera": [1,1,1],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":1,"p50":1366.7,"p95":1366.7,"max":1366.7},
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 735.87,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 778.3,
+                "resume": {"firstAdvanceMs":[880.67,842.27,842.27],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[20,22,21],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":33,"avcContinued":278,"avcHits":67,"avcPackets":2972,"avcFrames":267,"avcFallbacks":0,"avcRedirects":35}
+          },
+          {
+            "name": "pkg6b2",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 963.5,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2479.6,"targetMs":6267,"common":39,"uniquePerSecond":15.73,"perCamera":[39,39,39],"avcPerCamera":[39,39,39],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":39,"p50":0,"p95":100,"max":200},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":69.6},
+              {"kind":"reverse","input":39,"durationMs":2053.4,"targetMs":2400,"common":5,"uniquePerSecond":2.43,"perCamera":[5,5,5],"avcPerCamera":[5,5,5],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":5,"p50":200,"p95":300,"max":300},"sameFrameBeforeRelease":false,"firstCommonMs":149.15,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":170.7},
+              {"kind":"turn","input":40,"durationMs":1534.3,"targetMs":5267,"common":17,"uniquePerSecond":11.08,"perCamera":[20,20,20],"avcPerCamera":[20,20,20],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":1233.3,"max":1233.3},"sameFrameBeforeRelease":false,"firstCommonMs":21.78,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":29.2},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 682.7,
+                "targetMs": 4800,
+                "common": 11,
+                "uniquePerSecond": 16.11,
+                "perCamera": [11,11,11],
+                "avcPerCamera": [11,11,11],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":11,"p50":0,"p95":900,"max":900},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 763.1,
+                "resume": {"firstAdvanceMs":[808.54,788.84,788.84],"moved":true,"visible":3,"stoppedAt":5567,"first":[4833.333,4833.333,4833.333],"last":[5500,5533.333,5533.333],"backwards":0,"preTarget":[0,0,0],"count":[19,22,22],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":484.8,"targetMs":8233,"common":1,"uniquePerSecond":2.06,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":16.7,"cut":{"correct":true,"stable":true,"ms":130,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 747.6,
+                "targetMs": 4800,
+                "common": 1,
+                "uniquePerSecond": 1.34,
+                "perCamera": [2,2,2],
+                "avcPerCamera": [1,1,1],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":1,"p50":1200,"p95":1200,"max":1200},
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 718.42,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 779.1,
+                "resume": {"firstAdvanceMs":[855.22,816.42,816.42],"moved":true,"visible":3,"stoppedAt":5600,"first":[4800,4800,4800],"last":[5500,5533.333,5533.333],"backwards":0,"preTarget":[1,1,1],"count":[21,23,23],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":34,"avcContinued":269,"avcHits":63,"avcPackets":3017,"avcFrames":258,"avcFallbacks":0,"avcRedirects":35}
+          },
+          {
+            "name": "pkg6b3",
+            "mode": "original",
+            "flags": [],
+            "launchMs": 964,
+            "completed": true,
+            "errors": 0,
+            "gestures": [
+              {"kind":"fast","input":39,"durationMs":2657.3,"targetMs":6267,"common":39,"uniquePerSecond":14.68,"perCamera":[39,39,39],"avcPerCamera":[39,39,39],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":39,"p50":0,"p95":100,"max":200},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":41.3},
+              {"kind":"reverse","input":39,"durationMs":2362.5,"targetMs":2400,"common":6,"uniquePerSecond":2.54,"perCamera":[6,6,6],"avcPerCamera":[6,6,6],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":6,"p50":100,"p95":500,"max":500},"sameFrameBeforeRelease":false,"firstCommonMs":208.25,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":228.5},
+              {"kind":"turn","input":40,"durationMs":1609.3,"targetMs":5267,"common":17,"uniquePerSecond":10.56,"perCamera":[23,23,23],"avcPerCamera":[23,23,23],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":17,"p50":0,"p95":1066.7,"max":1066.7},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":16.7},
+              {
+                "kind": "warm",
+                "input": 16,
+                "durationMs": 666.3,
+                "targetMs": 4800,
+                "common": 8,
+                "uniquePerSecond": 12.01,
+                "perCamera": [8,8,8],
+                "avcPerCamera": [8,8,8],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":8,"p50":133.3,"p95":1033.3,"max":1033.3},
+                "sameFrameBeforeRelease": true,
+                "firstCommonMs": 0,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 778.3,
+                "resume": {"firstAdvanceMs":[848.3,829.3,829.3],"moved":true,"visible":3,"stoppedAt":5633,"first":[4833.333,4833.333,4833.333],"last":[5533.333,5566.667,5566.667],"backwards":0,"preTarget":[0,0,0],"count":[21,23,23],"orphan":0}
+              },
+              {"kind":"cut","input":2,"durationMs":484.5,"targetMs":8233,"common":1,"uniquePerSecond":2.06,"perCamera":[1,1,1],"avcPerCamera":[0,0,0],"rVfcCommon":0,"overlap":0,"unrequested":0,"avcNotRequested":0,"lagTimelineMs":{"n":1,"p50":0,"p95":0,"max":0},"sameFrameBeforeRelease":true,"firstCommonMs":0,"afterCommitBeforeTarget":[],"stable":true,"stale":0,"orphans":0,"firstStableSampleMs":14.7,"cut":{"correct":true,"stable":true,"ms":126,"previousShotAfterCrossing":0}},
+              {
+                "kind": "resume",
+                "input": 16,
+                "durationMs": 712.4,
+                "targetMs": 4800,
+                "common": 1,
+                "uniquePerSecond": 1.4,
+                "perCamera": [2,2,2],
+                "avcPerCamera": [1,1,1],
+                "rVfcCommon": 0,
+                "overlap": 0,
+                "unrequested": 0,
+                "avcNotRequested": 0,
+                "lagTimelineMs": {"n":1,"p50":1366.7,"p95":1366.7,"max":1366.7},
+                "sameFrameBeforeRelease": false,
+                "firstCommonMs": 725.29,
+                "afterCommitBeforeTarget": [],
+                "stable": true,
+                "stale": 0,
+                "orphans": 0,
+                "firstStableSampleMs": 778.1,
+                "resume": {"firstAdvanceMs":[868.89,831.89,831.89],"moved":true,"visible":3,"stoppedAt":5567,"first":[4800,4800,4800],"last":[5500,5500,5500],"backwards":0,"preTarget":[0,0,0],"count":[21,22,22],"orphan":0}
+              }
+            ],
+            "totals": {"avcStarts":37,"avcContinued":255,"avcHits":62,"avcPackets":3209,"avcFrames":252,"avcFallbacks":0,"avcRedirects":31}
+          }
+        ],
+        "summary": {
+          "fast": {"counts":[40,39,39],"perSecond":{"n":3,"p50":15.73,"p95":16.02,"max":16.02},"releaseMs":{"n":3,"p50":66,"p95":69.6,"max":69.6},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "reverse": {"counts":[5,5,6],"perSecond":{"n":3,"p50":2.43,"p95":2.54,"max":2.54},"releaseMs":{"n":3,"p50":170.7,"p95":228.5,"max":228.5},"targetMs":{"n":3,"p50":149.15,"p95":208.25,"max":208.25},"playing":null,"lag":{"n":3,"p50":200,"p95":200,"max":200},"cut":null},
+          "turn": {"counts":[17,17,17],"perSecond":{"n":3,"p50":10.76,"p95":11.08,"max":11.08},"releaseMs":{"n":3,"p50":26.1,"p95":29.2,"max":29.2},"targetMs":{"n":3,"p50":0,"p95":21.78,"max":21.78},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":null},
+          "warm": {"counts":[12,11,8],"perSecond":{"n":3,"p50":16.11,"p95":17.06,"max":17.06},"releaseMs":{"n":3,"p50":778.3,"p95":841.4,"max":841.4},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":{"n":9,"p50":829.3,"p95":943.87,"max":943.87},"lag":{"n":3,"p50":0,"p95":133.3,"max":133.3},"cut":null},
+          "cut": {"counts":[1,1,1],"perSecond":{"n":3,"p50":2.06,"p95":2.06,"max":2.06},"releaseMs":{"n":3,"p50":15.1,"p95":16.7,"max":16.7},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":3,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":130,"p95":150.5,"max":150.5}},
+          "resume": {"counts":[1,1,1],"perSecond":{"n":3,"p50":1.4,"p95":1.4,"max":1.4},"releaseMs":{"n":3,"p50":778.3,"p95":779.1,"max":779.1},"targetMs":{"n":3,"p50":725.29,"p95":735.87,"max":735.87},"playing":{"n":9,"p50":842.27,"p95":880.67,"max":880.67},"lag":{"n":3,"p50":1366.7,"p95":1366.7,"max":1366.7},"cut":null}
+        },
+        "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0}
+      }
+    }
+  },
+  "diagnostics": {
+    "a4test1": {
+      "summary": {
+        "fast": {"counts":[14],"perSecond":{"n":1,"p50":4.41,"p95":4.41,"max":4.41},"releaseMs":{"n":1,"p50":40.6,"p95":40.6,"max":40.6},"targetMs":{"n":1,"p50":10.56,"p95":10.56,"max":10.56},"playing":null,"lag":{"n":1,"p50":100,"p95":100,"max":100},"cut":null},
+        "reverse": {"counts":[4],"perSecond":{"n":1,"p50":1.7,"p95":1.7,"max":1.7},"releaseMs":{"n":1,"p50":305.1,"p95":305.1,"max":305.1},"targetMs":{"n":1,"p50":291.72,"p95":291.72,"max":291.72},"playing":null,"lag":{"n":1,"p50":700,"p95":700,"max":700},"cut":null},
+        "turn": {"counts":[3],"perSecond":{"n":1,"p50":1.85,"p95":1.85,"max":1.85},"releaseMs":{"n":1,"p50":180.5,"p95":180.5,"max":180.5},"targetMs":{"n":1,"p50":148.58,"p95":148.58,"max":148.58},"playing":null,"lag":{"n":1,"p50":533.3,"p95":533.3,"max":533.3},"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":1.8,"p95":1.8,"max":1.8},"releaseMs":{"n":1,"p50":18,"p95":18,"max":18},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":170.9,"p95":170.9,"max":170.9}},
+        "resume": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":790.4,"p95":790.4,"max":790.4},"targetMs":{"n":1,"p50":728.99,"p95":728.99,"max":728.99},"playing":{"n":3,"p50":818.19,"p95":846.19,"max":846.19},"lag":null,"cut":null}
+      },
+      "check": {"n":5,"stable":5,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":1,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":37,"avcContinued":31,"avcHits":16,"avcPackets":2934,"avcFrames":84,"avcFallbacks":0},
+      "inputs": [["fast",39,3176.2,14,10.56,40.6],["reverse",39,2359.5,4,291.72,305.1],["turn",40,1621.3,3,148.58,180.5],["cut",2,554.6,1,0,18],["resume",16,716.7,0,728.99,790.4]]
+    },
+    "a4test2": {
+      "summary": {
+        "fast": {"counts":[32],"perSecond":{"n":1,"p50":12.39,"p95":12.39,"max":12.39},"releaseMs":{"n":1,"p50":55.3,"p95":55.3,"max":55.3},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[4],"perSecond":{"n":1,"p50":1.79,"p95":1.79,"max":1.79},"releaseMs":{"n":1,"p50":400.2,"p95":400.2,"max":400.2},"targetMs":{"n":1,"p50":374.66,"p95":374.66,"max":374.66},"playing":null,"lag":{"n":1,"p50":700,"p95":700,"max":700},"cut":null},
+        "turn": {"counts":[5],"perSecond":{"n":1,"p50":3.11,"p95":3.11,"max":3.11},"releaseMs":{"n":1,"p50":125.6,"p95":125.6,"max":125.6},"targetMs":{"n":1,"p50":100.44,"p95":100.44,"max":100.44},"playing":null,"lag":{"n":1,"p50":900,"p95":900,"max":900},"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":1.76,"p95":1.76,"max":1.76},"releaseMs":{"n":1,"p50":16.9,"p95":16.9,"max":16.9},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":192.8,"p95":192.8,"max":192.8}},
+        "resume": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":777.1,"p95":777.1,"max":777.1},"targetMs":{"n":1,"p50":701.93,"p95":701.93,"max":701.93},"playing":{"n":3,"p50":796.83,"p95":826.23,"max":826.23},"lag":null,"cut":null}
+      },
+      "check": {"n":5,"stable":5,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":1,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":30,"avcContinued":62,"avcHits":43,"avcPackets":2239,"avcFrames":135,"avcFallbacks":0},
+      "inputs": [["fast",39,2582.6,32,0,55.3],["reverse",39,2234,4,374.66,400.2],["turn",40,1609.7,5,100.44,125.6],["cut",2,567.2,1,0,16.9],["resume",16,683.2,0,701.93,777.1]]
+    },
+    "a4test3": {
+      "summary": {
+        "fast": {"counts":[32,35],"perSecond":{"n":2,"p50":12.7,"p95":20.45,"max":20.45},"releaseMs":{"n":2,"p50":15.4,"p95":51.9,"max":51.9},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":2,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[4,3],"perSecond":{"n":2,"p50":1.68,"p95":1.78,"max":1.78},"releaseMs":{"n":2,"p50":79.2,"p95":88.9,"max":88.9},"targetMs":{"n":2,"p50":66.14,"p95":72.37,"max":72.37},"playing":null,"lag":{"n":2,"p50":200,"p95":300,"max":300},"cut":null},
+        "turn": {"counts":[5,5],"perSecond":{"n":2,"p50":3.04,"p95":3.1,"max":3.1},"releaseMs":{"n":2,"p50":28,"p95":76.2,"max":76.2},"targetMs":{"n":2,"p50":17.96,"p95":61.61,"max":61.61},"playing":null,"lag":{"n":2,"p50":533.3,"p95":900,"max":900},"cut":null},
+        "warm": {"counts":[1,12],"perSecond":{"n":2,"p50":1.48,"p95":17.67,"max":17.67},"releaseMs":{"n":2,"p50":774.5,"p95":838.4,"max":838.4},"targetMs":{"n":2,"p50":0,"p95":153.51,"max":153.51},"playing":{"n":6,"p50":829.49,"p95":946.21,"max":946.21},"lag":{"n":2,"p50":0,"p95":1333.3,"max":1333.3},"cut":null},
+        "cut": {"counts":[2,0],"perSecond":{"n":2,"p50":0,"p95":2.57,"max":2.57},"releaseMs":{"n":2,"p50":17,"p95":19.3,"max":19.3},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":2,"p50":353,"p95":417.9,"max":417.9}},
+        "resume": {"counts":[1,1],"perSecond":{"n":2,"p50":1.4,"p95":1.41,"max":1.41},"releaseMs":{"n":2,"p50":778,"p95":794,"max":794},"targetMs":{"n":2,"p50":83.36,"p95":83.37,"max":83.37},"playing":{"n":6,"p50":860.27,"p95":889.07,"max":889.07},"lag":{"n":2,"p50":1366.7,"p95":1366.7,"max":1366.7},"cut":null}
+      },
+      "check": {"n":12,"stable":12,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":2,"crossed":1,"resumed":4,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":81,"avcContinued":309,"avcHits":96,"avcPackets":5489,"avcFrames":334,"avcFallbacks":0,"avcRedirects":47},
+      "inputs": [["fast",39,2519.9,32,0,51.9],["reverse",39,2387.5,4,72.37,88.9],["turn",40,1613.7,5,61.61,76.2],["warm",16,674.1,1,153.51,838.4],["cut",2,778.2,2,0,19.3],["resume",16,713.4,1,83.36,778],["fast",39,1711.2,35,0,15.4],["reverse",39,1681.4,3,66.14,79.2],["turn",40,1647.2,5,17.96,28],["warm",16,679.2,12,0,774.5],["cut",2,710.2,0,0,17],["resume",16,711.6,1,83.37,794]]
+    },
+    "a4test4": {
+      "summary": {
+        "fast": {"counts":[36,35],"perSecond":{"n":2,"p50":14.87,"p95":21.06,"max":21.06},"releaseMs":{"n":2,"p50":30.8,"p95":37.6,"max":37.6},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":2,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[4,2],"perSecond":{"n":2,"p50":1.15,"p95":1.48,"max":1.48},"releaseMs":{"n":2,"p50":63.4,"p95":228.7,"max":228.7},"targetMs":{"n":2,"p50":40.85,"p95":204.57,"max":204.57},"playing":null,"lag":{"n":2,"p50":200,"p95":300,"max":300},"cut":null},
+        "turn": {"counts":[6,7],"perSecond":{"n":2,"p50":3.92,"p95":4.2,"max":4.2},"releaseMs":{"n":2,"p50":17.3,"p95":26.8,"max":26.8},"targetMs":{"n":2,"p50":0,"p95":22.71,"max":22.71},"playing":null,"lag":{"n":2,"p50":366.7,"p95":533.3,"max":533.3},"cut":null},
+        "warm": {"counts":[1,1],"perSecond":{"n":2,"p50":1.39,"p95":1.45,"max":1.45},"releaseMs":{"n":2,"p50":810.2,"p95":814.5,"max":814.5},"targetMs":{"n":2,"p50":400.11,"p95":455.51,"max":455.51},"playing":{"n":6,"p50":1187.61,"p95":1268.71,"max":1268.71},"lag":{"n":2,"p50":1933.3,"p95":1933.3,"max":1933.3},"cut":null},
+        "cut": {"counts":[1,0],"perSecond":{"n":2,"p50":0,"p95":2.1,"max":2.1},"releaseMs":{"n":2,"p50":14.9,"p95":17,"max":17},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":2,"p50":53.1,"p95":126.3,"max":126.3}},
+        "resume": {"counts":[1,1],"perSecond":{"n":2,"p50":1.35,"p95":1.37,"max":1.37},"releaseMs":{"n":2,"p50":793,"p95":796.1,"max":796.1},"targetMs":{"n":2,"p50":62.01,"p95":71.87,"max":71.87},"playing":{"n":6,"p50":837.41,"p95":880.77,"max":880.77},"lag":{"n":2,"p50":1200,"p95":1366.7,"max":1366.7},"cut":null}
+      },
+      "check": {"n":12,"stable":12,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":2,"crossed":0,"resumed":4,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":87,"avcContinued":376,"avcHits":104,"avcPackets":5493,"avcFrames":337,"avcFallbacks":0,"avcRedirects":72},
+      "inputs": [["fast",39,2420.4,36,0,37.6],["reverse",39,2697.8,4,204.57,228.7],["turn",40,1530.3,6,22.71,26.8],["warm",16,687.7,1,400.11,810.2],["cut",2,475.1,1,0,17],["resume",16,728.1,1,71.87,793],["fast",39,1662,35,0,30.8],["reverse",39,1742.8,2,40.85,63.4],["turn",40,1665.1,7,0,17.3],["warm",16,721.4,1,455.51,814.5],["cut",2,409.6,0,0,14.9],["resume",16,741.6,1,62.01,796.1]]
+    },
+    "burst4a": {
+      "summary": {
+        "fast": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":874.2,"p95":874.2,"max":874.2},"targetMs":{"n":1,"p50":893.66,"p95":893.66,"max":893.66},"playing":null,"lag":null,"cut":null},
+        "reverse": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":314.2,"p95":314.2,"max":314.2},"targetMs":{"n":1,"p50":330.12,"p95":330.12,"max":330.12},"playing":null,"lag":null,"cut":null},
+        "turn": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":739.8,"p95":739.8,"max":739.8},"targetMs":{"n":1,"p50":740.7,"p95":740.7,"max":740.7},"playing":null,"lag":null,"cut":null},
+        "warm": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":775.7,"p95":775.7,"max":775.7},"targetMs":{"n":1,"p50":695.37,"p95":695.37,"max":695.37},"playing":{"n":3,"p50":802.37,"p95":832.07,"max":832.07},"lag":null,"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":1.79,"p95":1.79,"max":1.79},"releaseMs":{"n":1,"p50":16.1,"p95":16.1,"max":16.1},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":188,"p95":188,"max":188}},
+        "resume": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":805.2,"p95":805.2,"max":805.2},"targetMs":{"n":1,"p50":664.86,"p95":664.86,"max":664.86},"playing":{"n":3,"p50":780.76,"p95":800.56,"max":800.56},"lag":null,"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},
+      "inputs": [["fast",27,959.9,0,893.66,874.2],["reverse",26,974.7,0,330.12,314.2],["turn",34,953.4,0,740.7,739.8],["warm",16,422.3,0,695.37,775.7],["cut",2,557.3,1,0,16.1],["resume",16,434.5,0,664.86,805.2]]
+    },
+    "burst4b": {
+      "summary": {
+        "fast": {"counts":[11],"perSecond":{"n":1,"p50":11.4,"p95":11.4,"max":11.4},"releaseMs":{"n":1,"p50":78.1,"p95":78.1,"max":78.1},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":200,"p95":200,"max":200},"cut":null},
+        "reverse": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":219.8,"p95":219.8,"max":219.8},"targetMs":{"n":1,"p50":212.72,"p95":212.72,"max":212.72},"playing":null,"lag":null,"cut":null},
+        "turn": {"counts":[2],"perSecond":{"n":1,"p50":2.12,"p95":2.12,"max":2.12},"releaseMs":{"n":1,"p50":285.2,"p95":285.2,"max":285.2},"targetMs":{"n":1,"p50":265.25,"p95":265.25,"max":265.25},"playing":null,"lag":{"n":1,"p50":333.3,"p95":333.3,"max":333.3},"cut":null},
+        "warm": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":759.7,"p95":759.7,"max":759.7},"targetMs":{"n":1,"p50":553.35,"p95":553.35,"max":553.35},"playing":{"n":3,"p50":1360.95,"p95":1381.15,"max":1381.15},"lag":null,"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":1.99,"p95":1.99,"max":1.99},"releaseMs":{"n":1,"p50":18.3,"p95":18.3,"max":18.3},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":144.1,"p95":144.1,"max":144.1}},
+        "resume": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":781.5,"p95":781.5,"max":781.5},"targetMs":{"n":1,"p50":353.68,"p95":353.68,"max":353.68},"playing":{"n":3,"p50":1111.08,"p95":1150.08,"max":1150.08},"lag":null,"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":24,"avcContinued":129,"avcHits":12,"avcPackets":1809,"avcFrames":63,"avcFallbacks":0,"avcRedirects":30},
+      "inputs": [["fast",26,964.7,11,0,78.1],["reverse",28,941.4,0,212.72,219.8],["turn",25,945.1,2,265.25,285.2],["warm",9,453.3,0,553.35,759.7],["cut",2,501.7,1,0,18.3],["resume",16,436.5,0,353.68,781.5]]
+    },
+    "wait5burst": {
+      "summary": {
+        "fast": {"counts":[20],"perSecond":{"n":1,"p50":20.39,"p95":20.39,"max":20.39},"releaseMs":{"n":1,"p50":60.3,"p95":60.3,"max":60.3},"targetMs":{"n":1,"p50":29.71,"p95":29.71,"max":29.71},"playing":null,"lag":{"n":1,"p50":200,"p95":200,"max":200},"cut":null},
+        "reverse": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":465.7,"p95":465.7,"max":465.7},"targetMs":{"n":1,"p50":435.07,"p95":435.07,"max":435.07},"playing":null,"lag":null,"cut":null},
+        "turn": {"counts":[8],"perSecond":{"n":1,"p50":8.41,"p95":8.41,"max":8.41},"releaseMs":{"n":1,"p50":292.5,"p95":292.5,"max":292.5},"targetMs":{"n":1,"p50":291.64,"p95":291.64,"max":291.64},"playing":null,"lag":{"n":1,"p50":200,"p95":200,"max":200},"cut":null},
+        "warm": {"counts":[2],"perSecond":{"n":1,"p50":4.11,"p95":4.11,"max":4.11},"releaseMs":{"n":1,"p50":784.6,"p95":784.6,"max":784.6},"targetMs":{"n":1,"p50":96.26,"p95":96.26,"max":96.26},"playing":{"n":3,"p50":878.06,"p95":907.26,"max":907.26},"lag":{"n":1,"p50":900,"p95":900,"max":900},"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":1.94,"p95":1.94,"max":1.94},"releaseMs":{"n":1,"p50":16.4,"p95":16.4,"max":16.4},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":142.4,"p95":142.4,"max":142.4}},
+        "resume": {"counts":[0],"perSecond":{"n":1,"p50":0,"p95":0,"max":0},"releaseMs":{"n":1,"p50":783.5,"p95":783.5,"max":783.5},"targetMs":{"n":1,"p50":355.25,"p95":355.25,"max":355.25},"playing":{"n":3,"p50":1116.55,"p95":1154.25,"max":1154.25},"lag":null,"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":36,"avcContinued":161,"avcHits":25,"avcPackets":1765,"avcFrames":123,"avcFallbacks":0,"avcRedirects":30},
+      "inputs": [["fast",27,981.1,20,29.71,60.3],["reverse",27,937.8,0,435.07,465.7],["turn",28,951.7,8,291.64,292.5],["warm",9,486.8,2,96.26,784.6],["cut",2,516,1,0,16.4],["resume",16,434.2,0,355.25,783.5]]
+    },
+    "read5burst": {
+      "summary": {
+        "fast": {"counts":[22,16],"perSecond":{"n":2,"p50":17.28,"p95":22.54,"max":22.54},"releaseMs":{"n":2,"p50":37.5,"p95":41.2,"max":41.2},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":2,"p50":100,"p95":100,"max":100},"cut":null},
+        "reverse": {"counts":[1,3],"perSecond":{"n":2,"p50":0.98,"p95":3.3,"max":3.3},"releaseMs":{"n":2,"p50":190.7,"p95":498.9,"max":498.9},"targetMs":{"n":2,"p50":171.43,"p95":489.87,"max":489.87},"playing":null,"lag":{"n":2,"p50":0,"p95":600,"max":600},"cut":null},
+        "turn": {"counts":[6,9],"perSecond":{"n":2,"p50":5.91,"p95":10.06,"max":10.06},"releaseMs":{"n":2,"p50":57.7,"p95":70.2,"max":70.2},"targetMs":{"n":2,"p50":45.1,"p95":53.82,"max":53.82},"playing":null,"lag":{"n":2,"p50":166.7,"p95":366.7,"max":366.7},"cut":null},
+        "warm": {"counts":[1,2],"perSecond":{"n":2,"p50":2.04,"p95":4.53,"max":4.53},"releaseMs":{"n":2,"p50":791.4,"p95":795.5,"max":795.5},"targetMs":{"n":2,"p50":68.08,"p95":93.84,"max":93.84},"playing":{"n":6,"p50":859.24,"p95":888.24,"max":888.24},"lag":{"n":2,"p50":1066.7,"p95":1633.3,"max":1633.3},"cut":null},
+        "cut": {"counts":[1,0],"perSecond":{"n":2,"p50":0,"p95":1.87,"max":1.87},"releaseMs":{"n":2,"p50":22.6,"p95":26.5,"max":26.5},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":2,"p50":67,"p95":163.6,"max":163.6}},
+        "resume": {"counts":[0,0],"perSecond":{"n":2,"p50":0,"p95":0,"max":0},"releaseMs":{"n":2,"p50":818.6,"p95":826.8,"max":826.8},"targetMs":{"n":2,"p50":375.08,"p95":384.59,"max":384.59},"playing":{"n":6,"p50":1130.58,"p95":1167.59,"max":1167.59},"lag":null,"cut":null}
+      },
+      "check": {"n":12,"stable":12,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":2,"crossed":0,"resumed":4,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":45,"avcContinued":177,"avcHits":72,"avcPackets":4270,"avcFrames":255,"avcFallbacks":0,"avcRedirects":9},
+      "inputs": [["fast",29,976.1,22,0,37.5],["reverse",22,1022.4,1,489.87,498.9],["turn",28,1015.1,6,45.1,70.2],["warm",7,490.5,1,93.84,795.5],["cut",2,535.7,1,0,26.5],["resume",16,461.3,0,384.59,818.6],["fast",38,925.8,16,0,41.2],["reverse",34,908,3,171.43,190.7],["turn",35,894.3,9,53.82,57.7],["warm",16,441.5,2,68.08,791.4],["cut",2,440.7,0,0,22.6],["resume",16,420.6,0,375.08,826.8]]
+    },
+    "keep5burst": {
+      "summary": {
+        "fast": {"counts":[19,23],"perSecond":{"n":2,"p50":20.28,"p95":25.7,"max":25.7},"releaseMs":{"n":2,"p50":28.5,"p95":81.5,"max":81.5},"targetMs":{"n":2,"p50":0,"p95":27.08,"max":27.08},"playing":null,"lag":{"n":2,"p50":100,"p95":200,"max":200},"cut":null},
+        "reverse": {"counts":[1,3],"perSecond":{"n":2,"p50":1.06,"p95":3.39,"max":3.39},"releaseMs":{"n":2,"p50":161.3,"p95":275.9,"max":275.9},"targetMs":{"n":2,"p50":142.89,"p95":264.73,"max":264.73},"playing":null,"lag":{"n":2,"p50":400,"p95":1000,"max":1000},"cut":null},
+        "turn": {"counts":[7,13],"perSecond":{"n":2,"p50":7.39,"p95":14.51,"max":14.51},"releaseMs":{"n":2,"p50":58.7,"p95":146,"max":146},"targetMs":{"n":2,"p50":54.99,"p95":136.4,"max":136.4},"playing":null,"lag":{"n":2,"p50":333.3,"p95":366.7,"max":366.7},"cut":null},
+        "warm": {"counts":[2,2],"perSecond":{"n":2,"p50":4.26,"p95":4.49,"max":4.49},"releaseMs":{"n":2,"p50":801.8,"p95":832,"max":832},"targetMs":{"n":2,"p50":54.24,"p95":81.53,"max":81.53},"playing":{"n":6,"p50":846.84,"p95":893.53,"max":893.53},"lag":{"n":2,"p50":900,"p95":900,"max":900},"cut":null},
+        "cut": {"counts":[1,0],"perSecond":{"n":2,"p50":0,"p95":2.08,"max":2.08},"releaseMs":{"n":2,"p50":16,"p95":19.6,"max":19.6},"targetMs":{"n":2,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":2,"p50":49.6,"p95":118.2,"max":118.2}},
+        "resume": {"counts":[0,0],"perSecond":{"n":2,"p50":0,"p95":0,"max":0},"releaseMs":{"n":2,"p50":828.6,"p95":840.6,"max":840.6},"targetMs":{"n":2,"p50":387.59,"p95":420.31,"max":420.31},"playing":{"n":6,"p50":1184.81,"p95":1205.79,"max":1205.79},"lag":null,"cut":null}
+      },
+      "check": {"n":12,"stable":12,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":2,"crossed":0,"resumed":4,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":45,"avcContinued":319,"avcHits":68,"avcPackets":4222,"avcFrames":285,"avcFallbacks":0,"avcRedirects":46},
+      "inputs": [["fast",27,937,19,27.08,81.5],["reverse",22,947.8,1,264.73,275.9],["turn",27,947.3,7,136.4,146],["warm",13,469.8,2,81.53,801.8],["cut",2,481.1,1,0,16],["resume",16,418.2,0,387.59,840.6],["fast",39,895,23,0,28.5],["reverse",39,884.8,3,142.89,161.3],["turn",40,895.7,13,54.99,58.7],["warm",16,445.3,2,54.24,832],["cut",2,407.1,0,0,19.6],["resume",15,431,0,420.31,828.6]]
+    },
+    "keep5dev": {
+      "summary": {
+        "fast": {"counts":[40],"perSecond":{"n":1,"p50":15.23,"p95":15.23,"max":15.23},"releaseMs":{"n":1,"p50":66.6,"p95":66.6,"max":66.6},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[6],"perSecond":{"n":1,"p50":2.44,"p95":2.44,"max":2.44},"releaseMs":{"n":1,"p50":229.3,"p95":229.3,"max":229.3},"targetMs":{"n":1,"p50":199.5,"p95":199.5,"max":199.5},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "turn": {"counts":[17],"perSecond":{"n":1,"p50":10.66,"p95":10.66,"max":10.66},"releaseMs":{"n":1,"p50":55.4,"p95":55.4,"max":55.4},"targetMs":{"n":1,"p50":19.77,"p95":19.77,"max":19.77},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "warm": {"counts":[12],"perSecond":{"n":1,"p50":16.89,"p95":16.89,"max":16.89},"releaseMs":{"n":1,"p50":783.9,"p95":783.9,"max":783.9},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":816.85,"p95":845.95,"max":845.95},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "cut": {"counts":[1],"perSecond":{"n":1,"p50":2.01,"p95":2.01,"max":2.01},"releaseMs":{"n":1,"p50":18.1,"p95":18.1,"max":18.1},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":133.8,"p95":133.8,"max":133.8}},
+        "resume": {"counts":[1],"perSecond":{"n":1,"p50":1.35,"p95":1.35,"max":1.35},"releaseMs":{"n":1,"p50":825.3,"p95":825.3,"max":825.3},"targetMs":{"n":1,"p50":59.63,"p95":59.63,"max":59.63},"playing":{"n":3,"p50":840.93,"p95":879.43,"max":879.43},"lag":{"n":1,"p50":1200,"p95":1200,"max":1200},"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":36,"avcContinued":269,"avcHits":67,"avcPackets":3154,"avcFrames":267,"avcFallbacks":0,"avcRedirects":34},
+      "inputs": [["fast",39,2627.1,40,0,66.6],["reverse",39,2457.7,6,199.5,229.3],["turn",40,1594.7,17,19.77,55.4],["warm",16,710.6,12,0,783.9],["cut",2,496.4,1,0,18.1],["resume",16,741.1,1,59.63,825.3]]
+    },
+    "burst5pa": {
+      "summary": {
+        "fast": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":876.6,"p95":895.1,"max":895.1},"targetMs":{"n":3,"p50":892.34,"p95":895.99,"max":895.99},"playing":null,"lag":null,"cut":null},
+        "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":362.7,"p95":364,"max":364},"targetMs":{"n":3,"p50":363.92,"p95":386.71,"max":386.71},"playing":null,"lag":null,"cut":null},
+        "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":750.9,"p95":754.5,"max":754.5},"targetMs":{"n":3,"p50":752.01,"p95":762.52,"max":762.52},"playing":null,"lag":null,"cut":null},
+        "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":780.4,"p95":781.5,"max":781.5},"targetMs":{"n":3,"p50":685.3,"p95":711.26,"max":711.26},"playing":{"n":9,"p50":792,"p95":844.06,"max":844.06},"lag":null,"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":1.76,"max":1.76},"releaseMs":{"n":3,"p50":17.2,"p95":21.4,"max":21.4},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":64.8,"p95":186.8,"max":186.8}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":778.2,"p95":781.2,"max":781.2},"targetMs":{"n":3,"p50":671.74,"p95":690.78,"max":690.78},"playing":{"n":9,"p50":779.38,"p95":798.88,"max":798.88},"lag":null,"cut":null}
+      },
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {},
+      "inputs": [
+        ["fast",29,943.1,0,895.99,895.1],
+        ["reverse",25,961.4,0,386.71,364],
+        ["turn",38,902.8,0,762.52,750.9],
+        ["warm",15,456.8,0,711.26,781.5],
+        ["cut",2,566.8,1,0,21.4],
+        ["resume",16,426.3,0,690.78,778.2],
+        ["fast",39,890.4,0,879.73,876.6],
+        ["reverse",39,871.8,0,363.92,342.5],
+        ["turn",40,890.6,0,738.17,729.7],
+        ["warm",16,434.1,0,685.3,779.3],
+        ["cut",2,432.4,0,0,17.2],
+        ["resume",16,425.2,0,664.26,774],
+        ["fast",39,891.6,0,892.34,872.9],
+        ["reverse",39,876,0,359.68,362.7],
+        ["turn",40,900.9,0,752.01,754.5],
+        ["warm",16,430.8,0,610.78,780.4],
+        ["cut",2,417.7,0,0,15.5],
+        ["resume",16,425.8,0,671.74,781.2]
+      ]
+    },
+    "burst5pb": {
+      "summary": {
+        "fast": {"counts":[21,13,17],"perSecond":{"n":3,"p50":18.98,"p95":22.46,"max":22.46},"releaseMs":{"n":3,"p50":29.1,"p95":40.8,"max":40.8},"targetMs":{"n":3,"p50":0,"p95":33.28,"max":33.28},"playing":null,"lag":{"n":3,"p50":100,"p95":100,"max":100},"cut":null},
+        "reverse": {"counts":[1,3,3],"perSecond":{"n":3,"p50":3.4,"p95":3.43,"max":3.43},"releaseMs":{"n":3,"p50":158.6,"p95":408.5,"max":408.5},"targetMs":{"n":3,"p50":133.62,"p95":403.38,"max":403.38},"playing":null,"lag":{"n":3,"p50":300,"p95":500,"max":500},"cut":null},
+        "turn": {"counts":[9,14,14],"perSecond":{"n":3,"p50":15.67,"p95":15.74,"max":15.74},"releaseMs":{"n":3,"p50":64.6,"p95":89.7,"max":89.7},"targetMs":{"n":3,"p50":37.05,"p95":72.87,"max":72.87},"playing":null,"lag":{"n":3,"p50":200,"p95":366.7,"max":366.7},"cut":null},
+        "warm": {"counts":[2,2,2],"perSecond":{"n":3,"p50":4.63,"p95":4.68,"max":4.68},"releaseMs":{"n":3,"p50":787.4,"p95":812,"max":812},"targetMs":{"n":3,"p50":56.77,"p95":59.95,"max":59.95},"playing":{"n":9,"p50":842.37,"p95":890.37,"max":890.37},"lag":{"n":3,"p50":900,"p95":900,"max":900},"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":2.03,"max":2.03},"releaseMs":{"n":3,"p50":14.9,"p95":15.5,"max":15.5},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":81.5,"p95":130.7,"max":130.7}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":777.6,"p95":783.6,"max":783.6},"targetMs":{"n":3,"p50":367.7,"p95":368.32,"max":368.32},"playing":{"n":9,"p50":1135.53,"p95":1174.73,"max":1174.73},"lag":null,"cut":null}
+      },
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":72,"avcContinued":543,"avcHits":81,"avcPackets":6590,"avcFrames":420,"avcFallbacks":0,"avcRedirects":86},
+      "inputs": [
+        ["fast",27,934.9,21,33.28,40.8],
+        ["reverse",25,1085.6,1,403.38,408.5],
+        ["turn",28,949.1,9,72.87,89.7],
+        ["warm",12,493.3,2,44.25,787.4],
+        ["cut",2,491.8,1,0,13.7],
+        ["resume",16,423.5,0,364.63,777.6],
+        ["fast",38,906.3,13,0,29.1],
+        ["reverse",39,881.1,3,133.62,158.6],
+        ["turn",40,889.3,14,37.05,64.6],
+        ["warm",16,426.9,2,59.95,778.3],
+        ["cut",2,419,0,0,15.5],
+        ["resume",16,424.7,0,367.7,783.6],
+        ["fast",39,895.5,17,0,27.7],
+        ["reverse",39,875.2,3,111.5,127.7],
+        ["turn",40,893.6,14,12.97,27.9],
+        ["warm",16,432.2,2,56.77,812],
+        ["cut",2,445.2,0,0,14.9],
+        ["resume",16,417.8,0,368.32,770.8]
+      ]
+    },
+    "proxy5p": {
+      "summary": {
+        "fast": {"counts":[40],"perSecond":{"n":1,"p50":25.39,"p95":25.39,"max":25.39},"releaseMs":{"n":1,"p50":20,"p95":20,"max":20},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[39],"perSecond":{"n":1,"p50":24.85,"p95":24.85,"max":24.85},"releaseMs":{"n":1,"p50":26.2,"p95":26.2,"max":26.2},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "turn": {"counts":[17],"perSecond":{"n":1,"p50":10.55,"p95":10.55,"max":10.55},"releaseMs":{"n":1,"p50":28.9,"p95":28.9,"max":28.9},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "warm": {"counts":[17],"perSecond":{"n":1,"p50":24.79,"p95":24.79,"max":24.79},"releaseMs":{"n":1,"p50":213.5,"p95":213.5,"max":213.5},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":147.19,"p95":165.99,"max":165.99},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "cut": {"counts":[3],"perSecond":{"n":1,"p50":6.87,"p95":6.87,"max":6.87},"releaseMs":{"n":1,"p50":15.2,"p95":15.2,"max":15.2},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":66.1,"p95":66.1,"max":66.1}},
+        "resume": {"counts":[16],"perSecond":{"n":1,"p50":22.15,"p95":22.15,"max":22.15},"releaseMs":{"n":1,"p50":213.2,"p95":213.2,"max":213.2},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":135.28,"p95":163.38,"max":163.38},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},
+      "inputs": [["fast",39,1575.6,40,0,20],["reverse",39,1569.3,39,0,26.2],["turn",40,1610.7,17,0,28.9],["warm",16,685.7,17,0,213.5],["cut",2,436.8,3,0,15.2],["resume",16,722.5,16,0,213.2]]
+    },
+    "proxy5d": {
+      "summary": {
+        "fast": {"counts":[40],"perSecond":{"n":1,"p50":19.69,"p95":19.69,"max":19.69},"releaseMs":{"n":1,"p50":29.9,"p95":29.9,"max":29.9},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[39],"perSecond":{"n":1,"p50":20.69,"p95":20.69,"max":20.69},"releaseMs":{"n":1,"p50":33.3,"p95":33.3,"max":33.3},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "turn": {"counts":[17],"perSecond":{"n":1,"p50":8.52,"p95":8.52,"max":8.52},"releaseMs":{"n":1,"p50":37.9,"p95":37.9,"max":37.9},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "warm": {"counts":[17],"perSecond":{"n":1,"p50":20.91,"p95":20.91,"max":20.91},"releaseMs":{"n":1,"p50":212.4,"p95":212.4,"max":212.4},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":152.38,"p95":181.78,"max":181.78},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "cut": {"counts":[3],"perSecond":{"n":1,"p50":6.87,"p95":6.87,"max":6.87},"releaseMs":{"n":1,"p50":15.8,"p95":15.8,"max":15.8},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":63.6,"p95":63.6,"max":63.6}},
+        "resume": {"counts":[17],"perSecond":{"n":1,"p50":23.68,"p95":23.68,"max":23.68},"releaseMs":{"n":1,"p50":204.2,"p95":204.2,"max":204.2},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":141.37,"p95":161.27,"max":161.27},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},
+      "inputs": [["fast",39,2031.5,40,0,29.9],["reverse",39,1885.3,39,0,33.3],["turn",40,1994.6,17,0,37.9],["warm",16,813.2,17,0,212.4],["cut",2,436.8,3,0,15.8],["resume",16,717.9,17,0,204.2]]
+    },
+    "proxy6p": {
+      "summary": {
+        "fast": {"counts":[40],"perSecond":{"n":1,"p50":25.11,"p95":25.11,"max":25.11},"releaseMs":{"n":1,"p50":18.4,"p95":18.4,"max":18.4},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "reverse": {"counts":[39],"perSecond":{"n":1,"p50":24.99,"p95":24.99,"max":24.99},"releaseMs":{"n":1,"p50":16.8,"p95":16.8,"max":16.8},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "turn": {"counts":[17],"perSecond":{"n":1,"p50":10.36,"p95":10.36,"max":10.36},"releaseMs":{"n":1,"p50":27.5,"p95":27.5,"max":27.5},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "warm": {"counts":[17],"perSecond":{"n":1,"p50":24.32,"p95":24.32,"max":24.32},"releaseMs":{"n":1,"p50":216.4,"p95":216.4,"max":216.4},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":144.26,"p95":163.06,"max":163.06},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null},
+        "cut": {"counts":[3],"perSecond":{"n":1,"p50":6.8,"p95":6.8,"max":6.8},"releaseMs":{"n":1,"p50":14.7,"p95":14.7,"max":14.7},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":1,"p50":62.2,"p95":62.2,"max":62.2}},
+        "resume": {"counts":[17],"perSecond":{"n":1,"p50":22.65,"p95":22.65,"max":22.65},"releaseMs":{"n":1,"p50":214.3,"p95":214.3,"max":214.3},"targetMs":{"n":1,"p50":0,"p95":0,"max":0},"playing":{"n":3,"p50":148.19,"p95":177.49,"max":177.49},"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":null}
+      },
+      "check": {"n":6,"stable":6,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":1,"crossed":0,"resumed":2,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":0,"avcContinued":0,"avcHits":0,"avcPackets":0,"avcFrames":0,"avcFallbacks":0,"avcRedirects":0},
+      "inputs": [["fast",39,1593.3,40,0,18.4],["reverse",39,1560.4,39,0,16.8],["turn",40,1640.9,17,0,27.5],["warm",16,698.9,17,0,216.4],["cut",2,441.5,3,0,14.7],["resume",16,750.7,17,0,214.3]]
+    },
+    "burst6dev": {
+      "summary": {
+        "fast": {"counts":[23,10,14],"perSecond":{"n":3,"p50":15.61,"p95":24.09,"max":24.09},"releaseMs":{"n":3,"p50":28.1,"p95":63.1,"max":63.1},"targetMs":{"n":3,"p50":0,"p95":12.01,"max":12.01},"playing":null,"lag":{"n":3,"p50":100,"p95":100,"max":100},"cut":null},
+        "reverse": {"counts":[1,3,3],"perSecond":{"n":3,"p50":3.44,"p95":3.48,"max":3.48},"releaseMs":{"n":3,"p50":159,"p95":427.2,"max":427.2},"targetMs":{"n":3,"p50":131.32,"p95":412.22,"max":412.22},"playing":null,"lag":{"n":3,"p50":400,"p95":900,"max":900},"cut":null},
+        "turn": {"counts":[11,14,14],"perSecond":{"n":3,"p50":15.61,"p95":15.75,"max":15.75},"releaseMs":{"n":3,"p50":31.3,"p95":101.4,"max":101.4},"targetMs":{"n":3,"p50":20.74,"p95":85.35,"max":85.35},"playing":null,"lag":{"n":3,"p50":166.7,"p95":333.3,"max":333.3},"cut":null},
+        "warm": {"counts":[2,2,2],"perSecond":{"n":3,"p50":4.58,"p95":4.74,"max":4.74},"releaseMs":{"n":3,"p50":782.7,"p95":793.5,"max":793.5},"targetMs":{"n":3,"p50":700.71,"p95":701.01,"max":701.01},"playing":{"n":9,"p50":834.41,"p95":895.72,"max":895.72},"lag":{"n":3,"p50":900,"p95":1066.7,"max":1066.7},"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":1.99,"max":1.99},"releaseMs":{"n":3,"p50":16.3,"p95":16.8,"max":16.8},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":65.3,"p95":127.4,"max":127.4}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":780.6,"p95":810,"max":810},"targetMs":{"n":3,"p50":753.57,"p95":757.02,"max":757.02},"playing":{"n":9,"p50":860.92,"p95":898.12,"max":898.12},"lag":null,"cut":null}
+      },
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":3,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":72,"avcContinued":521,"avcHits":64,"avcPackets":6111,"avcFrames":383,"avcFallbacks":0,"avcRedirects":80},
+      "inputs": [
+        ["fast",26,954.8,23,12.01,63.1],
+        ["reverse",25,1040.5,1,412.22,427.2],
+        ["turn",25,949.4,11,85.35,101.4],
+        ["warm",11,498,2,87.32,793.5],
+        ["cut",2,501.3,1,0,16.8],
+        ["resume",16,425.1,0,757.02,780.6],
+        ["fast",39,895.8,10,0,15.1],
+        ["reverse",39,871.5,3,112.56,143],
+        ["turn",40,896.9,14,11.97,27.4],
+        ["warm",16,422,2,700.71,779.9],
+        ["cut",2,429.1,0,0,15.8],
+        ["resume",16,425.7,0,740.59,767.9],
+        ["fast",38,896.7,14,0,28.1],
+        ["reverse",39,863,3,131.32,159],
+        ["turn",40,888.8,14,20.74,31.3],
+        ["warm",16,436.3,2,701.01,782.7],
+        ["cut",2,414.2,0,0,16.3],
+        ["resume",16,438.4,0,753.57,810]
+      ]
+    },
+    "burst6pkg": {
+      "summary": {
+        "fast": {"counts":[19,9,12],"perSecond":{"n":3,"p50":13.38,"p95":19.64,"max":19.64},"releaseMs":{"n":3,"p50":28.9,"p95":67.2,"max":67.2},"targetMs":{"n":3,"p50":0,"p95":26.75,"max":26.75},"playing":null,"lag":{"n":3,"p50":100,"p95":200,"max":200},"cut":null},
+        "reverse": {"counts":[1,3,3],"perSecond":{"n":3,"p50":3.39,"p95":3.4,"max":3.4},"releaseMs":{"n":3,"p50":316.7,"p95":519.7,"max":519.7},"targetMs":{"n":3,"p50":287.7,"p95":498.48,"max":498.48},"playing":null,"lag":{"n":3,"p50":400,"p95":500,"max":500},"cut":null},
+        "turn": {"counts":[7,13,13],"perSecond":{"n":3,"p50":14.47,"p95":14.49,"max":14.49},"releaseMs":{"n":3,"p50":49.1,"p95":67.4,"max":67.4},"targetMs":{"n":3,"p50":31.3,"p95":51.76,"max":51.76},"playing":null,"lag":{"n":3,"p50":200,"p95":533.3,"max":533.3},"cut":null},
+        "warm": {"counts":[2,2,2],"perSecond":{"n":3,"p50":4.69,"p95":4.77,"max":4.77},"releaseMs":{"n":3,"p50":781.3,"p95":786.4,"max":786.4},"targetMs":{"n":3,"p50":717.73,"p95":735.58,"max":735.58},"playing":{"n":9,"p50":841.38,"p95":870.88,"max":870.88},"lag":{"n":3,"p50":900,"p95":1066.7,"max":1066.7},"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":2.12,"max":2.12},"releaseMs":{"n":3,"p50":15.1,"p95":16.7,"max":16.7},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":58.8,"p95":116.5,"max":116.5}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":809.2,"p95":813.3,"max":813.3},"targetMs":{"n":3,"p50":753.14,"p95":767.47,"max":767.47},"playing":{"n":9,"p50":860.84,"p95":912.07,"max":912.07},"lag":null,"cut":null}
+      },
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":3,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "totals": {"avcStarts":75,"avcContinued":487,"avcHits":53,"avcPackets":6160,"avcFrames":333,"avcFallbacks":0,"avcRedirects":81},
+      "inputs": [
+        ["fast",29,967.6,19,26.75,67.2],
+        ["reverse",26,920.4,1,498.48,519.7],
+        ["turn",34,966.7,7,51.76,67.4],
+        ["warm",16,434.3,2,735.58,781.3],
+        ["cut",2,471.7,1,0,15.1],
+        ["resume",16,428.1,0,767.47,749],
+        ["fast",39,902.8,9,0,26.6],
+        ["reverse",39,882.2,3,287.7,316.7],
+        ["turn",40,898.2,13,14.92,30.5],
+        ["warm",16,426.2,2,717.73,786.4],
+        ["cut",2,406.1,0,0,14],
+        ["resume",16,424.5,0,753.14,813.3],
+        ["fast",38,896.7,12,0,28.9],
+        ["reverse",39,885.9,3,96.55,111.2],
+        ["turn",40,897.3,13,31.3,49.1],
+        ["warm",16,419.1,2,699.29,762.9],
+        ["cut",2,416.8,0,0,16.7],
+        ["resume",16,419.1,0,736.24,809.2]
+      ]
+    }
+  },
+  "pixels": {
+    "px1": {
+      "passed": true,
+      "errors": 0,
+      "checks": [
+        {
+          "kind": "forward",
+          "matched": true,
+          "frameUs": 5633333,
+          "rgba": [
+            {"id":"shot0","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","player":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","player":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","player":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "backward",
+          "matched": true,
+          "frameUs": 2766667,
+          "rgba": [
+            {"id":"shot0","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","player":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","player":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","player":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "turn",
+          "matched": true,
+          "frameUs": 6566667,
+          "rgba": [
+            {"id":"shot0","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","player":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","player":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","player":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        }
+      ]
+    },
+    "px5pack": {
+      "passed": true,
+      "errors": 0,
+      "checks": [
+        {
+          "kind": "forward",
+          "matched": true,
+          "frameUs": 5633333,
+          "rgba": [
+            {"id":"shot0","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","player":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","player":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","player":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "backward",
+          "matched": true,
+          "frameUs": 2766667,
+          "rgba": [
+            {"id":"shot0","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","player":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","player":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","player":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "turn",
+          "matched": true,
+          "frameUs": 6566667,
+          "rgba": [
+            {"id":"shot0","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","player":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","player":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","player":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        }
+      ]
+    },
+    "px5dev": {
+      "passed": true,
+      "errors": 0,
+      "checks": [
+        {
+          "kind": "forward",
+          "matched": true,
+          "frameUs": 5633333,
+          "rgba": [
+            {"id":"shot0","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","player":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","player":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","player":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "backward",
+          "matched": true,
+          "frameUs": 2766667,
+          "rgba": [
+            {"id":"shot0","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","player":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","player":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","player":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "turn",
+          "matched": true,
+          "frameUs": 6566667,
+          "rgba": [
+            {"id":"shot0","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","player":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","player":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","player":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        }
+      ]
+    },
+    "px6pack": {
+      "passed": true,
+      "errors": 0,
+      "checks": [
+        {
+          "kind": "forward",
+          "matched": true,
+          "frameUs": 5633333,
+          "rgba": [
+            {"id":"shot0","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","player":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","player":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","player":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "backward",
+          "matched": true,
+          "frameUs": 2766667,
+          "rgba": [
+            {"id":"shot0","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","player":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","player":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","player":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "turn",
+          "matched": true,
+          "frameUs": 6566667,
+          "rgba": [
+            {"id":"shot0","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","player":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","player":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","player":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        }
+      ]
+    },
+    "px6dev": {
+      "passed": true,
+      "errors": 0,
+      "checks": [
+        {
+          "kind": "forward",
+          "matched": true,
+          "frameUs": 5633333,
+          "rgba": [
+            {"id":"shot0","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","player":"58795ffd680d9dda62022b82fd0433abec47304726196ee81da12827b100935d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","player":"e8967e95f6c7f3e69c3f446856a4c373122fc69156dd797b48215b7bd066319d","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":5633333,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","player":"b370a18d287b6821de645b8b621b0ed3debfae0fe4edb7dcc23e59d31abc24ef","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "backward",
+          "matched": true,
+          "frameUs": 2766667,
+          "rgba": [
+            {"id":"shot0","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","player":"d729999829dbe8d956aff7a347eb0770486d9ae5de86587820f83c5c9e7d28f3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","player":"0d7850e3ac62f9687de811d04ea64fb2f238ccf993472ba659cbbe7ea30ff7d3","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":2766667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","player":"7e08337430e04f17ff7549ad5ad8a7ea05c607c96bd8ec048143e7475f4a0d37","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        },
+        {
+          "kind": "turn",
+          "matched": true,
+          "frameUs": 6566667,
+          "rgba": [
+            {"id":"shot0","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","player":"5fa055b7acb30d0ce31f75468ccd928cea74dd4d3094509f506312330044cbbd","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot1","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","player":"54360a1e7aeeba5b590d5b3c85bf894e6e8e0545b93ec44b65de340b1304d8c1","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0},
+            {"id":"shot2","pts":6566667,"format":"NV12","color":{"fullRange":false,"matrix":"bt709","primaries":"bt709","transfer":"bt709"},"alt":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","player":"6da1d13c251db2dc843b576b7148939f18e29ca4f27508e4b96a282a7c362dd4","perChannelMax":[0,0,0,0],"pixels":8294400,"different":0}
+          ]
+        }
+      ]
+    }
+  },
+  "background": {
+    "protocol": "Private three-camera project, original 2160x3840 H264 at 30 fps. A warm-up export then 6 alternating pairs. Control detaches only dialog frame fetch AbortSignal, so abandoned work continues. Treatment uses production cancellation. Native worker hints unchanged. Shared project cache warms between trials. VideoFrame timestamps within 2ms of the selected frame on all three camera surfaces. Input to first positive observation, not UI refresh. P50 median, P95 nearest rank. Background VideoDecode from Windows GPU Engine sampled ~1.6s; includes other processes, not attributable entirely to the dialog.",
+    "order": "3700,2267ms, two right steps, two left steps, 7200,1633,6067ms. All other software and hardware paths identical within each shell.",
+    "diagnosis": {
+      "htmlOnly": {"withoutBackgroundMaxMs":[862.8,860.8],"followingOverlapMaxMs":[2028.9,2287.9],"worstSeekingStartedMs":28,"worstSeekedMs":2006,"nearKeyframeS":[7.133,8.3,8.133],"note":"Before the AVC preview change. Moving the last seek moved the next costly thumbnail from dialog 6 to 2. Per-frame timing references the 6067 ms sample in trial 8."},
+      "rejectedCandidate": "An experimental 12 fps input cap and 540ms hint lifetime did not eliminate the tail and were reverted.",
+      "pulseOnly": {"excluded":true,"reason":"The extra notification trial spanned AVC edits and is used only for WDDM attribution.","separateBefore":5,"separateAfter":6,"total":12,"studioHeadlessDecodeSeconds":15.4},
+      "checks": ["Film typecheck passed","Studio server typecheck passed","HTTP shared draw, abort last reader, retry and disk cache reuse passed"]
+    },
+    "dev": {
+      "shell": "development",
+      "chromium": "Chrome/156.0.8078.100",
+      "videoDecoder": ["D3D11VideoDecoder"],
+      "primary": {"control":{"trials":[5,7,11],"jumpMs":{"n":15,"p50":425.7,"p95":755.3,"max":755.3},"stepMs":{"n":12,"p50":107.3,"p95":426.8,"max":426.8},"exportS":{"n":3,"p50":8,"p95":8.3,"max":8.3},"otherDecoderPct":{"n":3,"p50":21.7,"p95":30.9,"max":30.9}},"cancel":{"trials":[6,8,12],"jumpMs":{"n":15,"p50":354.4,"p95":477,"max":477},"stepMs":{"n":12,"p50":46,"p95":248.5,"max":248.5},"exportS":{"n":3,"p50":7.6,"p95":7.8,"max":7.8},"otherDecoderPct":{"n":3,"p50":0,"p95":0,"max":0}}},
+      "allPairs": {"control":{"trials":[1,3,5,7,9,11],"jumpMs":{"n":30,"p50":427.3,"p95":741.5,"max":755.3},"stepMs":{"n":24,"p50":56.3,"p95":300.9,"max":426.8},"exportS":{"n":6,"p50":8,"p95":8.3,"max":8.3},"otherDecoderPct":{"n":6,"p50":21,"p95":39.5,"max":39.5}},"cancel":{"trials":[2,4,6,8,10,12],"jumpMs":{"n":30,"p50":391.5,"p95":477,"max":505.3},"stepMs":{"n":24,"p50":46,"p95":165.8,"max":248.5},"exportS":{"n":6,"p50":7.7,"p95":7.8,"max":7.8},"otherDecoderPct":{"n":6,"p50":0,"p95":1,"max":1}}},
+      "exclusions": {"firstPair":"Warming, concurrent Chromium regression and source update until 10:44:50","secondPair":"Trial 3 started just before 10:44:50","fifthPair":"Trial 10 overlapped HTTP cancellation regression at 10:45:51-53"},
+      "totals": {"exports":13,"nvenc":13,"cudaFrames":4290,"accurateJumps":60,"jumps":60,"accurateSteps":48,"steps":48,"allValid":true,"pageErrors":0,"hidden":0,"successfulHintResponses":56,"hints":56,"sha256":["00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"]},
+      "targetsMs": [3700,2267,7200,1633,6067],
+      "stepTargetsMs": [2300,2333,2300,2267],
+      "rows": [
+        {"i":0,"cancel":null,"seconds":11.4,"frames":330,"valid":true,"jump":[],"step":[],"nvdecOutsideViewerAndHelperPct":null,"frameRequests":3},
+        {"i":1,"cancel":false,"seconds":7.5,"frames":330,"valid":true,"jump":[445.1,385.8,452.7,206,428.9],"step":[26.5,53.6,25.8,58.9],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":5},
+        {"i":2,"cancel":true,"seconds":7.7,"frames":330,"valid":true,"jump":[471.3,391,363.1,261.9,409.7],"step":[26.9,54.4,26.5,55.8],"nvdecOutsideViewerAndHelperPct":1,"frameRequests":3},
+        {"i":3,"cancel":false,"seconds":8.3,"frames":330,"valid":true,"jump":[734.6,576.7,596.3,396.7,602.6],"step":[202.6,223.8,42.6,72.5],"nvdecOutsideViewerAndHelperPct":39.5,"frameRequests":3},
+        {"i":4,"cancel":true,"seconds":7.3,"frames":330,"valid":true,"jump":[432.3,304.6,439.4,209.2,505.3],"step":[27,49.5,23.5,51.2],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":5},
+        {"i":5,"cancel":false,"seconds":7.9,"frames":330,"valid":true,"jump":[755.3,519.6,320.3,202.2,393.8],"step":[300.9,106.1,23.3,216.6],"nvdecOutsideViewerAndHelperPct":20.3,"frameRequests":5},
+        {"i":6,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[461.5,307.1,391.9,251.9,419.3],"step":[165.8,21.8,47,248.5],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":7},
+        {"i":7,"cancel":false,"seconds":8,"frames":330,"valid":true,"jump":[635.9,351,396,246.2,429.4],"step":[108.4,24.6,24,104.5],"nvdecOutsideViewerAndHelperPct":21.7,"frameRequests":7},
+        {"i":8,"cancel":true,"seconds":7.8,"frames":330,"valid":true,"jump":[354.4,336.5,397.9,208.6,417.1],"step":[53.3,19.6,47.8,21.1],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":9},
+        {"i":9,"cancel":false,"seconds":8,"frames":330,"valid":true,"jump":[623.1,399.2,379.8,246,415],"step":[26.8,41.7,27,32.2],"nvdecOutsideViewerAndHelperPct":20.2,"frameRequests":9},
+        {"i":10,"cancel":true,"seconds":7.8,"frames":330,"valid":true,"jump":[402.6,310.1,394,250.7,415.6],"step":[158.6,27.9,25.5,124.4],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":11},
+        {"i":11,"cancel":false,"seconds":8.3,"frames":330,"valid":true,"jump":[378.1,529.6,631.2,425.7,741.5],"step":[426.8,172.3,27.5,218.3],"nvdecOutsideViewerAndHelperPct":30.9,"frameRequests":11},
+        {"i":12,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[350.8,334.7,406,222.9,477],"step":[52.1,23.5,45,22.1],"nvdecOutsideViewerAndHelperPct":0,"frameRequests":13}
+      ]
+    },
+    "installed": {
+      "shell": "NSIS Preview",
+      "chromium": "Chrome/156.0.8078.100",
+      "videoDecoder": ["D3D11VideoDecoder"],
+      "primary": {"control":{"trials":[1,3,5,7,9,11],"jumpMs":{"n":30,"p50":405.8,"p95":828.6,"max":840.6},"stepMs":{"n":24,"p50":82.7,"p95":413.9,"max":493.5},"exportS":{"n":6,"p50":8,"p95":9.1,"max":9.1},"otherDecoderPct":{"n":6,"p50":42.5,"p95":61.5,"max":61.5}},"cancel":{"trials":[2,4,6,8,10,12],"jumpMs":{"n":30,"p50":358.2,"p95":485.5,"max":503.4},"stepMs":{"n":24,"p50":23.3,"p95":49.7,"max":50.1},"exportS":{"n":6,"p50":7.6,"p95":7.7,"max":7.7},"otherDecoderPct":{"n":6,"p50":23.9,"p95":30.6,"max":30.6}}},
+      "allPairs": {"control":{"trials":[1,3,5,7,9,11],"jumpMs":{"n":30,"p50":405.8,"p95":828.6,"max":840.6},"stepMs":{"n":24,"p50":82.7,"p95":413.9,"max":493.5},"exportS":{"n":6,"p50":8,"p95":9.1,"max":9.1},"otherDecoderPct":{"n":6,"p50":42.5,"p95":61.5,"max":61.5}},"cancel":{"trials":[2,4,6,8,10,12],"jumpMs":{"n":30,"p50":358.2,"p95":485.5,"max":503.4},"stepMs":{"n":24,"p50":23.3,"p95":49.7,"max":50.1},"exportS":{"n":6,"p50":7.6,"p95":7.7,"max":7.7},"otherDecoderPct":{"n":6,"p50":23.9,"p95":30.6,"max":30.6}}},
+      "exclusions": null,
+      "totals": {"exports":13,"nvenc":13,"cudaFrames":4290,"accurateJumps":60,"jumps":60,"accurateSteps":48,"steps":48,"allValid":true,"pageErrors":0,"hidden":0,"successfulHintResponses":59,"hints":59,"sha256":["00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"]},
+      "targetsMs": [3700,2267,7200,1633,6067],
+      "stepTargetsMs": [2300,2333,2300,2267],
+      "rows": [
+        {"i":0,"cancel":null,"seconds":10.8,"frames":330,"valid":true,"jump":[],"step":[],"nvdecOutsideViewerAndHelperPct":null,"frameRequests":3},
+        {"i":1,"cancel":false,"seconds":7.7,"frames":330,"valid":true,"jump":[462.3,335,389.7,245.9,415.6],"step":[54.7,24.3,46.7,58.7],"nvdecOutsideViewerAndHelperPct":24.8,"frameRequests":6},
+        {"i":2,"cancel":true,"seconds":7.5,"frames":330,"valid":true,"jump":[464.6,358.4,353.3,199,392.9],"step":[47,27.5,44.3,21.9],"nvdecOutsideViewerAndHelperPct":24.3,"frameRequests":3},
+        {"i":3,"cancel":false,"seconds":9.1,"frames":330,"valid":true,"jump":[733.3,521.7,671.6,324.6,828.6],"step":[387.5,413.9,493.5,257.6],"nvdecOutsideViewerAndHelperPct":61.5,"frameRequests":3},
+        {"i":4,"cancel":true,"seconds":7.4,"frames":330,"valid":true,"jump":[439.1,306.7,457.1,198.3,503.4],"step":[23.2,20.8,21.5,22.8],"nvdecOutsideViewerAndHelperPct":30.6,"frameRequests":5},
+        {"i":5,"cancel":false,"seconds":8,"frames":330,"valid":true,"jump":[711.8,533.5,401,232.6,423.2],"step":[147.5,240.7,22.1,114.9],"nvdecOutsideViewerAndHelperPct":45.9,"frameRequests":5},
+        {"i":6,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[485.5,268.5,348.1,245.1,405.8],"step":[50.1,22.2,44.5,22.9],"nvdecOutsideViewerAndHelperPct":23.8,"frameRequests":7},
+        {"i":7,"cancel":false,"seconds":8,"frames":330,"valid":true,"jump":[587.4,284.4,392.2,261.6,402.8],"step":[56.3,20.2,46.2,42.2],"nvdecOutsideViewerAndHelperPct":37.5,"frameRequests":7},
+        {"i":8,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[382.5,321.6,349.3,230.9,467.1],"step":[20.4,24.5,45.4,22.2],"nvdecOutsideViewerAndHelperPct":20.8,"frameRequests":9},
+        {"i":9,"cancel":false,"seconds":8,"frames":330,"valid":true,"jump":[633.9,349.5,376,241.8,408.8],"step":[180.2,106.7,21.7,248.3],"nvdecOutsideViewerAndHelperPct":39.1,"frameRequests":9},
+        {"i":10,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[378.3,358,409.2,207.6,473.9],"step":[24.9,42,21.5,22.9],"nvdecOutsideViewerAndHelperPct":24,"frameRequests":11},
+        {"i":11,"cancel":false,"seconds":8.6,"frames":330,"valid":true,"jump":[382.3,512.7,584.4,392.5,840.6],"step":[395.1,42.3,42.4,289.5],"nvdecOutsideViewerAndHelperPct":53.3,"frameRequests":11},
+        {"i":12,"cancel":true,"seconds":7.7,"frames":330,"valid":true,"jump":[381.5,316.1,357,215.2,483.3],"step":[23.3,22.9,23.7,49.7],"nvdecOutsideViewerAndHelperPct":19.8,"frameRequests":13}
+      ]
+    },
+    "final": {
+      "shell": "NSIS Preview",
+      "chromium": "Chrome/156.0.8078.100",
+      "videoDecoder": ["D3D11VideoDecoder"],
+      "primary": {"control":{"trials":[1,3,5,7,9,11],"jumpMs":{"n":30,"p50":429.5,"p95":778.4,"max":791.6},"stepMs":{"n":24,"p50":52.4,"p95":326.7,"max":459.2},"exportS":{"n":6,"p50":8.1,"p95":8.6,"max":8.6},"otherDecoderPct":{"n":6,"p50":40.3,"p95":66.3,"max":66.3}},"cancel":{"trials":[2,4,6,8,10,12],"jumpMs":{"n":30,"p50":373.4,"p95":463.6,"max":489.8},"stepMs":{"n":24,"p50":23.8,"p95":54.6,"max":56.4},"exportS":{"n":6,"p50":7.7,"p95":7.9,"max":7.9},"otherDecoderPct":{"n":6,"p50":20.9,"p95":26.6,"max":26.6}}},
+      "allPairs": {"control":{"trials":[1,3,5,7,9,11],"jumpMs":{"n":30,"p50":429.5,"p95":778.4,"max":791.6},"stepMs":{"n":24,"p50":52.4,"p95":326.7,"max":459.2},"exportS":{"n":6,"p50":8.1,"p95":8.6,"max":8.6},"otherDecoderPct":{"n":6,"p50":40.3,"p95":66.3,"max":66.3}},"cancel":{"trials":[2,4,6,8,10,12],"jumpMs":{"n":30,"p50":373.4,"p95":463.6,"max":489.8},"stepMs":{"n":24,"p50":23.8,"p95":54.6,"max":56.4},"exportS":{"n":6,"p50":7.7,"p95":7.9,"max":7.9},"otherDecoderPct":{"n":6,"p50":20.9,"p95":26.6,"max":26.6}}},
+      "exclusions": null,
+      "totals": {"exports":13,"nvenc":13,"cudaFrames":4290,"accurateJumps":60,"jumps":60,"accurateSteps":48,"steps":48,"allValid":true,"pageErrors":0,"hidden":0,"successfulHintResponses":58,"hints":58,"sha256":["00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"]},
+      "targetsMs": [3700,2267,7200,1633,6067],
+      "stepTargetsMs": [2300,2333,2300,2267],
+      "rows": [
+        {"i":0,"cancel":null,"seconds":10.5,"frames":330,"valid":true,"jump":[],"step":[],"nvdecOutsideViewerAndHelperPct":null,"frameRequests":3},
+        {"i":1,"cancel":false,"seconds":7.4,"frames":330,"valid":true,"jump":[482.8,353.5,433.3,206.6,520.8],"step":[52.2,26.8,58.6,22.8],"nvdecOutsideViewerAndHelperPct":25.9,"frameRequests":6},
+        {"i":2,"cancel":true,"seconds":7.4,"frames":330,"valid":true,"jump":[463.6,272.5,419.2,194.5,430.9],"step":[22.8,21.8,22.7,20.3],"nvdecOutsideViewerAndHelperPct":21.1,"frameRequests":3},
+        {"i":3,"cancel":false,"seconds":8.4,"frames":330,"valid":true,"jump":[736.3,505.1,618.6,335.9,791.6],"step":[459.2,166.4,43.2,230.4],"nvdecOutsideViewerAndHelperPct":66.3,"frameRequests":3},
+        {"i":4,"cancel":true,"seconds":7.6,"frames":330,"valid":true,"jump":[456.8,374.4,359.2,236.1,412.6],"step":[45.7,23.1,19.4,25.5],"nvdecOutsideViewerAndHelperPct":26.6,"frameRequests":5},
+        {"i":5,"cancel":false,"seconds":8.1,"frames":330,"valid":true,"jump":[778.4,568.7,425.6,210.6,449.4],"step":[20.6,38.8,326.7,273],"nvdecOutsideViewerAndHelperPct":39.7,"frameRequests":5},
+        {"i":6,"cancel":true,"seconds":7.7,"frames":330,"valid":true,"jump":[461.7,293.4,348.1,247.8,412.1],"step":[26.5,54.6,24.6,24.4],"nvdecOutsideViewerAndHelperPct":20.7,"frameRequests":7},
+        {"i":7,"cancel":false,"seconds":7.9,"frames":330,"valid":true,"jump":[658.5,304,367.4,244,411.9],"step":[20.8,41.9,26.1,23.8],"nvdecOutsideViewerAndHelperPct":40.4,"frameRequests":7},
+        {"i":8,"cancel":true,"seconds":7.8,"frames":330,"valid":true,"jump":[400.5,311.7,375.4,257.6,408.8],"step":[23,56.4,22.8,22.3],"nvdecOutsideViewerAndHelperPct":19.2,"frameRequests":9},
+        {"i":9,"cancel":false,"seconds":8.1,"frames":330,"valid":true,"jump":[651.2,363.5,401.5,225.4,413.4],"step":[110.5,19.8,52.5,134.8],"nvdecOutsideViewerAndHelperPct":40.3,"frameRequests":9},
+        {"i":10,"cancel":true,"seconds":7.9,"frames":330,"valid":true,"jump":[372.3,335.8,365.4,224.4,422],"step":[50.4,26.5,52.8,22.2],"nvdecOutsideViewerAndHelperPct":18.8,"frameRequests":11},
+        {"i":11,"cancel":false,"seconds":8.6,"frames":330,"valid":true,"jump":[390.1,516.9,564.7,422.1,734.9],"step":[308.7,52.7,22.5,312.8],"nvdecOutsideViewerAndHelperPct":52.6,"frameRequests":11},
+        {"i":12,"cancel":true,"seconds":7.7,"frames":330,"valid":true,"jump":[412.4,337.8,446.8,206.1,489.8],"step":[24.6,51.3,22.7,22.5],"nvdecOutsideViewerAndHelperPct":21.3,"frameRequests":13}
+      ]
+    },
+    "timing": "Dev and NSIS v5 before play-intent change; final is an independent repeat with NSIS v6. Foreground interactions seek only."
+  },
+  "screen": {
+    "crop": [851,108,377,671],
+    "format": "R8G8B8 screenshot. Only same pause PTS. RGB PSNR, channel peaks, changed pixel and >4 code values counts. Old and same check repeatability.",
+    "groups": {
+      "dev4": {
+        "pairs": [
+          {"a":"dev4a1","b":"dev4b1","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"dev4a1","b":"dev4b1","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"dev4a1","b":"dev4b1","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"dev4a1","b":"dev4b1","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":9119,"over4":0,"max":2,"psnr":66.74},
+          {"a":"dev4a1","b":"dev4b1","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4a2","b":"dev4b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"dev4a2","b":"dev4b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"dev4a2","b":"dev4b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"dev4a2","b":"dev4b2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4a2","b":"dev4b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4a3","b":"dev4b3","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"dev4a3","b":"dev4b3","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"dev4a3","b":"dev4b3","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"dev4a3","b":"dev4b3","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "old": [
+          {"a":"dev4a1","b":"dev4a2","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":8168,"over4":0,"max":2,"psnr":67.25},
+          {"a":"dev4a1","b":"dev4a2","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":10198,"over4":0,"max":2,"psnr":66.24},
+          {"a":"dev4a1","b":"dev4a2","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":1530,"over4":0,"max":1,"psnr":74.94},
+          {"a":"dev4a1","b":"dev4a2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":9119,"over4":0,"max":2,"psnr":66.74},
+          {"a":"dev4a1","b":"dev4a2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4a1","b":"dev4a2","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "same": [
+          {"a":"dev4b1","b":"dev4b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4b1","b":"dev4b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4b1","b":"dev4b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4b1","b":"dev4b2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev4b1","b":"dev4b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ]
+      },
+      "pkg4": {
+        "pairs": [
+          {"a":"pkg4a1","b":"pkg4b1","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"pkg4a1","b":"pkg4b1","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"pkg4a1","b":"pkg4b1","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"pkg4a1","b":"pkg4b1","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4a1","b":"pkg4b1","kind":"resume","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4a2","b":"pkg4b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"pkg4a2","b":"pkg4b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"pkg4a2","b":"pkg4b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"pkg4a2","b":"pkg4b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4a3","b":"pkg4b3","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"pkg4a3","b":"pkg4b3","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"pkg4a3","b":"pkg4b3","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"pkg4a3","b":"pkg4b3","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4a3","b":"pkg4b3","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "old": [{"a":"pkg4a1","b":"pkg4a2","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":8168,"over4":0,"max":2,"psnr":67.25},{"a":"pkg4a1","b":"pkg4a2","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":10198,"over4":0,"max":2,"psnr":66.24},{"a":"pkg4a1","b":"pkg4a2","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":1530,"over4":0,"max":1,"psnr":74.94},{"a":"pkg4a1","b":"pkg4a2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}],
+        "same": [
+          {"a":"pkg4b1","b":"pkg4b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4b1","b":"pkg4b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4b1","b":"pkg4b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4b1","b":"pkg4b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg4b1","b":"pkg4b2","kind":"resume","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ]
+      },
+      "pkg5": {
+        "pairs": [
+          {"a":"pkg5a1","b":"pkg5b1","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"pkg5a1","b":"pkg5b1","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"pkg5a1","b":"pkg5b1","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"pkg5a1","b":"pkg5b1","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5a2","b":"pkg5b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"pkg5a2","b":"pkg5b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"pkg5a2","b":"pkg5b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"pkg5a2","b":"pkg5b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5a3","b":"pkg5b3","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"pkg5a3","b":"pkg5b3","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"pkg5a3","b":"pkg5b3","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"pkg5a3","b":"pkg5b3","kind":"warm","target":5633.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5a3","b":"pkg5b3","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "old": [
+          {"a":"pkg5a1","b":"pkg5a2","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":8168,"over4":0,"max":2,"psnr":67.25},
+          {"a":"pkg5a1","b":"pkg5a2","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":10198,"over4":0,"max":2,"psnr":66.24},
+          {"a":"pkg5a1","b":"pkg5a2","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":1530,"over4":0,"max":1,"psnr":74.94},
+          {"a":"pkg5a1","b":"pkg5a2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5a1","b":"pkg5a2","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "same": [
+          {"a":"pkg5b1","b":"pkg5b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5b1","b":"pkg5b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5b1","b":"pkg5b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5b1","b":"pkg5b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg5b1","b":"pkg5b2","kind":"resume","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ]
+      },
+      "dev6": {
+        "pairs": [
+          {"a":"dev6a1","b":"dev6b1","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"dev6a1","b":"dev6b1","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"dev6a1","b":"dev6b1","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"dev6a1","b":"dev6b1","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a1","b":"dev6b1","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a1","b":"dev6b1","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a2","b":"dev6b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"dev6a2","b":"dev6b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"dev6a2","b":"dev6b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"dev6a2","b":"dev6b2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":9119,"over4":0,"max":2,"psnr":66.74},
+          {"a":"dev6a2","b":"dev6b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a2","b":"dev6b2","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a3","b":"dev6b3","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"dev6a3","b":"dev6b3","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"dev6a3","b":"dev6b3","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"dev6a3","b":"dev6b3","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "old": [
+          {"a":"dev6a1","b":"dev6a2","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":8168,"over4":0,"max":2,"psnr":67.25},
+          {"a":"dev6a1","b":"dev6a2","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":10198,"over4":0,"max":2,"psnr":66.24},
+          {"a":"dev6a1","b":"dev6a2","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":1530,"over4":0,"max":1,"psnr":74.94},
+          {"a":"dev6a1","b":"dev6a2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":9119,"over4":0,"max":2,"psnr":66.74},
+          {"a":"dev6a1","b":"dev6a2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6a1","b":"dev6a2","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "same": [
+          {"a":"dev6b1","b":"dev6b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6b1","b":"dev6b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6b1","b":"dev6b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6b1","b":"dev6b2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6b1","b":"dev6b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"dev6b1","b":"dev6b2","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ]
+      },
+      "pkg6": {
+        "pairs": [
+          {"a":"pkg6a1","b":"pkg6b1","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"pkg6a1","b":"pkg6b1","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"pkg6a1","b":"pkg6b1","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"pkg6a1","b":"pkg6b1","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a1","b":"pkg6b1","kind":"resume","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a2","b":"pkg6b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":31181,"over4":1,"max":5,"psnr":61.08},
+          {"a":"pkg6a2","b":"pkg6b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10604,"over4":0,"max":2,"psnr":66.02},
+          {"a":"pkg6a2","b":"pkg6b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2268,"over4":0,"max":1,"psnr":72.98},
+          {"a":"pkg6a2","b":"pkg6b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a3","b":"pkg6b3","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":23980,"over4":1,"max":5,"psnr":62.18},
+          {"a":"pkg6a3","b":"pkg6b3","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":1017,"over4":0,"max":1,"psnr":76.27},
+          {"a":"pkg6a3","b":"pkg6b3","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":997,"over4":0,"max":1,"psnr":76.29},
+          {"a":"pkg6a3","b":"pkg6b3","kind":"warm","target":5633.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a3","b":"pkg6b3","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "old": [
+          {"a":"pkg6a1","b":"pkg6a2","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a1","b":"pkg6a2","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a1","b":"pkg6a2","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a1","b":"pkg6a2","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6a1","b":"pkg6a2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ],
+        "same": [
+          {"a":"pkg6b1","b":"pkg6b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6b1","b":"pkg6b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6b1","b":"pkg6b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6b1","b":"pkg6b2","kind":"warm","target":5566.7,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"},
+          {"a":"pkg6b1","b":"pkg6b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+        ]
+      }
+    },
+    "excluded": "A mismatched camera copy in dev5b2 excluded. Rerun with verified files in dev6 instead of mixing versions."
+  },
+  "resources": {
+    "definition": "Device totals via nvidia-smi. D3D11 surfaces and other desktop consumers included, samples ~0.7 s. Private memory and handles sum matching dev Electron or sandboxed Preview process paths. Process totals exclude child programs with other names. No attribution to a particular texture.",
+    "dev": [
+      {"name":"dev5a1","n":19,"deviceMiB":3128,"gpuPercent":{"n":19,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":19,"p50":98,"p95":98,"max":98},"windowsProcessesPeak":10,"windowsHandlesPeak":5312,"privateMiB":3890},
+      {"name":"dev5b1","n":17,"deviceMiB":4415,"gpuPercent":{"n":17,"p50":4,"p95":7,"max":7},"videoDecodePercent":{"n":17,"p50":51,"p95":100,"max":100},"windowsProcessesPeak":9,"windowsHandlesPeak":5177,"privateMiB":5110.7},
+      {"name":"dev5a3","n":19,"deviceMiB":3042,"gpuPercent":{"n":19,"p50":3,"p95":5,"max":5},"videoDecodePercent":{"n":19,"p50":97,"p95":98,"max":98},"windowsProcessesPeak":10,"windowsHandlesPeak":5353,"privateMiB":4087},
+      {"name":"dev5b3","n":18,"deviceMiB":4152,"gpuPercent":{"n":18,"p50":4,"p95":12,"max":12},"videoDecodePercent":{"n":18,"p50":39,"p95":99,"max":99},"windowsProcessesPeak":10,"windowsHandlesPeak":5375,"privateMiB":5389.1}
+    ],
+    "pkg": [
+      {"name":"pkg5a1","n":19,"deviceMiB":3075,"gpuPercent":{"n":19,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":19,"p50":97,"p95":98,"max":98},"windowsProcessesPeak":8,"windowsHandlesPeak":4889,"privateMiB":3847},
+      {"name":"pkg5b1","n":16,"deviceMiB":4674,"gpuPercent":{"n":16,"p50":4,"p95":12,"max":12},"videoDecodePercent":{"n":16,"p50":49,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4950,"privateMiB":5697.5},
+      {"name":"pkg5b2","n":15,"deviceMiB":5059,"gpuPercent":{"n":15,"p50":4,"p95":11,"max":11},"videoDecodePercent":{"n":15,"p50":80,"p95":100,"max":100},"windowsProcessesPeak":8,"windowsHandlesPeak":4916,"privateMiB":6112.3},
+      {"name":"pkg5a2","n":19,"deviceMiB":3112,"gpuPercent":{"n":19,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":19,"p50":97,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4939,"privateMiB":3826.6},
+      {"name":"pkg5a3","n":19,"deviceMiB":3041,"gpuPercent":{"n":19,"p50":4,"p95":15,"max":15},"videoDecodePercent":{"n":19,"p50":97,"p95":98,"max":98},"windowsProcessesPeak":8,"windowsHandlesPeak":4932,"privateMiB":3766.5},
+      {"name":"pkg5b3","n":16,"deviceMiB":4597,"gpuPercent":{"n":16,"p50":4,"p95":12,"max":12},"videoDecodePercent":{"n":16,"p50":87,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4941,"privateMiB":5434.4}
+    ],
+    "final": [
+      {"name":"pkg6a1","n":19,"deviceMiB":3177,"gpuPercent":{"n":19,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":19,"p50":98,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4949,"privateMiB":3888.7},
+      {"name":"pkg6b1","n":17,"deviceMiB":4685,"gpuPercent":{"n":17,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":17,"p50":84,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4920,"privateMiB":5342},
+      {"name":"pkg6b2","n":16,"deviceMiB":4675,"gpuPercent":{"n":16,"p50":4,"p95":16,"max":16},"videoDecodePercent":{"n":16,"p50":69,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4941,"privateMiB":5674.2},
+      {"name":"pkg6a2","n":18,"deviceMiB":3138,"gpuPercent":{"n":18,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":18,"p50":97,"p95":98,"max":98},"windowsProcessesPeak":8,"windowsHandlesPeak":4995,"privateMiB":3734.7},
+      {"name":"pkg6a3","n":18,"deviceMiB":3074,"gpuPercent":{"n":18,"p50":4,"p95":5,"max":5},"videoDecodePercent":{"n":18,"p50":97,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4980,"privateMiB":3713.4},
+      {"name":"pkg6b3","n":17,"deviceMiB":4252,"gpuPercent":{"n":17,"p50":4,"p95":17,"max":17},"videoDecodePercent":{"n":17,"p50":64,"p95":99,"max":99},"windowsProcessesPeak":8,"windowsHandlesPeak":4965,"privateMiB":5214.4}
+    ]
+  },
+  "stress": {
+    "control": {
+      "points": [
+        {"repeat":0,"n":22,"peakDeviceMiB":3123,"peakHandles":4939,"peakPrivateMiB":3659.4,"idleDeviceMiB":2766,"idleProcesses":8,"idleHandles":4765,"idlePrivateMiB":3232.1,"visibleAlternates":0},
+        {"repeat":1,"n":20,"peakDeviceMiB":2790,"peakHandles":4782,"peakPrivateMiB":3564.3,"idleDeviceMiB":2749,"idleProcesses":8,"idleHandles":4762,"idlePrivateMiB":3547.2,"visibleAlternates":0},
+        {"repeat":2,"n":20,"peakDeviceMiB":2783,"peakHandles":4787,"peakPrivateMiB":3545.8,"idleDeviceMiB":2751,"idleProcesses":8,"idleHandles":4762,"idlePrivateMiB":3503.8,"visibleAlternates":0}
+      ],
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "summary": {
+        "fast": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":876.6,"p95":895.1,"max":895.1},"targetMs":{"n":3,"p50":892.34,"p95":895.99,"max":895.99},"playing":null,"lag":null,"cut":null},
+        "reverse": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":362.7,"p95":364,"max":364},"targetMs":{"n":3,"p50":363.92,"p95":386.71,"max":386.71},"playing":null,"lag":null,"cut":null},
+        "turn": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":750.9,"p95":754.5,"max":754.5},"targetMs":{"n":3,"p50":752.01,"p95":762.52,"max":762.52},"playing":null,"lag":null,"cut":null},
+        "warm": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":780.4,"p95":781.5,"max":781.5},"targetMs":{"n":3,"p50":685.3,"p95":711.26,"max":711.26},"playing":{"n":9,"p50":792,"p95":844.06,"max":844.06},"lag":null,"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":1.76,"max":1.76},"releaseMs":{"n":3,"p50":17.2,"p95":21.4,"max":21.4},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":64.8,"p95":186.8,"max":186.8}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":778.2,"p95":781.2,"max":781.2},"targetMs":{"n":3,"p50":671.74,"p95":690.78,"max":690.78},"playing":{"n":9,"p50":779.38,"p95":798.88,"max":798.88},"lag":null,"cut":null}
+      },
+      "counts": [
+        ["fast",29,943.1,0,895.1,895.99,null,null],
+        ["reverse",25,961.4,0,364,386.71,null,null],
+        ["turn",38,902.8,0,750.9,762.52,null,null],
+        ["warm",15,456.8,0,781.5,711.26,null,[844.06,816.06,816.06]],
+        ["cut",2,566.8,1,21.4,0,186.8,null],
+        ["resume",16,426.3,0,778.2,690.78,null,[798.88,779.38,779.38]],
+        ["fast",39,890.4,0,876.6,879.73,null,null],
+        ["reverse",39,871.8,0,342.5,363.92,null,null],
+        ["turn",40,890.6,0,729.7,738.17,null,null],
+        ["warm",16,434.1,0,779.3,685.3,null,[831.3,792,792]],
+        ["cut",2,432.4,0,17.2,0,64.8,null],
+        ["resume",16,425.2,0,774,664.26,null,[781.76,762.26,762.26]],
+        ["fast",39,891.6,0,872.9,892.34,null,null],
+        ["reverse",39,876,0,362.7,359.68,null,null],
+        ["turn",40,900.9,0,754.5,752.01,null,null],
+        ["warm",16,430.8,0,780.4,610.78,null,[756.78,717.68,717.68]],
+        ["cut",2,417.7,0,15.5,0,49,null],
+        ["resume",16,425.8,0,781.2,671.74,null,[796.84,767.74,767.74]]
+      ]
+    },
+    "treatment": {
+      "points": [
+        {"repeat":0,"n":20,"peakDeviceMiB":4328,"peakHandles":4915,"peakPrivateMiB":5066.7,"idleDeviceMiB":2771,"idleProcesses":8,"idleHandles":4840,"idlePrivateMiB":3461.8,"visibleAlternates":0},
+        {"repeat":1,"n":18,"peakDeviceMiB":4415,"peakHandles":4869,"peakPrivateMiB":5452.6,"idleDeviceMiB":2766,"idleProcesses":8,"idleHandles":4849,"idlePrivateMiB":3705.7,"visibleAlternates":0},
+        {"repeat":2,"n":19,"peakDeviceMiB":4018,"peakHandles":4875,"peakPrivateMiB":4966.1,"idleDeviceMiB":2753,"idleProcesses":8,"idleHandles":4856,"idlePrivateMiB":3738.1,"visibleAlternates":0}
+      ],
+      "check": {"n":18,"stable":18,"stale":0,"overlap":0,"orphans":0,"missed":0,"afterCommit":0,"cuts":3,"crossed":0,"resumed":6,"backwards":0,"errors":0,"fallbacks":0},
+      "summary": {
+        "fast": {"counts":[21,13,17],"perSecond":{"n":3,"p50":18.98,"p95":22.46,"max":22.46},"releaseMs":{"n":3,"p50":29.1,"p95":40.8,"max":40.8},"targetMs":{"n":3,"p50":0,"p95":33.28,"max":33.28},"playing":null,"lag":{"n":3,"p50":100,"p95":100,"max":100},"cut":null},
+        "reverse": {"counts":[1,3,3],"perSecond":{"n":3,"p50":3.4,"p95":3.43,"max":3.43},"releaseMs":{"n":3,"p50":158.6,"p95":408.5,"max":408.5},"targetMs":{"n":3,"p50":133.62,"p95":403.38,"max":403.38},"playing":null,"lag":{"n":3,"p50":300,"p95":500,"max":500},"cut":null},
+        "turn": {"counts":[9,14,14],"perSecond":{"n":3,"p50":15.67,"p95":15.74,"max":15.74},"releaseMs":{"n":3,"p50":64.6,"p95":89.7,"max":89.7},"targetMs":{"n":3,"p50":37.05,"p95":72.87,"max":72.87},"playing":null,"lag":{"n":3,"p50":200,"p95":366.7,"max":366.7},"cut":null},
+        "warm": {"counts":[2,2,2],"perSecond":{"n":3,"p50":4.63,"p95":4.68,"max":4.68},"releaseMs":{"n":3,"p50":787.4,"p95":812,"max":812},"targetMs":{"n":3,"p50":56.77,"p95":59.95,"max":59.95},"playing":{"n":9,"p50":842.37,"p95":890.37,"max":890.37},"lag":{"n":3,"p50":900,"p95":900,"max":900},"cut":null},
+        "cut": {"counts":[1,0,0],"perSecond":{"n":3,"p50":0,"p95":2.03,"max":2.03},"releaseMs":{"n":3,"p50":14.9,"p95":15.5,"max":15.5},"targetMs":{"n":3,"p50":0,"p95":0,"max":0},"playing":null,"lag":{"n":1,"p50":0,"p95":0,"max":0},"cut":{"n":3,"p50":81.5,"p95":130.7,"max":130.7}},
+        "resume": {"counts":[0,0,0],"perSecond":{"n":3,"p50":0,"p95":0,"max":0},"releaseMs":{"n":3,"p50":777.6,"p95":783.6,"max":783.6},"targetMs":{"n":3,"p50":367.7,"p95":368.32,"max":368.32},"playing":{"n":9,"p50":1135.53,"p95":1174.73,"max":1174.73},"lag":null,"cut":null}
+      },
+      "counts": [
+        ["fast",27,934.9,21,40.8,33.28,null,null],
+        ["reverse",25,1085.6,1,408.5,403.38,null,null],
+        ["turn",28,949.1,9,89.7,72.87,null,null],
+        ["warm",12,493.3,2,787.4,44.25,null,[845.25,815.15,815.15]],
+        ["cut",2,491.8,1,13.7,0,130.7,null],
+        ["resume",16,423.5,0,777.6,364.63,null,[1174.73,1135.53,1135.53]],
+        ["fast",38,906.3,13,29.1,0,null,null],
+        ["reverse",39,881.1,3,158.6,133.62,null,null],
+        ["turn",40,889.3,14,64.6,37.05,null,null],
+        ["warm",16,426.9,2,778.3,59.95,null,[845.75,826.65,817.05]],
+        ["cut",2,419,0,15.5,0,60,null],
+        ["resume",16,424.7,0,783.6,367.7,null,[1169.9,1141.7,1131.5]],
+        ["fast",39,895.5,17,27.7,0,null,null],
+        ["reverse",39,875.2,3,127.7,111.5,null,null],
+        ["turn",40,893.6,14,27.9,12.97,null,null],
+        ["warm",16,432.2,2,812,56.77,null,[890.37,852.07,842.37]],
+        ["cut",2,445.2,0,14.9,0,81.5,null],
+        ["resume",16,417.8,0,770.8,368.32,null,[1173.92,1134.22,1134.22]]
+      ]
+    }
+  },
+  "validation": {
+    "typecheck": true,
+    "build": "Windows x64 unsigned Preview via desktop release",
+    "gpu": {"pass":31,"fail":0,"skipped":0},
+    "proxy": {"pass":51,"fail":0,"skipped":0},
+    "integration": {"pass":162,"fail":0,"skipped":1,"why":"pageframes.test.mjs thumbnail browser crash/restart uses ps and skips Windows"},
+    "followUp": {"pass":89,"fail":0,"skipped":0,"overlap":true},
+    "finalBuild": "pnpm build, pnpm typecheck, pnpm --filter @openfilm/desktop release --platform=win --arch=x64 --unsigned --preview",
+    "intermediate": "31+51+162 groups on first AVC integration, counts are not additive with 89 targeted final tests; second and third builds tested on hardware separately",
+    "excluded": "No signing, in-place install, multi-hour soak, NAS, timing of display scan-out, or new HDR fidelity comparison in this focused round."
+  },
+  "inputs": {
+    "checked": 201,
+    "rows": [
+      {"name":"a4test1","valid":[true,true,true]},
+      {"name":"a4test2","valid":[true,true,true]},
+      {"name":"a4test3","valid":[true,true,true]},
+      {"name":"a4test4","valid":[true,true,true]},
+      {"name":"burst4a","valid":[true,true,true]},
+      {"name":"burst4b","valid":[true,true,true]},
+      {"name":"burst5pa","valid":[true,true,true]},
+      {"name":"burst5pb","valid":[true,true,true]},
+      {"name":"burst6dev","valid":[true,true,true]},
+      {"name":"burst6pkg","valid":[true,true,true]},
+      {"name":"dev4a1","valid":[true,true,true]},
+      {"name":"dev4a2","valid":[true,true,true]},
+      {"name":"dev4a3","valid":[true,true,true]},
+      {"name":"dev4b1","valid":[true,true,true]},
+      {"name":"dev4b2","valid":[true,true,true]},
+      {"name":"dev4b3","valid":[true,true,true]},
+      {"name":"dev5a1","valid":[true,true,true]},
+      {"name":"dev5a2","valid":[true,true,true]},
+      {"name":"dev5a3","valid":[true,true,true]},
+      {"name":"dev5b1","valid":[true,true,true]},
+      {"name":"dev5b2","valid":[true,true,false]},
+      {"name":"dev5b3","valid":[true,true,true]},
+      {"name":"dev6a1","valid":[true,true,true]},
+      {"name":"dev6a2","valid":[true,true,true]},
+      {"name":"dev6a3","valid":[true,true,true]},
+      {"name":"dev6b1","valid":[true,true,true]},
+      {"name":"dev6b2","valid":[true,true,true]},
+      {"name":"dev6b3","valid":[true,true,true]},
+      {"name":"keep5burst","valid":[true,true,true]},
+      {"name":"keep5dev","valid":[true,true,true]},
+      {"name":"pkg4a1","valid":[true,true,true]},
+      {"name":"pkg4a2","valid":[true,true,true]},
+      {"name":"pkg4a3","valid":[true,true,true]},
+      {"name":"pkg4b1","valid":[true,true,true]},
+      {"name":"pkg4b2","valid":[true,true,true]},
+      {"name":"pkg4b3","valid":[true,true,true]},
+      {"name":"pkg5a1","valid":[true,true,true]},
+      {"name":"pkg5a2","valid":[true,true,true]},
+      {"name":"pkg5a3","valid":[true,true,true]},
+      {"name":"pkg5b1","valid":[true,true,true]},
+      {"name":"pkg5b2","valid":[true,true,true]},
+      {"name":"pkg5b3","valid":[true,true,true]},
+      {"name":"pkg6a1","valid":[true,true,true]},
+      {"name":"pkg6a2","valid":[true,true,true]},
+      {"name":"pkg6a3","valid":[true,true,true]},
+      {"name":"pkg6b1","valid":[true,true,true]},
+      {"name":"pkg6b2","valid":[true,true,true]},
+      {"name":"pkg6b3","valid":[true,true,true]},
+      {"name":"proxy5d","valid":[true,true,true]},
+      {"name":"proxy5p","valid":[true,true,true]},
+      {"name":"proxy6p","valid":[true,true,true]},
+      {"name":"px1","valid":[true,true,true]},
+      {"name":"px5dev","valid":[true,true,true]},
+      {"name":"px5pack","valid":[true,true,true]},
+      {"name":"px6dev","valid":[true,true,true]},
+      {"name":"px6pack","valid":[true,true,true]},
+      {"name":"read5burst","valid":[true,true,true]},
+      {"name":"read5dev","valid":[true,true,true]},
+      {"name":"s5-ob1","valid":[true,true,true]},
+      {"name":"s5-pb1","valid":[true,true,true]},
+      {"name":"s6-ob1","valid":[true,true,true]},
+      {"name":"s6-pb1","valid":[true,true,true]},
+      {"name":"wait5burst","valid":[true,true,true]},
+      {"name":"wait5dev","valid":[true,true,true]},
+      {"name":"bg-closed","valid":[true,true,true]},
+      {"name":"bg-installed","valid":[true,true,true]},
+      {"name":"bg-delivered","valid":[true,true,true]}
+    ],
+    "missing": [],
+    "damagedCopy": {
+      "sample": "dev5b2",
+      "matchedLength": 47321459,
+      "changedByteOffset": 2828254,
+      "original": 40,
+      "actual": 56,
+      "packet": 18,
+      "ptsUs": 666667,
+      "warning": "FFmpeg 9.0.2 software decoder reported corrupt decoded frame (exit 0)",
+      "excluded": ["dev5b2","dev5a2"],
+      "attempts": {"damage5":"timeline not visible within 25 s during dev rebuild, excluded","damage6":"old packaged HTML control, copied damaged file intentionally, hashes checked pre and post; excluded"},
+      "refVsDamaged": [
+        {"a":"dev5a2","b":"damage6","kind":"fast","target":6266.7,"alt":0,"pixels":252967,"diff":62949,"over4":33016,"max":173,"psnr":27.79},
+        {"a":"dev5a2","b":"damage6","kind":"reverse","target":2400,"alt":0,"pixels":252967,"diff":71656,"over4":36632,"max":255,"psnr":25.32},
+        {"a":"dev5a2","b":"damage6","kind":"turn","target":5266.7,"alt":0,"pixels":252967,"diff":65233,"over4":33453,"max":244,"psnr":29.96},
+        {"a":"dev5a2","b":"damage6","kind":"warm","target":5600,"alt":0,"pixels":252967,"diff":64302,"over4":32997,"max":206,"psnr":28.05},
+        {"a":"dev5a2","b":"damage6","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}
+      ],
+      "oldVsNewDamaged": [{"a":"damage6","b":"dev5b2","kind":"fast","target":6266.7,"alt":3,"pixels":252967,"diff":68976,"over4":33353,"max":174,"psnr":27.78},{"a":"damage6","b":"dev5b2","kind":"reverse","target":2400,"alt":3,"pixels":252967,"diff":10577,"over4":0,"max":2,"psnr":66.03},{"a":"damage6","b":"dev5b2","kind":"turn","target":5266.7,"alt":3,"pixels":252967,"diff":2209,"over4":0,"max":1,"psnr":73.1},{"a":"damage6","b":"dev5b2","kind":"cut","target":233.3,"alt":0,"pixels":252967,"diff":0,"over4":0,"max":0,"psnr":"inf"}]
+    },
+    "checkedBeforeAndAfter": {"burst6dev":true,"burst6pkg":true,"damage6":true,"dev6a1":true,"dev6a2":true,"dev6a3":true,"dev6b1":true,"dev6b2":true,"dev6b3":true,"pkg6a1":true,"pkg6a2":true,"pkg6a3":true,"pkg6b1":true,"pkg6b2":true,"pkg6b3":true,"proxy6p":true}
+  },
+  "packageSourceVerification": {"plugins/film/lib/avc-preview.mjs":true,"plugins/film/lib/avc-preview-index.mjs":true,"plugins/film/lib/hevc-preview.mjs":true,"plugins/film/lib/hevc-preview-playback.mjs":true,"plugins/film/lib/host.mjs":true,"plugins/film/lib/timeline.mjs":true,"plugins/film/server/bridge.js":true,"plugins/film/server/pageframes.mjs":true,"plugins/film/server.mjs":true,"packages/openfilm/studio/server/pages.mjs":true,"packages/openfilm/studio/server/server.mjs":true},
+  "movies": {
+    "s5-ob1": {
+      "streams": [{"pos":9000,"at":0,"fps":30.02,"cbFps":24.97,"drops":0,"total":271,"latency":191.2,"w":2160,"same":true},{"pos":9000,"at":0,"fps":29.92,"cbFps":25.89,"drops":0,"total":271,"latency":163.2,"w":2160,"same":true},{"pos":9000,"at":0,"fps":29.92,"cbFps":26,"drops":0,"total":271,"latency":162.9,"w":2160,"same":true}],
+      "frames": 813,
+      "drops": 0,
+      "fps": 29.92,
+      "cbFps": 25.89,
+      "perStep": {"same":691,"omitted":0,"over":0,"coalesced":116,"pairs":691},
+      "activeGPU": {"gpu":[5.41,6],"enc":[13.18,18],"dec":[17,21],"vramMiB":[2577.82,2609],"watts":[17.96,24.25]},
+      "seek": [{"target":3700,"correct":true,"observedMs":436.9,"pts":[3700,3700,3700]},{"target":7200,"correct":true,"observedMs":243.7,"pts":[7200,7200,7200]},{"target":1633,"correct":true,"observedMs":238.4,"pts":[1633.3,1633.3,1633.3]}],
+      "decoder": ["D3D11VideoDecoder"],
+      "status": "done",
+      "encoder": "h264_nvenc",
+      "cudaFrames": 330,
+      "seconds": 8,
+      "hash": "00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"
+    },
+    "s5-pb1": {
+      "streams": [{"pos":9000,"at":0,"fps":29.99,"cbFps":26.27,"drops":0,"total":270,"latency":168.2,"w":720,"same":true},{"pos":9000,"at":0,"fps":29.94,"cbFps":26.4,"drops":0,"total":271,"latency":139.4,"w":720,"same":true},{"pos":9000,"at":0,"fps":29.94,"cbFps":26.29,"drops":0,"total":271,"latency":139.5,"w":720,"same":true}],
+      "frames": 812,
+      "drops": 0,
+      "fps": 29.94,
+      "cbFps": 26.29,
+      "perStep": {"same":708,"omitted":0,"over":0,"coalesced":98,"pairs":708},
+      "activeGPU": {"gpu":[12.61,36],"enc":[15.78,25],"dec":[3.17,12],"vramMiB":[2115.61,2141],"watts":[16.99,29.6]},
+      "seek": [{"target":3700,"correct":true,"observedMs":32.6,"pts":[3700,3700,3700]},{"target":7200,"correct":true,"observedMs":32.2,"pts":[7200,7200,7200]},{"target":1633,"correct":true,"observedMs":32.7,"pts":[1633.3,1633.3,1633.3]}],
+      "decoder": ["D3D11VideoDecoder"],
+      "status": "done",
+      "encoder": "h264_nvenc",
+      "cudaFrames": 330,
+      "seconds": 7.7,
+      "hash": "00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"
+    },
+    "s6-ob1": {
+      "streams": [{"pos":8966.667,"at":0,"fps":30.01,"cbFps":25.5,"drops":0,"total":270,"latency":219.5,"w":2160,"same":true},{"pos":8966.667,"at":0,"fps":29.91,"cbFps":25.2,"drops":0,"total":270,"latency":190.9,"w":2160,"same":true},{"pos":8966.667,"at":0,"fps":29.91,"cbFps":25.31,"drops":0,"total":270,"latency":191.1,"w":2160,"same":true}],
+      "frames": 810,
+      "drops": 0,
+      "fps": 29.91,
+      "cbFps": 25.31,
+      "perStep": {"same":681,"omitted":0,"over":0,"coalesced":123,"pairs":681},
+      "activeGPU": {"gpu":[5.12,6],"enc":[11.94,17],"dec":[19.18,28],"vramMiB":[2700.12,2727],"watts":[19.21,26.38]},
+      "seek": [{"target":3700,"correct":true,"observedMs":463.2,"pts":[3700,3700,3700]},{"target":7200,"correct":true,"observedMs":305.4,"pts":[7200,7200,7200]},{"target":1633,"correct":true,"observedMs":264.6,"pts":[1633.3,1633.3,1633.3]}],
+      "decoder": ["D3D11VideoDecoder"],
+      "status": "done",
+      "encoder": "h264_nvenc",
+      "cudaFrames": 330,
+      "seconds": 7.4,
+      "hash": "00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"
+    },
+    "s6-pb1": {
+      "streams": [{"pos":9000,"at":0,"fps":29.98,"cbFps":23.11,"drops":0,"total":270,"latency":176.8,"w":720,"same":true},{"pos":9000,"at":0,"fps":29.94,"cbFps":22.99,"drops":0,"total":270,"latency":148.6,"w":720,"same":true},{"pos":9000,"at":0,"fps":29.94,"cbFps":22.99,"drops":0,"total":270,"latency":148.4,"w":720,"same":true}],
+      "frames": 810,
+      "drops": 0,
+      "fps": 29.94,
+      "cbFps": 22.99,
+      "perStep": {"same":618,"omitted":0,"over":0,"coalesced":185,"pairs":618},
+      "activeGPU": {"gpu":[10.18,38],"enc":[14.71,25],"dec":[3.35,14],"vramMiB":[2099.65,2142],"watts":[17.72,30.95]},
+      "seek": [{"target":3700,"correct":true,"observedMs":32.6,"pts":[3700,3700,3700]},{"target":7200,"correct":true,"observedMs":30.6,"pts":[7200,7200,7200]},{"target":1633,"correct":true,"observedMs":28.9,"pts":[1633.3,1633.3,1633.3]}],
+      "decoder": ["D3D11VideoDecoder"],
+      "status": "done",
+      "encoder": "h264_nvenc",
+      "cudaFrames": 330,
+      "seconds": 7,
+      "hash": "00f77acf0ae0ee9c60961e85e1263b9f2c1f77da9da2f3ea45467fc40fb110e5"
+    }
+  },
+  "finalStress": [{"i":0,"n":20,"peakDeviceMiB":4314,"idleDeviceMiB":2892,"idleHandles":4900,"idlePrivateMiB":3675.9,"idleProcesses":8,"visibleAlternates":0},{"i":1,"n":18,"peakDeviceMiB":4549,"idleDeviceMiB":2890,"idleHandles":4924,"idlePrivateMiB":3538.8,"idleProcesses":8,"visibleAlternates":0},{"i":2,"n":18,"peakDeviceMiB":3741,"idleDeviceMiB":2892,"idleHandles":4880,"idlePrivateMiB":3629.6,"idleProcesses":8,"visibleAlternates":0}]
+}

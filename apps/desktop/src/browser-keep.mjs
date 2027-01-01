@@ -89,7 +89,7 @@ export async function cutOut(images, shots, { x, y, w, h, wide, long }) {
   return { bytes: images.createFromBitmap(whole, { width, height }).toJPEG(90), small: small(screen) };
 }
 
-/** What the person chose of it, kept in a file: the folders things go to, and whether a picture under the pointer has a button. @param {string} file @param {(line: string) => void} [log] */
+/** What the person chose of it, kept in a file: where things go, and whether a picture under the pointer has a button. @param {string} file @param {(line: string) => void} [log] */
 export function keepSettings(file, log = () => {}) {
   let now = settingsOf((() => { try { return JSON.parse(readFileSync(file, 'utf8')); } catch { return null; } })());
   return {
@@ -121,6 +121,7 @@ export function keepSettings(file, log = () => {}) {
 export const keepingOf = ({ page, images, settings, language, dark, library, picture, open, follow, now }) => pageKeeping({
   run: inPage(page),
   ask: library.ask,
+  boards: true,
   picture,
   shoot: async () => { if (page.isDestroyed()) return null; const shot = await page.capturePage().catch(() => null); return shot && !shot.isEmpty() ? shot : null; },
   cut: (shots, box) => cutOut(images, shots, box),

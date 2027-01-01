@@ -17,7 +17,12 @@
 .fresh:hover { color: var(--text); }
 .name { overflow: hidden; max-width: 100%; margin-top: 7px; padding: 0 3px; color: color-mix(in srgb, var(--text) 93%, transparent); font-size: 13px; line-height: 20px; text-align: center; text-overflow: ellipsis; white-space: nowrap; }
 .naming { margin-top: 7px; font-size: 13px; line-height: 20px; text-align: center; }
-.export { display: flex; align-items: center; gap: 6px; height: 28px; margin-right: -18px; padding: 0 10px; border-radius: 6px; color: color-mix(in srgb, var(--text) 88%, transparent); font-size: 12.5px; white-space: nowrap; }
+.export, .addMedia { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px; color: color-mix(in srgb, var(--text) 88%, transparent); font-size: 12.5px; white-space: nowrap; }
+.addMedia { background: var(--bg-hover); font-weight: 500; color: var(--text); }
+.addMedia:is(:hover, [aria-expanded='true']) { background: var(--bg-pressed); }
+@container library-page (min-width: 700px) and (max-width: 750px) { .addMedia span { display: none; } }
+@container library-page (max-width: 640px) { .addMedia span { display: none; } }
+:global([data-film-library]) .addMedia span { display: none; }
 .export:is(:hover, [aria-expanded='true']):not(:disabled) { background: var(--bg-hover); color: var(--text); }
 .export:disabled { opacity: .4; }
 .unsaved { margin-right: 8px; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
@@ -27,9 +32,19 @@
 .veil { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; background: rgba(0, 0, 0, .42); }
 .pick { display: flex; flex-direction: column; overflow: hidden; width: min(880px, calc(100vw - 48px)); height: min(640px, calc(100vh - 64px)); border-radius: 14px; background: var(--bg-panel); box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent), 0 24px 64px rgba(0, 0, 0, .4); color: var(--text); font-size: 13px; }
 .pick header { display: flex; flex: none; align-items: center; gap: 16px; padding: 14px 14px 12px 20px; }
+@media (min-width: 928px) { .pick[data-few] { height: min(350px, calc(100vh - 64px)); } }
 .pick header b { flex: 1; font-size: 15px; font-weight: 600; line-height: 22px; }
-.pick header input { width: 220px; height: 32px; padding: 0 11px; border-radius: 7px; background: var(--bg-field); color: var(--text); outline: none; }
-.pick header input::placeholder { color: var(--text-muted); }
+.sources { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; padding: 0 20px 14px; color: var(--text-muted); }
+.sources :is(button, label) { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: 7px; font-size: 12.5px; }
+.sources .folder { flex: none; max-width: 260px; border: 0; background: none; color: inherit; }
+.sources .folder:focus-visible { box-shadow: var(--ring); }
+.sources .folder > span:first-child { color: inherit; }
+.sources button:is(:hover, [aria-expanded=true]) { background: var(--bg-hover); color: var(--text); }
+.sources button:is([aria-pressed=true], [data-active]) { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
+.sources label:focus-within { box-shadow: var(--ring); }
+.search { margin-left: auto; background: var(--bg-field); }
+.search input { width: clamp(104px, 18vw, 182px); color: var(--text); outline: none; }
+.search input::placeholder { color: var(--text-muted); }
 .pick header button { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
 .pick header button:hover { background: var(--bg-hover); color: var(--text); }
 .tiles { flex: 1; min-height: 0; padding: 4px 20px 20px; overflow-y: auto; }
@@ -40,6 +55,7 @@
 .tiles button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg-panel), 0 0 0 4px color-mix(in srgb, var(--text) 94%, var(--bg-panel)); }
 .tiles i { inset: 7px 7px auto auto !important; display: none; place-items: center; width: 18px !important; height: 18px !important; border-radius: 50%; background: #fff; color: #111; }
 .tiles button[aria-pressed='true'] i { display: grid; }
+.tiles button > small { display: flex; align-items: center; gap: 4px; inset: auto auto 6px 6px; width: auto; height: 18px; padding: 0 5px; border-radius: 4px; background: rgb(0 0 0 / 62%); color: white; font-size: 11px; font-variant-numeric: tabular-nums; }
 .tiles p { grid-column: 1 / -1; margin: 120px 0 0; color: var(--text-muted); text-align: center; }
 .pick footer { display: flex; flex: none; justify-content: flex-end; gap: 8px; padding: 12px 16px; border-top: 1px solid color-mix(in srgb, var(--text) 8%, transparent); }
 .pick footer button { height: 32px; padding: 0 14px; border-radius: 8px; background: var(--bg-field); font-weight: 500; }

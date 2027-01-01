@@ -4,10 +4,11 @@
    (FilmPage BESIDE_MIN). In the window's own shades; the film and the pictures carry the colour. */
 
 .page { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; --page-bar: 1; scrollbar-width: none; container-type: size; }
-.layout { width: 100%; }
-.layout[data-beside] { display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 30cqw, 400px); align-items: start; min-height: 100cqh; }
+.layout { width: 100%; --main-max: calc(max(640px, (100cqh - 168px) * 16 / 9) + 48px); }
+/* Keep the 24px gap even when the window height limits the player's width. */
+.layout[data-beside] { display: grid; grid-template-columns: minmax(0, var(--main-max)) clamp(320px, 30cqw, 400px); justify-content: center; align-items: start; min-height: 100cqh; }
 .main { min-width: 0; }
-.body { width: 100%; max-width: calc(max(640px, (100cqh - 168px) * 16 / 9) + 48px); margin-inline: auto; padding: 24px 24px 80px; }
+.body { width: 100%; max-width: var(--main-max); margin-inline: auto; padding: 24px 24px 80px; }
 @container (max-width: 640px) { .body { padding-inline: 16px; } }
 
 .back { display: inline-flex; align-items: center; gap: 4px; height: 30px; margin: 0 0 14px -8px; padding: 0 10px 0 6px; border-radius: 8px; color: var(--text-muted); font-size: 13px; font-weight: 500; }
@@ -57,16 +58,14 @@
 .start > .pill:not(:first-child) { width: 36px; padding: 0 4px 0 0; border-start-start-radius: 0; border-end-start-radius: 0; box-shadow: inset 1px 0 color-mix(in srgb, var(--on-primary, var(--bg-app)) 18%, transparent); }
 .liked { color: var(--like); }
 
-/* ---- what it is, in one card: when and its facts, its words, two lines of them until unfolded, its chips, its 说明 */
+/* ---- what it is, in one card: when and its facts, then what is said of it in one fold: its words, its chips, its 说明 */
 .about { margin-top: 14px; padding: 14px 16px; border-radius: 12px; background: var(--bg-field); color: var(--text); }
-/* its 说明 folded with more under it: the whole card opens it */
+/* folded with more under it: the whole card opens it */
 .about[data-shut] { cursor: pointer; transition: background .15s ease; }
 .about[data-shut]:hover { background: var(--bg-hover); }
-.words { display: flex; align-items: flex-end; gap: 16px; margin-top: 6px; }
-.description { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: 14.5px; line-height: 25px; white-space: pre-line; overflow-wrap: anywhere; }
-.description[data-folded] { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.unfold { display: inline-flex; flex: none; align-items: center; gap: 2px; color: var(--text); font-size: 13px; font-weight: 500; line-height: 25px; }
-.unfold:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* folded: its first nine lines or so, the last of them fading (more than before, River 2026-12-06: "默认显示行数可以再多一些") */
+.told[data-folded] { max-height: 240px; overflow: clip; -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent); mask-image: linear-gradient(to bottom, #000 calc(100% - 72px), transparent); }
+.description { margin: 6px 0 0; color: var(--text); font-size: 14.5px; line-height: 25px; white-space: pre-line; overflow-wrap: anywhere; }
 .facts { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; color: var(--text-muted); font-size: 13.5px; line-height: 20px; }
 .facts b { color: var(--text); font-weight: 600; }
 /* a tag, in the description where it was written or under it: the way to the films with it */
@@ -85,8 +84,8 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 .readmeLanguages button[aria-pressed='true'] { background: var(--text); color: var(--bg-app); font-weight: 600; }
 .toggle { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; padding: 2px 0; color: var(--text); font-size: 13.5px; font-weight: 600; }
 .toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
-.readme { position: relative; margin-top: 14px; }
-/* the article it goes with (lib/film-readme), its card over the rest of the 说明, in sight folded or not */
+.readme { margin-top: 14px; }
+/* the article it goes with (lib/film-readme), its card under what is said of it, in sight folded or not */
 .readmeArticle { max-width: 560px; margin-top: 14px; cursor: auto; }
 /* its 说明 while it is read the first time: three still lines where its words will be */
 /* seen only once the reading takes a moment (a kept one comes at once), its place held from the first */
@@ -96,8 +95,6 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 .readmeReading i:nth-child(1) { width: 92%; }
 .readmeReading i:nth-child(2) { width: 84%; }
 .readmeReading i:nth-child(3) { width: 58%; }
-/* folded: its first nine lines or so, the last of them fading (more than before, River 2026-12-06: "默认显示行数可以再多一些") */
-.readme[data-folded] { max-height: 240px; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 60%, transparent); mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .readme [data-article-body] { max-width: none; font-size: 14.5px; line-height: 1.8; }
 .readme [data-article-body] > :first-child { margin-top: 0; }
 .readme [data-article-body] h2 { margin-top: 1.8em; font-size: 18px; }
@@ -108,7 +105,7 @@ button.model:hover { background: color-mix(in srgb, var(--text) 14%, transparent
 
 /* ---- the right side: as tall as the page and staying, whose it is, then what people said (WorkComments `side`), or its
    chapters while they are open */
-.side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100cqh; padding: 24px 24px 0; }
+.side { position: sticky; top: 0; display: flex; flex-direction: column; height: 100cqh; padding: 24px 24px 0 0; }
 .talk { display: flex; flex: 1; flex-direction: column; min-height: 0; margin-top: 24px; }
 .talk[hidden], .talk:empty { display: none; }
 

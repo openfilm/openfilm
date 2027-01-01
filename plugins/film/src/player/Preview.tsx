@@ -40,6 +40,8 @@ export type Target = {
 export type PreviewHandle = {
   /** Show the still moment t (the film stops playing). */
   seek(t: number): void;
+  /** True while an unresolved seek or a continuous drag is waiting for a picture. */
+  waitingForSeek?(): boolean;
   /** Follow a drag or hover (the film stops playing), without waiting for cold chapters. */
   scrub(t: number): void;
   /** Cue a frame before starting sound, sharing a seek already made to the same moment. */
@@ -177,7 +179,9 @@ const RESCALE_MS = 600;
 const HOLD_POLL_MS = 100;
 /** A cold page can need several seconds to load its own images, fonts and videos. */
 const PLAY_CUE_MS = 12_000;
-type StillSeek = { key: number; t: number; seq: number; scrub: boolean; drawn?: boolean; playerCue?: boolean; finish?: (ready?: boolean | null) => void };
+// Match the bridge's drawing deadline. A lost reply must not throttle an entire export.
+const SEEK_WAIT_MS = 1000;
+type StillSeek = { key: number; t: number; seq: number; scrub: boolean; since: number; requested: number; drawn?: boolean; playerCue?: boolean; finish?: (ready?: boolean | null) => void };
 
 export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folder, stage, time, fps, onInfo, onKey, onError, onPlayed, onSpans, onUndecoded, onShown, waiting = false, filmUnavailable = false, managed = false, revision, onRevisionNeeded, alsoAt, fill = false, children }, ref) {
   const t = useT();
@@ -261,7 +265,9 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
     pausedPicture.current = null;
     had?.finish?.();
     if (key == null) { stillSeek.current = null; return null; }
-    const request: StillSeek = { key, t, seq: ++seq.current, scrub };
+    const requested = performance.now();
+    const since = had?.key === key && !had.drawn && requested - had.requested < SEEK_WAIT_MS ? had.since : requested;
+    const request: StillSeek = { key, t, seq: ++seq.current, scrub, since, requested };
     stillSeek.current = request;
     post(key, { type: 'seek', t, seq: request.seq, ...(scrub ? { scrub } : {}) });
     return request;
@@ -327,10 +333,19 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
 
   useImperativeHandle(ref, () => ({
     seek(t) { requestSeek(t); },
+    waitingForSeek() {
+      const seek = stillSeek.current;
+      if (!seek || seek.key !== shownRef.current?.key || seek.drawn || failedRef.current) return false;
+      const now = performance.now();
+      return now - seek.since >= 120 && now - seek.requested < SEEK_WAIT_MS;
+    },
     scrub(t) { requestSeek(t, true); },
     async cue(t) {
       const request = requestSeek(t);
       if (!request) return true;
+      // An unfinished scrub may be decoding the very prefix the player
+      // needs for playback. Let the exact seek go straight to its player.
+      if (!request.drawn) post(request.key, { type: 'play-intent', seq: request.seq });
       const ready = request.drawn || await new Promise<boolean | null>((resolve) => {
         request.finish?.();
         const finish = (ready: boolean | null = null) => {
@@ -648,7 +663,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         /* playing on it: told the line again, on its clock as now read */
         if (line.current && key === shownRef.current?.key) tellPlay(key);
       } else if (m.type === 'seeked' || m.type === 'seek-ready') {
-        if (m.drawn !== false && Number(m.drew) > (updateDrawn.current.get(key) ?? 0)) {
+        if (!m.partial && m.drawn !== false && Number(m.drew) > (updateDrawn.current.get(key) ?? 0)) {
           updateDrawn.current.set(key, Number(m.drew));
           askDrawn();
         }

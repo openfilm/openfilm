@@ -8,7 +8,42 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { ENGINE_CHROMIUM } from 'openfilm/engine';
+import { ENGINE_CHROMIUM, engineFeatures, engineSwitches } from 'openfilm/engine';
+import { configureEngine } from './engine.mjs';
+
+function switches(platform, enabled = '', disabled = '') {
+  const values = new Map([['enable-features', enabled], ['disable-features', disabled]]);
+  configureEngine({
+    appendSwitch(name, value) { values.set(name, value); },
+    getSwitchValue(name) { return values.get(name) || ''; },
+  }, platform);
+  for (const [name, value] of engineSwitches(platform)) assert.deepEqual(values.get(name), value);
+  return Object.fromEntries(values);
+}
+
+test('the Windows preview leaves presentation synchronized and lets the video clock pace frames', () => {
+  const args = switches('win32', 'Enabled', 'Existing');
+  assert.equal(args['enable-features'], 'Enabled');
+  assert.equal(args['disable-features'], 'Existing,OnBeginFrameThrottleVideo');
+  for (const flag of ['disable-gpu-vsync', 'disable-direct-composition', 'disable-frame-rate-limit']) {
+    assert.ok(!(flag in args));
+  }
+});
+
+test('the video cadence feature respects explicit choices, including field trials', () => {
+  for (const name of ['OnBeginFrameThrottleVideo', 'OnBeginFrameThrottleVideo:arg/1', 'OnBeginFrameThrottleVideo<Trial']) {
+    assert.equal(switches('win32', 'A,' + name, 'B')['disable-features'], 'B');
+    assert.equal(switches('win32', 'A', name)['disable-features'], name);
+  }
+});
+
+test('other platforms keep the shared engine feature list', () => {
+  for (const platform of ['darwin', 'linux']) {
+    const args = switches(platform, 'Existing', 'Disabled');
+    assert.equal(args['enable-features'], ['Existing', ...engineFeatures(platform)].join(','));
+    assert.equal(args['disable-features'], 'Disabled');
+  }
+});
 
 const require = createRequire(import.meta.url);
 const major = (/** @type {string} */ version) => Number(version.split('.')[0]);

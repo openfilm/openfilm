@@ -11,7 +11,8 @@
  */
 
 import React from 'react';
-import { BookOpenText, Brackets, Clock3, Loader2, MousePointer2, Paperclip } from 'lucide-react';
+import { TOOL_ICONS } from 'openfilm/studio-ui/components/tool-kind-icons.ts';
+import { Brackets, Clock3, Loader2, MousePointer2, Paperclip } from 'lucide-react';
 import { markOf } from 'openfilm/studio-ui/lib/marks.ts';
 import { linkOfCommand, parseLink } from 'openfilm/studio-ui/lib/links.ts';
 import {
@@ -40,7 +41,7 @@ export const PILL_ICON: Record<PromptReferenceKind, React.ComponentType<{ size?:
   file: Paperclip,
   /* A skill: the Library's mark for skills (its side's Skills, Studio's feature-kinds), wherever the chat shows one: the
      add menu, the `/` menu, its pill. Other pills point at things; this one points at a way of working. */
-  skill: BookOpenText,
+  skill: TOOL_ICONS.skill,
 };
 
 /**

@@ -142,6 +142,13 @@ export function flagField(props, key) {
   return matched[0];
 }
 
+/**
+ * Only built-in actions that declare this switch can opt out of Studio's edit notes.
+ * Third-party plugins may use the same field name for other purposes.
+ * @param {Action} action
+ */
+export const offersNoStudio = (action) => action.own && action.input.properties?.noStudio?.type === 'boolean';
+
 /** The words a switch is turned on or off with (`--full false`); any other after it is not its value. */
 const YES = /^(true|yes|on|1)$/i, NO = /^(false|no|off|0)$/i;
 
@@ -209,7 +216,10 @@ export function inputFromWords(action, words, { cwd = process.cwd(), stdin = () 
        with no value (`--fresh`, `--force`) */
     const next = words[i + 1];
     const alone = next === undefined || next.startsWith('--');
-    if (inline === undefined && (typeOf(field) === 'boolean' ? alone || !(YES.test(next) || NO.test(next)) : alone && !(field in props))) { input[field] = true; continue; }
+    /* In `--no-studio 0` the 0 is a time. Use =0 or =1 for an explicit numeric switch value.
+       Existing switches still accept a separate 0 or 1, including `--apply 0`. */
+    const numericTarget = field === 'noStudio' && offersNoStudio(action) && (next === '0' || next === '1');
+    if (inline === undefined && (typeOf(field) === 'boolean' ? alone || numericTarget || !(YES.test(next) || NO.test(next)) : alone && !(field in props))) { input[field] = true; continue; }
     const text = inline ?? words[++i];
     if (text === undefined) throw new InputError(`--${key} needs a value`);
     /* a field its schema leaves open, given twice or more: each, in a list (the media's get takes `--image` so) */
@@ -271,10 +281,7 @@ async function requestAction(action, input, project, say, signal) {
 export async function runAction(action, input, { project = null, cwd = process.cwd(), run = 'openfilm', say = (line) => console.error(line), confirmed = false, apart = false, agentSession, signal } = {}) {
   const problems = inputProblems(action, input ?? {});
   if (problems.length) return { ok: false, usage: true, lines: problems.map((p) => `${action.id}: ${p}`) };
-  // In an isolated shell, let Studio dispatch built-in project actions (including renderers
-  // that need a local server). App-only tools keep their own per-session door in the CLI.
-  const hosted = process.env.OPENFILM_STUDIO_SESSION && project && action.own && !action.where;
-  if (!apart && whereNow() === 'app' && (hosted || externalAction(action))) return requestAction(action, input, project, say, signal);
+  if (externalAction(action) && !apart && whereNow() === 'app') return requestAction(action, input, project, say, signal);
   if (externalAction(action) && !confirmed) {
     return { ok: false, usage: true, lines: [`${action.id} ${action.effects === 'spend' ? 'costs money: it runs once the person says so (confirmed).' : 'sends something out: it runs once that is said to be meant (confirmed).'}`] };
   }

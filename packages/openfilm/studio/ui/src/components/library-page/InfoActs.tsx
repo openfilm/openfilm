@@ -1,7 +1,4 @@
-/**
- * What is done with what is picked, at the foot of what is known of it, the same for every kind: into a film first, kept
- * among one's own, all the rest behind one mark; files out of the library too, copied into a folder of one's own.
- */
+/** File tools beside the inspector title, project and export actions at its foot. */
 import * as React from 'react';
 import { Check, Ellipsis, Heart, Pause, Play, Plus, Upload } from 'lucide-react';
 import { useT } from '@/i18n';
@@ -23,23 +20,46 @@ import { hasStrip, Strip } from './strip';
 import { isHeard, materialOf, type Thing, type ThingOf } from './things';
 import { fillIn } from './words';
 
-/** What is done with what is picked, always in one place: the one main thing, then the rest as marks, the last of them for all there is. */
-export function InfoActs({ things }: { things: readonly Thing[] }) {
+export function FileTools({ things }: { things: readonly Thing[] }) {
   const words = useSpaceText();
-  const files = things.filter((thing): thing is ThingOf<'file'> => thing.kind === 'file');
-  const own = files.length === things.length;
-  const paths = React.useMemo(() => files.map(({ file }) => file.path), [things]); // eslint-disable-line react-hooks/exhaustive-deps
-  const making = things.some((thing) => thing.kind === 'skill' || (thing.kind === 'item' && thing.item.cat === 'template'));
+  return <header data-library-acts="" role="toolbar" aria-label={words('fileDetails')}>
+    <b>{words('fileDetails')}</b>
+    <Actions things={things} filePanel />
+  </header>;
+}
+
+function Actions({ things, filePanel = false }: { things: readonly Thing[]; filePanel?: boolean }) {
+  const words = useSpaceText();
   const more = words('more');
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const open = menuCell.part(menu => menu?.trigger === trigger);
+  const pictures = things.every(thing => thing.kind === 'file') && things.some(({ file }) => isPicture(file));
+  return <>
+    <Keep things={things} />
+    {pictures ? <ToBoard things={things} /> : null}
+    {filePanel && <span className={css.toolDivider} aria-hidden />}
+    <button ref={trigger} type="button" className={css.act} aria-label={more} title={more} aria-haspopup="menu" aria-expanded={open} data-library-info-more=""
+      onClick={(event) => {
+        const box = event.currentTarget.getBoundingClientRect();
+        menuCell.set(open ? null : { x: box.right, y: box.bottom + 6, top: box.top - 6, things, of: event.currentTarget.closest('[data-library-info]'), end: true, trigger, filePanel });
+      }}><Ellipsis size={16} strokeWidth={1.7} aria-hidden /></button>
+  </>;
+}
+
+export function InfoActs({ things, filePanel }: { things: readonly Thing[]; filePanel: boolean }) {
+  const paths = React.useMemo(() => things.every(thing => thing.kind === 'file') ? things.map(({ file }) => file.path) : [], [things]);
+  if (filePanel) return <div className={css.fileFoot}>
+    <Export paths={paths} />
+    <Put things={things} filePanel />
+  </div>;
+  const making = things.some((thing) => thing.kind === 'skill' || (thing.kind === 'item' && thing.item.cat === 'template'));
   return (
     <div className={css.foot}>
       <div className={css.acts} data-library-acts="" role="toolbar">
         {making ? <Make things={things} /> : <Put things={things} />}
-        <Keep things={things} />
-        {own && files.some(({ file }) => isPicture(file)) ? <ToBoard things={files} /> : null}
-        <button type="button" className={css.act} aria-label={more} title={more} aria-haspopup="menu" data-library-info-more="" onClick={(event) => { const box = event.currentTarget.getBoundingClientRect(); menuCell.set({ x: box.right, y: box.bottom + 6, top: box.top - 6, things, of: event.currentTarget.closest('[data-library-info]'), end: true }); }}><Ellipsis size={16} strokeWidth={1.7} aria-hidden /></button>
+        <Actions things={things} />
       </div>
-      {own ? <Export paths={paths} /> : null}
+      <Export paths={paths} />
     </div>
   );
 }
@@ -61,11 +81,12 @@ function Keep({ things }: { things: readonly Thing[] }) {
 function ToBoard({ things }: { things: readonly ThingOf<'file'>[] }) {
   const words = useBoardText();
   const boards = useBoards();
+  const trigger = React.useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
   return <>
-    <button type="button" className={css.act} aria-label={words('putIn')} title={words('putIn')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-to-board=""
-      onClick={(event) => { const { left, bottom } = event.currentTarget.getBoundingClientRect(); setMenu({ x: left, y: bottom + 6 }); }}><ColumnMark name="board" /></button>
-    {menu ? <ContextMenu x={menu.x} y={menu.y} items={boardEntries(things.map(({ file }) => file), boards ?? [])} onClose={() => setMenu(null)} /> : null}
+    <button ref={trigger} type="button" className={css.act} aria-label={words('putIn')} title={words('putIn')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-library-to-board=""
+      onClick={(event) => { const { right, bottom } = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: right, y: bottom + 6 }); }}><ColumnMark name="board" /></button>
+    {menu ? <ContextMenu x={menu.x} y={menu.y} trigger={trigger} align="end" className={css.actionsMenu} items={boardEntries(things.map(({ file }) => file), boards ?? [])} onClose={(escape) => { setMenu(null); if (escape) trigger.current?.focus(); }} /> : null}
   </>;
 }
 

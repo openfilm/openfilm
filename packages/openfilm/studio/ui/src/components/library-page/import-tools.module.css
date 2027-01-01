@@ -1,0 +1,18 @@
+.form {
+  --hair: var(--frame-line);
+  --over: var(--box-hover);
+  --ground: var(--box);
+  --soft: var(--text-muted);
+  --faint: var(--text-faint);
+  max-height: calc(100dvh - 140px);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+  container-type: inline-size;
+}
+.form button:focus-visible { outline: 2px solid var(--border-strong); outline-offset: -2px; }
+@container (max-width: 540px) {
+  .form [role="tablist"] { grid-auto-flow: row; gap: 4px; }
+  .form [data-way] { padding-block: 8px; }
+  .form [data-way] small { display: none; }
+}

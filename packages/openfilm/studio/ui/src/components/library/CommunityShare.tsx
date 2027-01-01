@@ -8,11 +8,9 @@
  *
  * Then what they shared so far, each with how its review went and the way to take it back (MySubmissions): the
  * Community's reviewers look at everything, and nothing shows there before.
- *
- * Also the head of an author's page: their name and words in the Community, for one who shares from OpenFilm.
  */
 import React from 'react';
-import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Flag, Loader2 } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, Check, Clapperboard, Loader2 } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import {
   askEditFilm, askPublishKind, namesFor, shareTutorialAgain, shareApi, wordsOf, worksApi,
@@ -25,8 +23,6 @@ import { tutorialsApi, type CommunityTutorial, type TutorialDraft } from '@/lib/
 import { exampleEntry } from '@/lib/community-social';
 import { wordIn } from '@/lib/community-words';
 import { byOpenFilm } from '@/lib/library';
-import { useMyName } from '@/lib/community-profiles';
-import { ReportButton } from './ReportDialog';
 import { ArticleBody, parseDoc } from './Article';
 import { useProviders } from '@/lib/providers';
 import { SettingsButton, SettingsGroup } from '../settings/ui';
@@ -523,41 +519,6 @@ export function MySubmissions({ stamp = 0 }: { stamp?: number }) {
             </div>
           ))}
     </SettingsGroup>
-  );
-}
-
-/**
- * The head of an author's page: who they are in the Community, when the name is an OpenFilm account's (one who shares
- * from OpenFilm), with the way to report them to its reviewers; nothing of the kind for a GitHub author's name.
- */
-export function AuthorHead({ name }: { name: string }) {
-  const t = useT();
-  const mine = useMyName();
-  const [profile, setProfile] = React.useState<CommunityProfile | null>(null);
-  React.useEffect(() => {
-    let live = true;
-    setProfile(null);
-    void shareApi.author(name).then((p) => { if (live) setProfile(p); });
-    return () => { live = false; };
-  }, [name]);
-  const year = profile ? new Date(profile.since).getFullYear() : NaN;
-  return (
-    <div className="mb-8 flex items-center gap-4" data-author={name}>
-      {profile ? (
-        <>
-          {profile.avatar ? <img src={profile.avatar} alt="" referrerPolicy="no-referrer" className="h-14 w-14 shrink-0 rounded-full bg-[var(--bg-field)] object-cover" />
-            : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-full bg-[var(--bg-field)] text-[20px] font-semibold uppercase text-[var(--text-muted)]">{(profile.displayName || profile.name).slice(0, 1)}</span>}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[17px] font-semibold text-[var(--text)]">{profile.displayName} <span className="font-normal text-[var(--text-faint)]">@{profile.name}</span></p>
-            {profile.bio ? <p className="mt-0.5 text-[14px] leading-relaxed text-[var(--text-muted)]">{profile.bio}</p> : null}
-            {Number.isFinite(year) ? <p className="mt-0.5 text-[13px] text-[var(--text-faint)]">{t('assetDrawer.authorSince').replace('{year}', String(year))}</p> : null}
-          </div>
-        </>
-      ) : <div className="flex-1" />}
-      {profile && profile.name !== mine && !byOpenFilm(profile.name)
-        ? <ReportButton entry={`user:${profile.name}`} className="inline-flex shrink-0 items-center gap-1.5 text-[13px] text-[var(--text-faint)] transition hover:text-[var(--text)]"><Flag size={13} aria-hidden />{t('gallery.report')}</ReportButton>
-        : null}
-    </div>
   );
 }
 

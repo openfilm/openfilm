@@ -255,10 +255,10 @@ test('the last half minute is counted down', async (t) => {
 
 test('a recording whose text could not be had stays until it is, or is put away', async (t) => {
   const { page, editor, mic, send, stop, now, speak, problem, written } = await open(t, 'project');
-  speech.answers.push([503, { code: 'busy' }], [502, { code: 'offline' }]);
+  speech.answers.push([503, { code: 'down' }], [502, { code: 'offline' }]);
   await speak();
   await now.click();
-  await problem('busy').waitFor();
+  await problem('down').waitFor();
   /* a press beside it, and words written meanwhile, take nothing away */
   await editor.click();
   await editor.fill('First, ');

@@ -11,14 +11,14 @@ import { isThing, type Keep, type Keeps, type KeptKind, type ThingId } from '@/l
 import { usePluginWords, useSkillWords } from '../PluginWords';
 import { AppIcon } from '../AppIcon';
 import { KindMark } from '../library-page/kind-mark';
-import { ProviderMark } from '../settings/ProviderMark';
+import { ModelMark } from '../models/ModelMark';
 import { modelNamed } from '@/lib/home-cards';
 import { triesFor } from '@/lib/home-tries';
 import { modelsOf, type CatalogModel } from '@/lib/models';
 import { categoryOfPlugin, categoryOfSkill, type Category } from '@/lib/plugin-profile';
 import { isConnector, usePlugins, usePluginsKnown, type Plugin, type PluginExample } from '@/lib/plugins';
 import { pluginOfSkill } from '@/lib/project-plugins';
-import { openExample, openPlugins } from '@/lib/plugins-window';
+import { browseMaterials, browseTools, openExample } from '@/lib/plugins-window';
 import { useProviders } from '@/lib/providers';
 import { ownerOf, seenSkills, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { itemByCid, posterUrl, previewUrl, readLibraryAgain, useLibraryIndex } from '@/lib/library';
@@ -164,10 +164,10 @@ export const hasMore = (thing: Thing): boolean => (thing.kind === 'scene' ? !isT
 
 /** Its page in the Community, for one that has one. */
 export function pageOf(thing: Thing): (() => void) | undefined {
-  if (thing.kind === 'skill') return () => openPlugins({ line: 'skills', page: thing.skill.uid });
-  if (thing.kind === 'connector') return () => openPlugins({ line: 'plugins', sub: 'connectors', page: thing.plugin.id });
+  if (thing.kind === 'skill') return () => browseTools('skills', thing.skill.uid);
+  if (thing.kind === 'connector') return () => browseTools('connectors', thing.plugin.id);
   if (thing.kind === 'film') return () => openExample(thing.id.slice('film:'.length));
-  if (isKeptThing(thing) && thing.kind === 'asset') return () => openPlugins({ line: `kind:${thing.keep.sort ?? 'music'}`, page: thing.id });
+  if (isKeptThing(thing) && thing.kind === 'asset') return () => browseMaterials(thing.keep.sort ?? 'music', thing.id);
   return undefined;
 }
 
@@ -189,10 +189,10 @@ export function ThingIcon({ thing, size }: { thing: Thing; size: number }) {
     const mark = <KindIcon kind={kind} sort={sort} of={thing.id} size={size} />;
     return pic ? <AppIcon src={pic} kind="skill" size={size} photo={sort !== 'sticker'} instead={mark} /> : mark;
   }
-  if (thing.kind === 'model') return <ProviderMark id={thing.entry.maker} size={size} />;
+  if (thing.kind === 'model') return <ModelMark modelKey={thing.entry.key} size={size} />;
   if (thing.kind === 'connector') {
     const mark = <KindMark kind="connector" size={size} />;
-    return thing.plugin.appIcon ? <AppIcon src={thing.plugin.appIcon} kind="plugin" size={size} instead={mark} /> : mark;
+    return thing.plugin.appIcon ? <AppIcon src={thing.plugin.appIcon} kind="connector" size={size} instead={mark} /> : mark;
   }
   return <SkillFace name={thing.name} src={coverOf(thing) ?? thing.skill?.appIcon} size={size} />;
 }

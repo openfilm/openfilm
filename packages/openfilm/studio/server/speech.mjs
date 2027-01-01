@@ -8,8 +8,9 @@
  * `GET`: whether it can hear now, asked before one begins to speak (the model here begins to load): `{ ready }`, with
  * `code` why not, and `wav` where the recording is wanted as 16 kHz WAV. `POST { audio, format }` (the recording in
  * base64): `{ text }`, empty when nobody spoke; else `{ error, code }`, the code for the page to say in the person's
- * language: `signIn`, `credits`, `dailyLimit`, `freeLimit` (what is free in a day), `busy`, `offline`, `unavailable`,
- * `local` (the model here is gone, or cannot run) or `failed`.
+ * language: `signIn`, `credits`, `dailyLimit`, `freeLimit` (what is free in a day), `busy` (too many at once), `down` (the
+ * service's own trouble, or no answer in time), `offline`, `unavailable`, `local` (the model here is gone, or cannot run)
+ * or `failed`.
  */
 import { providerKey, readSettings } from './keys.mjs';
 import { json, readJson } from './http.mjs';
@@ -24,7 +25,7 @@ const LIMIT = 16 << 20;
 const WAIT_MS = 90_000;
 const FORMATS = new Set(['webm', 'ogg', 'm4a', 'mp3', 'wav', 'flac']);
 
-/** @typedef {'signIn' | 'credits' | 'dailyLimit' | 'freeLimit' | 'busy' | 'offline' | 'unavailable' | 'local' | 'failed'} SpeechProblem */
+/** @typedef {'signIn' | 'credits' | 'dailyLimit' | 'freeLimit' | 'busy' | 'down' | 'offline' | 'unavailable' | 'local' | 'failed'} SpeechProblem */
 
 /** The model on this computer, while voice input uses one. */
 const here = localVoice();
@@ -36,7 +37,8 @@ export function speechProblem(status, code) {
   /* a service that does not hear yet */
   if (status === 404 || status === 405 || code === 'not_configured') return 'unavailable';
   if (code === 'free_limit') return 'freeLimit';
-  if (status === 429 || status >= 500) return 'busy';
+  if (status === 429) return 'busy';
+  if (status >= 500) return 'down';
   return 'failed';
 }
 
@@ -79,6 +81,6 @@ export async function speechRoute(req, res, { fetch: send = serviceFetch, settin
     return refuse(answer.ok ? 502 : answer.status, answer.ok ? 'failed' : speechProblem(answer.status, body?.error?.code));
   } catch (e) {
     if (gone.signal.aborted) return undefined;
-    return refuse(502, /** @type {Error} */ (e)?.name === 'TimeoutError' ? 'busy' : 'offline');
+    return refuse(502, /** @type {Error} */ (e)?.name === 'TimeoutError' ? 'down' : 'offline');
   }
 }

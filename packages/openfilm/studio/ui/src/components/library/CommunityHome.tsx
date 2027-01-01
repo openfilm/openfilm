@@ -11,6 +11,7 @@ import { sideHistory } from '@/lib/side-history';
 import { ArticlePage } from './ArticlePage';
 import { ShareButton } from '../ShareButton';
 import { ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
+import { CreatorBadges } from './CreatorBadges';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
@@ -24,7 +25,6 @@ import { ContextMenu } from '../ContextMenu';
 import { backgroundOf } from '@/lib/profile-backgrounds';
 import { BackgroundView } from './ProfileBackgrounds';
 import { SidePageMenuButton } from '../SidePage';
-import { CommunityPageHead } from '../CommunityFrame';
 import { MakerPicture, WorkCount } from './WorkPage';
 import { ReportButton, ReportDialog } from './ReportDialog';
 import { FilmCard as CommunityFilmCard } from './FilmCard';
@@ -98,18 +98,6 @@ export function TutorialsPage() {
   const [owner, name] = sub?.split('/') ?? [];
   if (owner && name) return <ArticlePage key={sub} owner={owner} name={name} />;
   return <ArticlesPage />;
-}
-
-export function CreatorsPage({ makers, onMaker }: { makers: ReadonlyArray<{ name: string; count: number }>; onMaker: (name: string) => void }) {
-  const t = useT();
-  return (
-    <div className={styles.page} data-community-scroll="" data-community-creators="">
-      <div className={styles.column}>
-        <CommunityPageHead title={t('communityHome.creators')} note={t('communityHome.creatorsNote')} />
-        <div className={styles.gridCreators}>{makers.map(m => <CreatorCard key={m.name} name={m.name} onOpen={() => onMaker(m.name)} />)}</div>
-      </div>
-    </div>
-  );
 }
 
 /** One thing a maker shared, as their page shows it: its picture, its name, what it is, how many added it, and what opens it. */
@@ -457,6 +445,7 @@ export function CreatorPage({ name, resources: given, liked = [], profile, accou
               {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b> {t('studio.statLikes')}</span> : null}
             </p>
           ) : null}
+          {signedIn && profile ? <CreatorBadges name={profile.name} own={own} /> : null}
         </header>
         {resources.length || (own && profile) ? (
           <div className={styles.profileTabs}>

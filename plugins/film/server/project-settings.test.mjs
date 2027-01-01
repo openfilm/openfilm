@@ -93,3 +93,38 @@ test('a setting changed while another program holds the file keeps the film\'s f
     assert.equal((await readProjectSettings(root)).trackNames?.length, 1);
   } finally { rmSync(root, { recursive: true, force: true }); }
 });
+
+test('two settings changed at once both stay', async (t) => {
+  const root = folder();
+  try {
+    const at = join(root, PROJECT_SETTINGS_FILE);
+    const { readFile: read } = fs;
+    // A missing file would throw before the read barrier.
+    await patchProjectSettings(root, { fps: 30 });
+    /* Both reads finish before either writer returns, so without serialization they hand back the same old text.
+       A read that is serialized by the lock does not find a second reader and continues after the bounded wait. */
+    let reads = 0, timer;
+    const both = Promise.withResolvers();
+    t.mock.method(fs, 'readFile', async (file, ...rest) => {
+      const text = await read(file, ...rest);
+      if (String(file) === at) {
+        if (reads++ === 0) {
+          timer = setTimeout(both.resolve, 1000);
+          await both.promise;
+          clearTimeout(timer);
+        } else {
+          both.resolve();
+        }
+      }
+      return text;
+    });
+    syncBuiltinESMExports();
+    t.after(() => { clearTimeout(timer); t.mock.restoreAll(); syncBuiltinESMExports(); });
+    await Promise.all([
+      patchProjectSettings(root, { fps: 25 }),
+      patchProjectSettings(root, { trackNames: [{ name: 'Music', index: 3, clips: [] }] }),
+    ]);
+    assert.equal(reads, 2);
+    assert.deepEqual(await readProjectSettings(root), { fps: 25, trackNames: [{ name: 'Music', index: 3, clips: [] }] });
+  } finally { rmSync(root, { recursive: true, force: true }); }
+});

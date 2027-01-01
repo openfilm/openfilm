@@ -6,13 +6,14 @@
  * pointer is on is seen beside it before it is used. At the foot, all the tools there are (ToolsPanel).
  */
 import * as React from 'react';
-import { AudioLines, ChevronRight, Loader2, Mic, Pause, Play, Plus, SquareSlash, X } from 'lucide-react';
+import { AudioLines, ChevronRight, Loader2, Mic, Pause, Play, Plus, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { COMMON_SCENES, FIRST } from '@/lib/home-page';
 import { TOOL_KINDS, forgetRecentTool, found, type ToolKind } from '@/lib/home-tools';
 import type { OwnSkill } from '@/lib/conversation-tools';
 import { mannersOf } from '@/lib/voice-words';
 import { CommunitySkillsButton } from '../CommunitySkillsButton';
+import { ToolsIcon } from '../ToolsIcon';
 import { KindMark } from '../library-page/kind-mark';
 import type { Hearing } from './hearing';
 import { ThingIcon, type Thing } from './things';
@@ -54,7 +55,7 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
   const tongue = React.useSyncExternalStore(voiceTongue.subscribe, voiceTongue.get) || homeLanguage(language);
   const more = useMore();
   const asked = asking.asked.trim();
-  const community = <CommunitySkillsButton className={bits.words} onLeave={() => { asking.onClose('away'); hearing.stop(); }} />;
+  const community = <CommunitySkillsButton className={bits.words} onOpen={() => onAll('skills')} />;
   const by = new Map<string, Thing | OwnSkill>();
   const onClone = () => doing.make({ what: 'clone' });
   const lately = tab === 'often' && !asked ? tools.recent.slice(0, LATELY) : [];
@@ -79,7 +80,8 @@ export function ToolCard({ tools, doing, hearing, own, onOwn, asking, onRecord, 
     const action = act.run && act.what !== 'use' && act.what !== 'install' ? <button type="button" className={bits.words} data-act={act.what} onClick={(event) => { event.stopPropagation(); act.run?.(); }}>{act.words}</button>
       : keepable(thing, tools) ? <KeepButton thing={thing} tools={tools} doing={doing} small /> : undefined;
     return {
-      key: thing.id, name: thing.name, use: act.run, word,
+      /* OpenFilm's own are here already: one picked is switched on and used at once, as from its card on the home */
+      key: thing.id, name: thing.name, use: thing.kind === 'scene' && act.what === 'install' ? () => doing.use(thing) : act.run, word,
       icon: voice ? (
         <button type="button" className={css.face} tabIndex={-1} data-hear={thing.id} data-on={sounds ? '' : undefined} disabled={!hearing.can(thing)} aria-label={t(sounds ? 'homePage.quiet' : 'homePage.hear').replace('{name}', thing.name)}
           onClick={(event) => { event.stopPropagation(); hearing.hear(thing); }}>
@@ -187,7 +189,7 @@ export function ToolMenu(props: Props) {
   const { asking: { open, onPress } } = props;
   return <>
     <button ref={button} type="button" data-home-tool-menu="" aria-haspopup="dialog" aria-expanded={open} onMouseDown={(event) => { if (open) event.preventDefault(); }} onClick={onPress}>
-      <SquareSlash size={16} aria-hidden /><span>{t('homePage.group_tools')}</span>
+      <ToolsIcon /><span>{t('homePage.group_tools')}</span>
     </button>
     {open ? <ToolCard {...props} from={button} /> : null}
   </>;

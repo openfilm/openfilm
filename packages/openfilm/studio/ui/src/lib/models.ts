@@ -25,6 +25,25 @@ export const CREDITS = 'openfilm';
 /** A model's key from who runs it and its id there (catalog.mjs `keyOf`). */
 export const keyOf = (via: string, model?: string | null) => (!model ? via : via === CREDITS ? model : `${via}/${model}`);
 
+/** A catalog key starts with the service, which may run many brands. Match the model family across services
+ * and versions, including the same key paid for with credits. A service listed on its own keeps its mark. */
+export function modelBrand(key: string): string | null {
+  const [service = '', ...parts] = key.replace(/^openfilm\//, '').split('/');
+  const model = parts.at(-1);
+  if (!model) return service;
+  if (/^(?:doubao-)?(?:seedance|seedream|seed-audio|omnihuman)\b/.test(model)) return 'bytedance';
+  if (/^(?:happy-?)?wan\b/.test(model)) return 'wan';
+  if (/^(?:hailuo|minimax-h3)\b/.test(model)) return 'hailuo';
+  if (/^gemini-nano-banana\b/.test(model)) return 'nanobanana';
+  if (/^(?:gpt-image|whisper)\b/.test(model)) return 'openai';
+  if (/^lyria\d*\b/.test(model)) return 'google';
+  if (parts.some(id => id.startsWith('stable-audio-'))) return 'stability';
+  const family = model.split('-')[0]!;
+  if (['kling', 'muse', 'heygen', 'grok', 'flux', 'gemini', 'luma', 'sync', 'qwen'].includes(family)) return family;
+  // These services publish their own models under the same brand.
+  return ['cartesia', 'doubao', 'elevenlabs', 'fishaudio', 'inworld', 'mimo', 'openai'].includes(service) ? service : null;
+}
+
 /** The way that runs `entry` now: the first ready one, or (`via`) only that one when it is ready. */
 export const wayOf = (entry: CatalogModel, via?: string | null) => entry.ways.find((w) => w.ready && (!via || w.via === via)) ?? null;
 

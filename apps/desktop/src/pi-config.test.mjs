@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, isBalanceError, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { IMAGE_BUDGET, THINKING, TOO_LARGE, agentTools, contextLength, contextUsed, effortOption, failureText, fitImages, connectionRetry, isBalanceError, isLineFailure, modelEffort, modelOption, modelsJson, outOfBalance, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /** One of the person's own models, as the roster's harness gives it. */
 const own = (id, over = {}) => ({ id, name: id.toUpperCase(), api: 'openai-completions', baseUrl: `https://${id}.test/v1`, keyEnv: `K_${id}`, model: `${id}-model`, levels: ['auto'], effort: 'auto', ...over });
@@ -193,6 +193,15 @@ test('why a turn failed, in plain words: a service that sent nothing in time, a 
   const disconnected = 'The connection to the model service was interrupted. Continue to pick up this task.';
   assert.equal(failureText('Connection error.'), disconnected);
   assert.equal(failureText('terminated'), disconnected);
+});
+
+test('a lost connection is tried again for about two minutes, any other failure as before; the person is told from the third try, once', () => {
+  assert.deepEqual(connectionRetry('Connection error.'), { maxRetries: 9, baseDelayMs: 1000, maxAgentDelayMs: 20_000 });
+  assert.equal(connectionRetry('terminated')?.maxRetries, 9);
+  for (const other of ['Request timed out.', '503 Service Unavailable', '402 Insufficient Balance', '']) assert.equal(connectionRetry(other), null, other);
+  assert.deepEqual(['Connection error.', 'Request timed out.', 'HTTP/2: "headers timeout after 900000"', '503 Service Unavailable', '400 bad'].map(isLineFailure), [true, true, true, false, false]);
+  const told = Array.from({ length: 9 }, (_, n) => retryNotice({ attempt: n + 1, maxAttempts: 9, errorMessage: 'Connection error.' })?._meta.openfilm.noticeKey ?? null);
+  assert.deepEqual(told, [null, null, 'composer.modelConnectionRetry', null, null, null, null, null, null]);
 });
 
 test('a model service tried again says nothing in the chat: only the failure after the last try is shown', () => {

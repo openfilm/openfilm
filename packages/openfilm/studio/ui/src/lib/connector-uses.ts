@@ -34,7 +34,8 @@ const TABLE: Readonly<Record<Purpose, string>> = {
     videodb short · gamma slides · beautiful-ai slides · brightdeck slides · flourish chart · excalidraw diagram
     whimsical diagram · lucid diagram · mermaid diagram · tldraw whiteboard · eraser diagram · moda design motion
     orshot cover · stewdio motion · subframe interface · sketchup three
-    jianying cut* · canva-cn cover* · jimeng video-ai picture-ai* · keling video-ai* · gaoding cover* · mastergo design* · pixso design*`,
+    jianying cut* · canva-cn cover* · jimeng video-ai picture-ai* · libtv video-ai picture-ai board* · keling video-ai*
+    gaoding cover* · mastergo design* · pixso design*`,
   send: `
     frameio review · vimeo host · wetransfer send · buffer post · metricool post number · filestage review
     typefully post · upload-post post · zernio post number · bundle-social post · windsor-ai post number · restream live

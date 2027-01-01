@@ -43,3 +43,10 @@ test('visits publish a changed revision once, only when the background read fini
   await reordered;
   assert.equal(changes, 2);
 });
+
+test('a private badge invalidation is immediate and carries no client authority', t => {
+  const changes: CommunityChange[] = [];
+  t.after(onCommunityChange(change => changes.push(change)));
+  heardFromStudio({change:'badges',live:true});
+  assert.deepEqual(changes,[{change:'badges'}]);
+});

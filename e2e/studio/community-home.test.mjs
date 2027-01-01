@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { signedInDesktop } from './community-account.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
 /* a cover of one colour, as its look has it */
@@ -100,6 +101,7 @@ test('Home switches categories in place and preserves the selection when returni
       });
       await page.route('**/morning.webm', route => route.fulfill({ path: previewFile, contentType: 'video/webm' }));
       await page.route('https://openfilm.test/**', (route) => route.abort());
+      await signedInDesktop(page);
       await page.goto(`${studio.origin}/?key=${studio.key}`);
       const ideas = page.locator('[data-home-inspiration]:visible');
       const films = page.locator('[data-community-films]:visible');
@@ -119,7 +121,7 @@ test('Home switches categories in place and preserves the selection when returni
         assert.equal(await path.count(), 0);
       };
       const tabs = await filters.evaluateAll(items => items.map(item => item.dataset.inspirationFilter));
-      assert.deepEqual(tabs, ['recommended', 'category:business', 'activities', 'articles', 'creators', 'benchmark']);
+      assert.deepEqual(tabs, ['recommended', 'activities', 'category:business', 'articles', 'creators', 'benchmark']);
       const checkPath = async (name) => {
         assert.equal(await back.innerText(), 'Create');
         assert.equal(await back.locator('svg, img').count(), 0);
@@ -323,8 +325,13 @@ test('Home switches categories in place and preserves the selection when returni
     const feed = page.locator('[data-home-inspiration]:visible');
     const layout = () => feed.evaluate(section => {
       const rect = node => { const { x, width } = node.getBoundingClientRect(); return [x, width]; };
-      return [rect(section), rect(document.querySelector('[data-home-starters]')),
-        ...Array.from(section.querySelectorAll('[data-inspiration-filter]'), rect)];
+      // A category can scroll into view without changing its position in the row.
+      const strip = section.querySelector('[data-inspiration-scroll]');
+      return [rect(section), rect(document.querySelector('[data-home-starters]')), rect(strip),
+        ...Array.from(strip.querySelectorAll('[data-inspiration-filter]'), node => {
+          const [x, width] = rect(node);
+          return [x + strip.scrollLeft, width];
+        })];
     });
     const overflowing = () => feed.evaluate(section => {
       const view = section.closest('[data-scroller]');

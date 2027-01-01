@@ -20,7 +20,7 @@
  */
 
 /**
- * @typedef {{ path: string, name: string, deep: number, kind?: 'library' }} Place  a folder something can go to
+ * @typedef {{ path: string, name: string, deep: number, kind?: 'library' | 'board' }} Place  a destination in the library
  * @typedef {{ url: string, thumb: string, w?: number, h?: number, name?: string, had?: boolean }} Choice
  * @typedef {import('./page-finds.mjs').SeenPicture} SeenPicture
  * @typedef {'pictures' | 'part' | 'seen' | 'whole' | 'video' | 'follow'} Way
@@ -52,18 +52,21 @@ export function pageKeeper(ask) {
 
   /** @type {Record<string, string>} */
   const ICONS = {
-    library: 'M4 4.5v15M8.5 4.5v15M13.2 5.2l4.4-1.1 3.4 14.6-4.4 1.1z',
-    pictures: 'M4 5.5A1.5 1.5 0 0 1 5.5 4h4A1.5 1.5 0 0 1 11 5.5v5A1.5 1.5 0 0 1 9.5 12h-4A1.5 1.5 0 0 1 4 10.5zM14 5.5A1.5 1.5 0 0 1 15.5 4h3A1.5 1.5 0 0 1 20 5.5v2A1.5 1.5 0 0 1 18.5 9h-3A1.5 1.5 0 0 1 14 7.5zM14 13.5a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5zM4 16.5A1.5 1.5 0 0 1 5.5 15h4a1.5 1.5 0 0 1 1.5 1.5v2A1.5 1.5 0 0 1 9.5 20h-4A1.5 1.5 0 0 1 4 18.5z',
-    part: 'M4 8V5.5A1.5 1.5 0 0 1 5.5 4H8M16 4h2.5A1.5 1.5 0 0 1 20 5.5V8M20 16v2.5a1.5 1.5 0 0 1-1.5 1.5H16M8 20H5.5A1.5 1.5 0 0 1 4 18.5V16',
-    seen: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h14a1.5 1.5 0 0 1 1.5 1.5v11A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5zM3.5 9.5h17',
-    whole: 'M6.5 3.5h11A1.5 1.5 0 0 1 19 5v14a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 19V5a1.5 1.5 0 0 1 1.5-1.5zM12 8v8M9 13l3 3 3-3',
-    folder: 'M3.5 6.5A1.5 1.5 0 0 1 5 5h4.2l2 2.5H19A1.5 1.5 0 0 1 20.5 9v8.5A1.5 1.5 0 0 1 19 19H5a1.5 1.5 0 0 1-1.5-1.5z',
+    library: 'M4.4 3.8h15.2a1.6 1.6 0 0 1 1.6 1.6v1.8a1.6 1.6 0 0 1-1.6 1.6H4.4a1.6 1.6 0 0 1-1.6-1.6V5.4a1.6 1.6 0 0 1 1.6-1.6ZM4.4 10.6h15.2v7a2.6 2.6 0 0 1-2.6 2.6H7a2.6 2.6 0 0 1-2.6-2.6ZM10 14h4',
+    pictures: 'M8 3h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM6 15l3-3a1.5 1.5 0 0 1 2 0l1 1 4-4a1.5 1.5 0 0 1 2 0l3 3M2.5 7.5V18a3.5 3.5 0 0 0 3.5 3.5h10.5M11 7.5a.7.7 0 1 0-1.4 0 .7.7 0 1 0 1.4 0',
+    part: 'M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3M9 12h6M12 9v6',
+    seen: 'M5 4.5h14a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H5A2.5 2.5 0 0 1 2.5 17V7A2.5 2.5 0 0 1 5 4.5ZM2.5 9h19',
+    whole: 'M7 2.5h10a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2ZM12 6.5v11M9.5 9 12 6.5 14.5 9M9.5 15l2.5 2.5 2.5-2.5',
+    // Same 16-unit paths as ColumnMark. The function runs on its own in the page.
+    board: 'M3.4 2.3h3.9c.6 0 1.1.5 1.1 1.1v3.4c0 .6-.5 1.1-1.1 1.1H3.4c-.6 0-1.1-.5-1.1-1.1V3.4c0-.6.5-1.1 1.1-1.1ZM11.6 2.3h1c.6 0 1.1.5 1.1 1.1v5.4c0 .6-.5 1.1-1.1 1.1h-1c-.6 0-1.1-.5-1.1-1.1V3.4c0-.6.5-1.1 1.1-1.1ZM3.4 10h1.2c.6 0 1.1.5 1.1 1.1v1.5c0 .6-.5 1.1-1.1 1.1H3.4c-.6 0-1.1-.5-1.1-1.1v-1.5c0-.6.5-1.1 1.1-1.1ZM8.9 12h3.7c.6 0 1.1.4 1.1.9s-.5.9-1.1.9H8.9c-.6 0-1.1-.4-1.1-.9s.5-.9 1.1-.9Z',
+    folder: 'M3.7 13.3a1.8 1.8 0 0 1-1.8-1.8V4.5a1.8 1.8 0 0 1 1.8-1.8h2.2c.5 0 1 .2 1.3.6l.7.8c.2.3.6.5 1 .5h3.4a1.8 1.8 0 0 1 1.8 1.8v5.1a1.8 1.8 0 0 1-1.8 1.8ZM2 7.1h12',
     down: 'm7 10 5 5 5-5', check: 'm5 12.5 4.5 4.5L19 7.5', close: 'M6 6l12 12M18 6 6 18', wait: 'M12 3a9 9 0 1 0 9 9', play: 'M8 5.5v13l11-6.5z', alert: 'M12 8v5M12 16.5h.01M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z',
   };
   /** @param {string} name @param {number} [size] @param {number} [width] */
   const icon = (name, size = 16, width = 1.75) => {
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    for (const [key, value] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: name === 'play' ? 'currentColor' : 'none', stroke: name === 'play' ? 'none' : 'currentColor', 'stroke-width': width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(key, String(value));
+    const column = name === 'board' || name === 'folder';
+    for (const [key, value] of Object.entries({ viewBox: column ? '0 0 16 16' : '0 0 24 24', width: size, height: size, fill: name === 'play' ? 'currentColor' : 'none', stroke: name === 'play' ? 'none' : 'currentColor', 'stroke-width': column ? 1.2 : width, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) svg.setAttribute(key, String(value));
     const path = svg.appendChild(document.createElementNS('http://www.w3.org/2000/svg', 'path'));
     path.setAttribute('d', ICONS[name] ?? '');
     return svg;
@@ -116,23 +119,36 @@ svg { flex: none; display: block; }
 @keyframes turn { to { transform: rotate(1turn); } }
 .card { position: absolute; border-radius: 14px; background: var(--bg); box-shadow: var(--shade); outline: none; pointer-events: auto; }
 
-.menu { top: 8px; right: 12px; width: 300px; padding: 6px; transform-origin: 100% 0; animation: drop .14s cubic-bezier(.2, .8, .2, 1); }
-.head { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; font-weight: 600; }
+.menu { top: 8px; right: 10px; width: min(306px, 100% - 20px); max-height: calc(100% - 16px); overflow-y: auto; overscroll-behavior: contain; padding: 12px; scrollbar-width: thin; border-radius: 12px; transform-origin: 100% 0; animation: drop .14s cubic-bezier(.2, .8, .2, 1); }
+.head { display: flex; align-items: center; gap: 8px; height: 24px; margin: 0 2px 10px; font-weight: 600; }
 .head small { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; color: var(--muted); font-size: 12px; font-weight: 400; }
 .head small::before { width: 6px; height: 6px; border-radius: 50%; background: var(--on); content: ''; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; height: 36px; padding: 0 10px; border-radius: 8px; }
 .row > svg { color: var(--muted); }
 .row > span { overflow: hidden; flex: 1; min-width: 0; text-overflow: ellipsis; white-space: nowrap; }
-.row small, .row kbd { flex: none; color: var(--faint); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
-.row kbd { min-width: 24px; text-align: end; }
+.menu kbd { flex: none; color: var(--faint); font: inherit; font-size: 11px; line-height: 14px; font-variant-numeric: tabular-nums; }
 .row:hover:not(:disabled), .row:focus-visible { background: var(--hover); }
 .row:disabled { opacity: .45; }
-.rule { height: 1px; margin: 6px 4px; background: var(--line); }
+.menu .images, .shots button { background: color-mix(in srgb, var(--text) 6%, transparent); transition: background-color .12s; }
+.menu .images { height: 38px; gap: 9px; margin-top: 12px; padding: 0 11px; font-weight: 500; }
+.menu .images > svg { color: inherit; }
+.menu .images small { flex: none; font-size: 12px; font-weight: 400; color: var(--muted); }
+.menu .images kbd { margin-left: 4px; font-weight: 400; }
+.menu .images:disabled { color: var(--muted); opacity: 1; }
+.capture { margin: 14px 0 0; }
+.capture > span { display: block; margin: 0 2px 6px; color: var(--muted); font-size: 12px; line-height: 16px; }
+.shots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.shots button { display: flex; flex-direction: column; gap: 3px; align-items: center; justify-content: center; min-width: 0; padding: 9px 2px 7px; border-radius: 8px; font-size: 12px; line-height: 16px; text-align: center; }
+.shots svg { margin-bottom: 2px; }
+.menu .images:hover:not(:disabled), .shots button:hover { background: color-mix(in srgb, var(--text) 11%, transparent); }
+.menu .images:active:not(:disabled), .shots button:active { background: color-mix(in srgb, var(--text) 15%, transparent); }
+.marks { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-top: 13px; width: 100%; padding: 11px 2px 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 18px; }
+.marks:hover { color: var(--text); }
 .switch { position: relative; flex: none; width: 28px; height: 16px; border-radius: 8px; background: color-mix(in srgb, var(--text) 24%, transparent); transition: background .12s; }
 .switch::after { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .12s; content: ''; }
 [aria-checked='true'] > .switch { background: var(--on); }
 [aria-checked='true'] > .switch::after { transform: translateX(12px); }
-.video { display: flex; gap: 12px; padding: 8px 8px 0; }
+.video { display: flex; gap: 10px; padding-top: 12px; }
 .cover { position: relative; display: grid; flex: none; overflow: hidden; place-items: center; width: 112px; aspect-ratio: 16 / 9; border-radius: 8px; background: #101114; color: #fff; }
 .cover img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .cover small { position: absolute; right: 4px; bottom: 4px; padding: 0 4px; border-radius: 4px; background: rgba(16, 17, 20, .76); font-size: 11px; font-variant-numeric: tabular-nums; line-height: 16px; }
@@ -142,21 +158,34 @@ svg { flex: none; display: block; }
 .do { display: flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 32px; padding: 0 16px; border-radius: 8px; background: var(--go); color: var(--on-go); font-weight: 500; white-space: nowrap; }
 .do:hover:not(:disabled) { opacity: .88; }
 .do:disabled { background: var(--field); color: var(--faint); }
-.both { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 8px 6px; }
+.both { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 6px; }
 .both .do { flex: 1 1 auto; padding: 0 8px; }
 .do.soft { background: var(--field); color: var(--text); }
 .do.soft:hover { background: var(--hover); opacity: 1; }
-.menu p { margin: 0 8px 4px; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; }
+.menu p { margin: 0 2px 4px; color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; }
 
 .picker { position: relative; min-width: 0; }
-.menu .picker .into { width: 100%; }
-.menu .places { top: calc(100% + 4px); bottom: auto; width: 100%; }
+.menu .destination { position: relative; display: flex; align-items: center; gap: 12px; padding-left: 2px; color: var(--muted); font-size: 12px; }
+.menu .picker { position: static; flex: 1; }
+.menu .picker .into { width: 100%; height: 30px; padding: 0 9px; border-radius: 6px; color: var(--text); background: color-mix(in srgb, var(--text) 3%, transparent); box-shadow: inset 0 0 0 1px var(--line); }
+.menu .picker .into:is(:hover, [aria-expanded='true']) { background: var(--hover); }
+.menu .into b { flex: 1; font-weight: 400; }
+.menu .places { top: calc(100% + 5px); bottom: auto; width: 100%; max-height: min(202px, 100vh - 94px); border-radius: 9px; color: var(--text); }
+.menu .places .row { height: 30px; gap: 8px; border-radius: 5px; }
+.menu .places .row[aria-selected='true'] { background: var(--hover); }
+.menu .places .row[aria-selected='true'] > svg:last-child { color: var(--text); }
 .into { display: flex; align-items: center; gap: 8px; min-width: 0; height: 36px; padding: 0 10px; border-radius: 8px; }
 .into:hover, .into[aria-expanded='true'] { background: var(--hover); }
 .into span { flex: none; color: var(--muted); }
 .into b { overflow: hidden; max-width: 200px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .into svg { color: var(--muted); }
-.places { position: absolute; z-index: 1; bottom: calc(100% + 4px); left: 0; overflow-y: auto; width: 264px; max-height: 248px; padding: 6px; border-radius: 12px; background: var(--bg); box-shadow: var(--shade); overscroll-behavior: contain; animation: come .1s ease-out; }
+.places { position: absolute; z-index: 1; bottom: calc(100% + 4px); left: 0; display: flex; flex-direction: column; overflow: hidden; width: 264px; max-height: 248px; padding: 6px; border-radius: 12px; background: var(--bg); box-shadow: var(--shade); overscroll-behavior: contain; animation: come .1s ease-out; }
+.places button:focus-visible { outline-width: 1px; outline-offset: -1px; }
+.places [role='listbox'] { overflow-y: auto; overscroll-behavior: contain; }
+.targets { flex: none; display: flex; padding: 2px; margin-bottom: 5px; border-radius: 7px; background: color-mix(in srgb, var(--text) 5%, transparent); }
+.targets button { flex: 1; min-width: 0; height: 25px; text-align: center; border-radius: 5px; color: var(--muted); font-size: 12px; }
+.targets button:hover { color: var(--text); }
+.targets button[aria-pressed='true'] { color: var(--text); background: color-mix(in srgb, var(--bg) 94%, white); box-shadow: 0 1px 3px rgb(0 0 0 / .15); font-weight: 500; }
 .places .row { height: 32px; padding-inline-start: calc(10px + var(--deep, 0) * 16px); }
 .places .row[aria-selected='true'] > svg:last-child { color: var(--on); }
 
@@ -278,41 +307,61 @@ svg { flex: none; display: block; }
     return true;
   };
   /** The one before or after in a list of rows, by the arrows. @param {ShadowRoot} root @param {string} rows @param {KeyboardEvent} event */
-  const along = (root, rows, event) => {
-    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return false;
+  const along = (root, rows, event, horizontal = false) => {
+    const forward = event.key === (horizontal ? 'ArrowRight' : 'ArrowDown');
+    if (!forward && event.key !== (horizontal ? 'ArrowLeft' : 'ArrowUp')) return false;
     const all = /** @type {HTMLElement[]} */ ([...root.querySelectorAll(rows)]).filter((one) => one.checkVisibility());
     const now = all.indexOf(/** @type {HTMLElement} */ (root.activeElement));
-    all[event.key === 'ArrowDown' ? (now + 1) % all.length : (now <= 0 ? all.length : now) - 1]?.focus();
+    all[forward ? (now + 1) % all.length : (now <= 0 ? all.length : now) - 1]?.focus();
     return all.length > 0;
   };
 
   const placeIcon = (/** @type {Place | undefined} */ place) => icon(place?.kind ?? 'folder');
-  /** Where it goes: the folder it is now, the others one press away. @param {{ button: (now: Place | undefined) => HTMLElement, onPick: (path: string) => void }} o */
+  /** Folders and boards share the destination picker in the menu and picture grid. @param {{ button: (now: Place | undefined) => HTMLElement, onPick: (path: string) => void }} o */
   const picker = ({ button, onPick }) => {
     const places = ask.places ?? [];
     let into = places.some((place) => place.path === ask.into) ? ask.into : places[0]?.path;
-    const list = el('div', { class: 'places', role: 'listbox', hidden: true });
+    const choices = el('div', { role: 'listbox', 'aria-label': w.into });
+    const groups = places.some(place => place.kind === 'board') ? el('div', { class: 'targets', role: 'group', 'aria-label': w.into }) : null;
+    const list = el('div', { class: 'places', hidden: true }, groups, choices);
     const holder = el('div', { class: 'picker' });
+    const board = () => places.find(place => place.path === into)?.kind === 'board';
+    const rows = (boards = board()) => {
+      for (const tab of groups?.children ?? []) tab.setAttribute('aria-pressed', String(boards === (tab.dataset.target === 'boards')));
+      choices.replaceChildren(...places.filter(place => (place.kind === 'board') === boards).map(place => {
+        const row = el('button', { class: 'row', role: 'option', title: place.name, 'aria-selected': String(place.path === into), 'data-place': place.path, click: () => { into = place.path; draw(); open(false); onPick(place.path); } }, placeIcon(place), el('span', { text: place.name }), place.path === into && icon('check', 14, 2.4));
+        row.style.setProperty('--deep', String(place.deep));
+        return row;
+      }));
+      choices.scrollTop = 0;
+      const current = choices.querySelector('[aria-selected="true"]') ?? choices.firstElementChild;
+      current?.focus({ preventScroll: true });
+      current?.scrollIntoView({ block: 'nearest' });
+    };
+    if (groups) for (const key of ['folders', 'boards']) {
+      groups.append(el('button', { 'data-target': key, text: w[key], click: () => rows(key === 'boards') }));
+    }
     /** @param {boolean} on */
     const open = (on) => {
       list.hidden = !on;
       holder.firstElementChild?.setAttribute('aria-expanded', String(on));
-      if (on) /** @type {HTMLElement | null} */ (list.querySelector('[aria-selected="true"]') ?? list.firstElementChild)?.scrollIntoView({ block: 'nearest' });
+      if (on) rows();
+      else holder.firstElementChild?.focus({ preventScroll: true });
     };
     const draw = () => {
       const made = button(places.find((place) => place.path === into));
       made.setAttribute('aria-haspopup', 'listbox');
+      made.setAttribute('aria-expanded', 'false');
       made.setAttribute('data-into', into ?? '');
       made.addEventListener('click', (event) => { if (event.isTrusted) open(list.hidden); });
       holder.replaceChildren(made, list);
-      list.replaceChildren(...places.map((place) => {
-        const row = el('button', { class: 'row', role: 'option', 'aria-selected': String(place.path === into), 'data-place': place.path, click: () => { into = place.path; draw(); open(false); onPick(place.path); } }, placeIcon(place), el('span', { text: place.name }), place.path === into && icon('check', 14, 2.4));
-        row.style.setProperty('--deep', String(place.deep));
-        return row;
-      }));
     };
     draw();
-    return { node: /** @type {HTMLElement} */ (holder), into: () => into, shown: () => !list.hidden, shut: () => open(false) };
+    const navigate = (/** @type {ShadowRoot} */ root, /** @type {KeyboardEvent} */ event) => {
+      if (groups && ['ArrowLeft', 'ArrowRight'].includes(event.key)) { rows(event.key === 'ArrowRight'); return true; }
+      return along(root, '.places .row', event);
+    };
+    return { node: /** @type {HTMLElement} */ (holder), into: () => into, board, navigate, shown: () => !list.hidden, shut: () => open(false) };
   };
   const intoButton = (/** @type {Place | undefined} */ now) => el('button', { class: 'into' }, placeIcon(now), el('span', { text: w.into }), el('b', { text: now?.name ?? '' }), icon('down', 12, 2.2));
 
@@ -334,27 +383,32 @@ svg { flex: none; display: block; }
       if (event.key === 'Tab') return around(root, event);
       const way = wayOf(event);
       if (way && (way !== 'pictures' || count)) { go(way); return true; }
-      return along(root, into.shown() ? '.places .row' : '.row:not(:disabled)', event);
+      if (into.shown()) return into.navigate(root, event);
+      if (root.activeElement?.closest('.shots') && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return along(root, '.shots button', event, true);
+      return along(root, '[data-way]:not(:disabled), [data-marks], .into', event);
     });
-    const into = picker({ button: intoButton, onPick: () => {} });
+    const into = picker({ button: (now) => el('button', { class: 'into', title: now?.name, 'aria-label': [w.into, now?.kind === 'board' && w.boards, now?.name].filter(Boolean).join(' ') },
+      placeIcon(now), el('b', { text: now?.name }), icon('down', 13, 2)), onPick: () => {} });
     const key = (/** @type {number} */ n) => el('kbd', { text: mac ? `⌥${n}` : `Alt ${n}` });
-    const row = (/** @type {Way} */ way, /** @type {number} */ n) => {
-      const none = way === 'pictures' && !count;
-      return el('button', { class: 'row', disabled: none, 'data-way': way, click: () => go(way) }, icon(way), el('span', { text: none ? w.none : w[way] }), way === 'pictures' && count > 0 && el('small', { text: fill(w.count, { n: count }) }), !none && key(n));
-    };
     const card = el('div', { class: 'card menu', role: 'dialog', 'aria-label': w.keep, tabindex: '-1' },
       head && el('div', { class: 'head' }, 'OpenFilm', el('small', { text: head })),
+      el('div', { class: 'destination' }, el('span', { text: w.into }), into.node),
       video && el('div', { class: 'video' }, el('div', { class: 'cover' }, face(video.cover, 'play'), video.length && el('small', { text: time(video.length) })), el('div', {}, el('b', { text: video.title }), video.by && el('span', { text: video.by }))),
       video && el('div', { class: 'both' },
         el('button', { class: 'do', disabled: !video.cover && !video.had, 'data-way': video.had ? 'open' : 'video', click: () => go(video.had ? 'open' : 'video') }, video.had ? w.open : w.video),
         video.follow && el('button', { class: 'do soft', 'data-way': 'follow', click: () => go('follow') }, w.follow)),
       video && el('p', { text: video.had ? w.hadLong : video.cover ? w.videoNote : w.noCover }),
-      video && el('div', { class: 'rule' }),
-      ...WAYS.flatMap((way, i) => (video && way === 'pictures' ? [] : [row(way, i + 1)])),
-      el('div', { class: 'rule' }),
-      into.node,
-      el('button', { class: 'row', role: 'switch', 'aria-checked': String(shown), 'data-marks': true, click: (/** @type {Event} */ event) => { shown = !shown; /** @type {HTMLElement} */ (event.currentTarget).setAttribute('aria-checked', String(shown)); } }, icon('library'), el('span', { text: w.marks }), el('div', { class: 'switch' })),
+      !video && el('button', { class: 'row images', disabled: !count, 'data-way': 'pictures', click: () => go('pictures') },
+        icon('pictures', 17), el('span', { text: count ? w.pictures : w.none }),
+        count > 0 && el('small', { text: fill(w.count, { n: count }) }), count > 0 && key(1)),
+      el('div', { class: 'capture', role: 'group', 'aria-label': w.capture }, el('span', { text: w.capture }),
+        el('div', { class: 'shots' }, ...WAYS.slice(1).map((way, i) =>
+          el('button', { 'data-way': way, click: () => go(way) }, icon(way, 19, 1.65), el('span', { text: w[way] }), key(i + 2))))),
+      el('button', { class: 'marks', role: 'switch', 'aria-checked': String(shown), 'data-marks': true, click: (/** @type {Event} */ event) => { shown = !shown; /** @type {HTMLElement} */ (event.currentTarget).setAttribute('aria-checked', String(shown)); } }, el('span', { text: w.marks }), el('div', { class: 'switch' })),
     );
+    card.addEventListener('pointerdown', (/** @type {PointerEvent} */ event) => {
+      if (into.shown() && !into.node.contains(/** @type {Node} */ (event.target))) into.shut();
+    });
     frame.append(el('div', { class: 'veil', pointerdown: away }), card);
     card.focus({ preventScroll: true });
     /* pressed elsewhere in the window, a menu goes */
@@ -368,7 +422,9 @@ svg { flex: none; display: block; }
     const STEP = 100, MOST = 2000, LARGE = 600;
     const large = (/** @type {Choice} */ one) => (one.w ? Math.min(one.w, one.h ?? one.w) : MOST);
     const mixed = all.some((one) => large(one) < LARGE) && all.some((one) => large(one) >= LARGE);
-    const off = new Set(all.flatMap((one, i) => (one.had ? [i] : [])));
+    const saved = all.flatMap((one, i) => (one.had ? [i] : []));
+    const off = new Set(saved);
+    let touched = false;
     let least = 0;
     const shown = () => all.flatMap((one, i) => (large(one) >= least ? [i] : []));
     const picked = () => shown().filter((i) => !off.has(i));
@@ -379,12 +435,18 @@ svg { flex: none; display: block; }
       if (event.key === 'Tab') return around(root, event);
       /* on a picture too, which the space bar ticks; the other buttons are pressed by it */
       if (event.key === 'Enter' && !root.activeElement?.closest('.picker, .shut, .quiet')) { take(); return true; }
-      return into.shown() && along(root, '.places .row', event);
+      return into.shown() && into.navigate(root, event);
     });
-    const into = picker({ button: intoButton, onPick: () => {} });
-    const tiles = all.map((one, i) => el('button', { 'aria-label': one.name || w.picture, title: one.name, 'data-picture': one.url, click: () => { if (!off.delete(i)) off.add(i); draw(); } }, face(one.thumb), el('i', {}, icon('check', 13, 2.8)), one.had ? el('small', { text: w.had }) : one.w && one.h ? el('small', { 'data-size': true, text: `${one.w} × ${one.h}` }) : null));
+    const defaults = () => {
+      if (touched) return;
+      const board = into.board();
+      for (const i of saved) { if (board) off.delete(i); else off.add(i); }
+    };
+    const into = picker({ button: intoButton, onPick: () => { defaults(); draw(); keep.focus({ preventScroll: true }); } });
+    defaults();
+    const tiles = all.map((one, i) => el('button', { 'aria-label': one.name || w.picture, title: one.name, 'data-picture': one.url, click: () => { touched = true; if (!off.delete(i)) off.add(i); draw(); } }, face(one.thumb), el('i', {}, icon('check', 13, 2.8)), one.had ? el('small', { text: w.had }) : one.w && one.h ? el('small', { 'data-size': true, text: `${one.w} × ${one.h}` }) : null));
     const grid = el('div', { class: 'grid' }), none = el('p', { text: w.allSmall });
-    const every = el('button', { class: 'quiet', 'data-every': true, click: () => { const now = shown(); if (now.every((i) => !off.has(i))) for (const i of now) off.add(i); else for (const i of now) off.delete(i); draw(); } });
+    const every = el('button', { class: 'quiet', 'data-every': true, click: () => { touched = true; const now = shown(); if (now.every((i) => !off.has(i))) for (const i of now) off.add(i); else for (const i of now) off.delete(i); draw(); } });
     const says = el('em');
     const slide = el('input', { type: 'range', min: 0, max: MOST, step: STEP, value: 0, 'aria-label': w.noSmall, input: () => { least = Number(slide.value); draw(true); } });
     const keep = el('button', { class: 'do', 'data-keep': true, click: take });
@@ -572,14 +634,15 @@ svg { flex: none; display: block; }
       const found = pictureAt(self.x, self.y);
       const box = found?.box, own = found?.seen.w ?? LEAST.own;
       if (!found || !box || box.width < LEAST.shown || box.height < LEAST.shown * 0.7 || Math.max(own, found.seen.h ?? own) < LEAST.own || Math.min(box.bottom, innerHeight) - Math.max(box.top, 0) < 56) { hide(); return; }
-      const { seen } = found, is = self.busy.has(seen.at) ? 'busy' : self.had.has(seen.at) ? 'kept' : '';
+      const { seen } = found, is = self.busy.has(seen.at) ? 'busy' : self.had.has(`${ask.into}|${seen.at}`) ? 'kept' : '';
       if (mark && on?.seen.at === seen.at && on.is === is && on.box.top === box.top && on.box.left === box.left) return;
       const came = !mark || on?.seen.at !== seen.at;
       hide();
       on = { ...found, is };
-      const into = ask.places?.find((place) => place.path === ask.into)?.name ?? w.library ?? '';
+      const target = ask.places?.find((place) => place.path === ask.into);
+      const into = target?.name ?? w.library ?? '';
       const says = is === 'kept' ? w.hadLong : fill(w.mark, { name: into });
-      mark = el('button', { class: is === 'busy' ? 'mark turns' : 'mark', 'data-kept': is === 'kept', 'data-come': came, disabled: is === 'busy', 'aria-label': says, click: () => { self.busy.add(seen.at); end({ do: 'one', picture: seen }); } }, icon(is === 'busy' ? 'wait' : is ? 'check' : 'library', 16, is ? 2.2 : 1.75), is !== 'busy' && el('span', { text: says }));
+      mark = el('button', { class: is === 'busy' ? 'mark turns' : 'mark', 'data-kept': is === 'kept', 'data-come': came, disabled: is === 'busy', 'aria-label': says, click: () => { self.busy.add(seen.at); end({ do: 'one', picture: seen, into: ask.into, mark: true }); } }, icon(is === 'busy' ? 'wait' : is ? 'check' : target?.kind === 'board' ? 'board' : 'library', 16, is ? 2.2 : 1.75), is !== 'busy' && el('span', { text: says }));
       mark.style.setProperty('left', `${Math.max(0, box.left) + 8}px`);
       mark.style.setProperty('top', `${Math.max(0, box.top) + 8}px`);
       frame.append(mark);
@@ -667,7 +730,7 @@ svg { flex: none; display: block; }
     case 'said': return said(ask);
     case 'watch': return watch(ask);
     case 'at': return Promise.resolve(pictureAt(ask.x, ask.y)?.seen ?? null);
-    case 'kept': self.busy.delete(ask.at); if (ask.kept) self.had.add(ask.at); self.watch?.show(); return Promise.resolve(null);
+    case 'kept': self.busy.delete(ask.at); if (ask.kept) self.had.add(`${ask.into}|${ask.at}`); self.watch?.show(); return Promise.resolve(null);
     case 'shot': return shot(ask);
     default:
       for (const [name, one] of [...self.layers]) if (!('what' in ask) || !ask.what || ask.what === name) one.end(null);

@@ -1,0 +1,60 @@
+/* One row per tool. The enclosing desktop page owns scrolling. */
+.tools { min-width: 0; container-type: inline-size; }
+.tools [data-library-pane-body] { padding: 0 0 24px; }
+.tools [data-library-pane-body] :is([data-group-list], [data-bench-grid]) { margin: 0; gap: 0; }
+.tools [data-library-pane-body] :is([data-bench-tile], [data-store-card]) {
+  min-height: var(--tool-row);
+  gap: var(--tool-gap);
+  padding: 0 var(--tool-inset);
+  border-radius: 10px;
+}
+.tools [data-library-pane-body] [data-store-card] > span:first-child:has(> svg) {
+  height: var(--tool-icon);
+  border-radius: 10px;
+  background: var(--tool-action);
+  box-shadow: inset 0 0 0 1px var(--tool-line);
+}
+.tools [data-library-pane-body] :is([data-bench-tile], [data-store-card]) > span:first-child {
+  display: grid;
+  width: var(--tool-icon);
+  place-items: center;
+  color: var(--text-muted);
+}
+.tools [data-library-pane-body] [data-row-text] { padding: 8px 0; gap: 10px; }
+.tools [data-row-text] > div:first-child > div > span:first-child {
+  font-size: var(--tool-type);
+  line-height: 21px;
+  font-weight: 600;
+  letter-spacing: normal;
+}
+.tools [data-row-text] p { margin: 2px 0 0; font-size: var(--tool-secondary); line-height: 19px; color: var(--text-muted); }
+.tools [data-get-button] {
+  min-width: 0;
+  min-height: 30px;
+  height: auto;
+  padding: 4px 13px;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--text);
+}
+.tools [data-row-id] [data-turn] { order: 1; }
+.tools [data-manage] { width: 30px; height: 30px; border-radius: 8px; }
+.tools [data-library-pane-body] :is([data-bench-tile], [data-row-id]):hover { background: var(--tool-over); }
+.tools [data-turn] [role=switch] { width: 34px; height: 20px; }
+.tools [data-turn] [role=switch] > span { width: 16px; height: 16px; }
+.tools [data-turn] [role=switch][aria-checked=true] > span { left: 16px; }
+.tools [data-library-pane-body] [data-folded-group] { margin-top: 0; }
+.tools [data-library-pane-body] [data-folded-group] > button { width: 100%; margin: 0; padding: 9px 10px; }
+.tools [data-folded-group] > button > span:first-child { width: var(--tool-icon); height: var(--tool-icon); background: transparent; }
+.tools [data-folded-group] > button > span:nth-child(2) > span:first-child { font-size: 13px; line-height: 20px; font-weight: 500; }
+.tools [data-folded-group] > button > span:nth-child(2) > span:last-child { font-size: 12px; line-height: 18px; color: var(--text-muted); }
+.tools [data-store-empty] { border: 0; }
+.tools [data-store-empty] p { font-size: 13px; }
+
+@container (width < 360px) {
+  .tools [data-library-pane-body] :is([data-bench-tile], [data-store-card]) { padding-inline: 5px; gap: 6px; }
+  .tools [data-library-pane-body] [data-row-text] { gap: 5px; }
+  .tools [data-get-button] { max-width: 88px; padding-inline: 6px; }
+}

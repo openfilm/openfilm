@@ -1,0 +1,22 @@
+.detail { max-width: 880px; margin-inline: auto; padding: 20px var(--tool-inset) 36px; font-size: 13px; line-height: 21px; container-type: inline-size; }
+.head { display: flex; align-items: center; gap: 14px; padding-bottom: 20px; border-bottom: 1px solid var(--frame-line); }
+.mark { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border-radius: 12px; background: var(--tool-action); box-shadow: inset 0 0 0 1px var(--tool-line); }
+.about { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.about h2 { font-size: 19px; font-weight: 600; line-height: 26px; }
+.about p { margin-top: 3px; color: var(--text-muted); }
+.state { display: inline-flex; align-items: center; gap: 9px; color: var(--text-muted); white-space: nowrap; }
+.head > button { min-width: 68px; }
+.head > button:disabled { opacity: .45; }
+.detail dl { display: grid; grid-template-columns: minmax(82px, max-content) 1fr; gap: 22px 28px; align-items: baseline; padding: 24px 0; }
+.detail dt { color: var(--text-muted); }
+.looks { display: flex; flex-wrap: wrap; gap: 8px; }
+.looks button { min-height: 32px; padding: 4px 14px; border-radius: 8px; background: var(--tool-action); font-size: 13px; font-weight: 500; }
+.looks button:hover { background: var(--bg-pressed); }
+.looks button[aria-pressed=true] { color: var(--bg-panel); background: var(--text); }
+@container (width < 560px) {
+  .head { flex-wrap: wrap; }
+  .about { flex: 1 1 calc(100% - 62px); }
+  .state { margin-right: auto; }
+  .detail dl { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .detail dd + dt { margin-top: 10px; }
+}

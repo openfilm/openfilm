@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { FRESH_MS, SETTLED_MS, readSeen, reviewed, tidy, unseen, type NewFilm, type Seen } from './new-films.ts';
+import { attendedProject, newFilmPage, FRESH_MS, SETTLED_MS, readSeen, reviewed, tidy, unseen, type NewFilm, type Seen } from './new-films.ts';
 
 const now = 1_800_000_000_000;
 const HOUR = 3_600_000;
@@ -43,4 +43,45 @@ test('a film gone through is new again once it changes, also when it changed whi
   assert.deepEqual(ids([shown, film('b', 3 * HOUR)], after), ['b'], 'the others stay');
   /* shown, then its project opened: what was seen there is not taken back */
   assert.equal(reviewed(state({ seen: { a: now } }), shown).seen.a, now);
+});
+
+test('an agent can finish a film behind a full-width conversation, hidden editor or sidebar page', () => {
+  const showing = { covered: false, chatStartShown: false, editorHidden: false };
+  assert.equal(attendedProject('p', showing), 'p');
+  for (const key of Object.keys(showing)) assert.equal(attendedProject('p', { ...showing, [key]: true }), null);
+});
+
+test('a clock correction does not suppress new work for one project', () => {
+  const s = state({ seen: { a: now + HOUR, b: now - 3 * HOUR } });
+  for (const fixed of [readSeen(JSON.stringify(s), now), tidy(s, now)]) {
+    assert.deepEqual(fixed.seen, { a: now, b: now - 3 * HOUR });
+    const changed = { ...film('a', 0), changed: now + 1000 };
+    assert.deepEqual(unseen([changed], fixed, { now: now + HOUR, busy: new Set() }), [changed]);
+  }
+});
+
+test('a full page of changes cannot hide later films, even with equal times', async () => {
+  const files = Array.from({ length: 83 }, (_, i) => film('p' + i, HOUR));
+  const changes = [film('writing', 1), ...files].map(({ id, changed }) => ({ id, changed }));
+  const read: string[][] = [];
+  async function get<T>(path: string): Promise<T> {
+    const params = new URL(path, 'http://localhost').searchParams;
+    assert.equal(Number(params.get('since')), state().since);
+    if (params.get('index') === '1') return { changes } as T;
+    const ids = params.getAll('id');
+    assert.ok(ids.length > 0 && ids.length <= 40);
+    read.push(ids);
+    // Unreadable film and a second film rewritten after the index was taken.
+    return { films: files.filter(f => ids.includes(f.id) && f.id !== 'p40').map(f => f.id === 'p41' ? film(f.id, 1) : f) } as T;
+  }
+  const busy = new Set(files.slice(20, 40).map(f => f.id));
+  const seen = files.slice(0, 20).reduce(reviewed, state());
+  const first = await newFilmPage(get, seen, now, busy);
+  assert.ok(first.more);
+  assert.deepEqual(first.films, files.slice(42, 82));
+  assert.deepEqual(read.flat(), files.slice(40).map(f => f.id));
+  read.length = 0;
+  const next = await newFilmPage(get, first.films.reduce(reviewed, seen), now, busy);
+  assert.deepEqual(next, { films: [files[82]], more: false });
+  assert.deepEqual(read, [['p40', 'p41', 'p82']]);
 });

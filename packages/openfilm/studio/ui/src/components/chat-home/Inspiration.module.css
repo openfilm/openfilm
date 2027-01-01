@@ -1,11 +1,19 @@
 .feed {
+  --tab-top: 0px;
+  --tab-ground: var(--bg-panel);
   --muted: color-mix(in srgb, var(--on) 64%, transparent);
   --rule: color-mix(in srgb, var(--on) 10%, transparent);
   position: relative; width: var(--feed-width);
   margin: calc(40px + var(--apart, 0px)) auto 0; color: var(--on); text-shadow: var(--lift); container: selection / inline-size;
 }
+/* When navigation or the system caption buttons sit over Home, leave the drag strip clear. */
+:global([data-side-page-host]:not([data-docked])) .feed,
+:global([data-host-titlebar-right]) .feed { --tab-top: 36px; }
+:global([data-tone="dark"]) .feed { --tab-ground: #111; }
+:global([data-walled][data-tone="light"]) .feed { --tab-ground: rgb(255 255 255 / .86); }
+:global([data-walled][data-tone="dark"]) .feed { --tab-ground: rgb(21 22 24 / .87); }
 .heading, .filters, .search { display: flex; align-items: center; }
-.heading { min-height: 32px; justify-content: space-between; gap: 14px; margin-bottom: 8px; }
+.heading { min-height: 32px; justify-content: space-between; gap: 14px; }
 .heading h2 { font-size: 14px; font-weight: 600; line-height: 22px; }
 .search {
   gap: 6px; width: min(44cqw, 216px); height: 32px; padding: 0 9px; border-radius: 8px;
@@ -20,20 +28,54 @@
 .search button:hover { background: var(--rule); }
 .feed button:focus-visible { outline: 2px solid var(--on); outline-offset: 3px; }
 .categories {
-  --tab-gap: clamp(16px, 2.2cqw, 24px);
-  display: flex; align-items: flex-start; gap: var(--tab-gap);
+  --tab-gap: clamp(16px, 1.7cqw, 24px);
+  position: sticky; top: var(--tab-top); z-index: 8;
+  display: flex; align-items: flex-start; gap: var(--tab-gap); padding-top: 8px;
   margin-bottom: 20px; border-bottom: 1px solid var(--rule);
 }
-.filters { min-width: 0; flex-wrap: wrap; gap: 6px var(--tab-gap); }
+/* The scroller clips the sheet at both edges, including on ultrawide screens. */
+.categories[data-pinned]::before {
+  content: ''; position: absolute; z-index: -1;
+  inset: calc(-1 * var(--tab-top)) min(-48px, 700px - 50vw) -1px;
+  background: var(--tab-ground); backdrop-filter: blur(24px) saturate(1.2);
+  box-shadow: inset 0 -1px var(--rule);
+}
+.categories button { -webkit-app-region: no-drag; app-region: no-drag; }
+.feed :is(.grid, .kinds) :focus-visible { scroll-margin-block-start: calc(var(--tab-top) + var(--tab-height, 40px) + 8px); }
+.strip { display: flex; flex: 1; min-width: 0; gap: 6px; }
+.scroll {
+  position: relative; min-width: 0; flex: 1; overflow: auto hidden; overscroll-behavior-x: contain; scrollbar-width: none;
+  mask-image: linear-gradient(90deg, transparent, black var(--left, 0px), black calc(100% - var(--right, 0px)), transparent);
+}
+.scroll[data-prev] { --left: 20px; }
+.scroll[data-next] { --right: 20px; }
+.filters { width: max-content; gap: var(--tab-gap); }
 .filters button:focus-visible { outline-offset: -1px; }
-.categories :is(button, .browse) { position: relative; font-size: 13px; line-height: 20px; padding: 3px 0 8px; color: var(--muted); white-space: nowrap; }
+.filters button, .categories .browse { position: relative; font-size: 13px; line-height: 20px; padding: 3px 0 8px; color: var(--muted); white-space: nowrap; }
+.turns { display: flex; align-items: flex-start; gap: 2px; }
+.turns button { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--muted); }
+.turns button:enabled:hover { background: var(--rule); }
+.turns button:disabled { opacity: .35; pointer-events: none; }
 .categories .browse { flex: none; margin-left: auto; padding-right: 4px; }
 .categories button:is([aria-pressed="true"], :hover) { color: var(--on); }
-/* The same labels fit on each line, even when More is absent or a wider word becomes bold. */
+/* Keep the horizontal positions stable, even when More is absent or a wider word becomes bold. */
 .browse[aria-hidden] { visibility: hidden; }
 .filters button::before { content: attr(data-label); display: block; height: 0; visibility: hidden; font-weight: 600; }
 .filters button[aria-pressed="true"] { font-weight: 600; }
 .filters button[aria-pressed="true"]::after { content: ''; position: absolute; bottom: 0; left: 0; right: 0; height: 2px; background: currentColor; border-radius: 2px; }
+.eventLabel { position: relative; display: inline-block; font-weight: 700; transform: skewX(-9deg); }
+@media (forced-colors: none) {
+  .eventLabel {
+    --gold: light-dark(#874509, #ffdf9e);
+    background: linear-gradient(110deg, var(--gold) 10%, light-dark(#a93420, #ff956f) 90%);
+    background-clip: text; color: transparent;
+  }
+  button:not(:hover, [aria-pressed="true"]) .eventLabel { opacity: .88; }
+  .eventLabel::after {
+    content: ''; position: absolute; top: -1px; right: -7px; width: 7px; height: 7px; background: var(--gold);
+    clip-path: polygon(50% 0, 64% 36%, 100% 50%, 64% 64%, 50% 100%, 36% 64%, 0 50%, 36% 36%);
+  }
+}
 /* the kinds of the group chosen, between the tabs and the films */
 .kinds { margin: -4px 0 20px; }
 /* a number, as the page reads it (Inspiration) */
@@ -57,6 +99,8 @@
 .portfolio[data-size="3"] > :first-child { grid-row: span 2; }
 .portfolio > span { position: relative; }
 .portfolio img, .cover img, .cover video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+/* whole, never cut, the room a tall or square one leaves black, as the Community's cards show it (FilmCard.module.css) */
+.cover img, .cover video { object-fit: contain; background: #000; }
 .cover video { opacity: 0; pointer-events: none; }
 .cover video[data-playing] { opacity: 1; }
 .missing { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); color: #fff8; }

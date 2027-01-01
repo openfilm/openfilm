@@ -1,11 +1,4 @@
-/**
- * How the Community (components/PluginsWindow, library/PluginsPane) shows each kind of thing, each as what it is: a
- * workbench as a card with its mark large; a skill as a card with its cover (PluginsPane StoreCard);
- * a connector as a line; templates, effects, transitions and looks as moving pictures; stickers as a sheet of
- * stickers; text styles in words; sounds and music as a list to listen to. And Mine's own: the person's workbenches as
- * tiles they put in order by dragging (the order of the top right's switch and its keys), and what an agent brings of
- * its own folded into one line until opened. A page's parts share one header (Shelf, as library/Store StoreSection).
- */
+/** Tool management rows and community previews shared by profiles and work details. */
 import * as React from 'react';
 import { backgroundCss } from '@/lib/profile-backgrounds';
 import { Check, ChevronDown, ChevronRight, type LucideIcon } from 'lucide-react';
@@ -64,7 +57,7 @@ export interface BenchTileItem {
  * The person's workbenches as tiles, in their order: dragged to another place (or moved with ⌥ and an arrow), the
  * order is kept (`onOrder`), and the top right's menu and its keys follow it.
  */
-export function BenchGrid({ items, onOrder }: { items: readonly BenchTileItem[]; onOrder: (ids: string[]) => void }) {
+export function BenchGrid({ items, onOrder, iconSize = 36 }: { items: readonly BenchTileItem[]; iconSize?: number; onOrder: (ids: string[]) => void }) {
   const t = useT();
   const ids = items.map((it) => it.plugin.id);
   const [dragging, setDragging] = React.useState<string | null>(null);
@@ -109,7 +102,7 @@ export function BenchGrid({ items, onOrder }: { items: readonly BenchTileItem[];
               requestAnimationFrame(() => (document.querySelector(`[data-bench-tile="${CSS.escape(id)}"]`) as HTMLElement | null)?.focus());
             }}
             className={`${GROUP_ROW} ${dragging === id ? 'bg-[var(--bg-hover)] opacity-70' : ''}`}>
-            <span className="shrink-0"><WorkbenchMark plugin={it.plugin} size={36} /></span>
+            <span className="shrink-0"><WorkbenchMark plugin={it.plugin} size={iconSize} /></span>
             <RowText first={i === 0} title={it.title} badges={it.badges} summary={it.summary}
               end={it.keyHint ? <kbd className="shrink-0 rounded-[5px] bg-[var(--bg-pressed)] px-1.5 py-0.5 font-sans text-[11px] tabular-nums text-[var(--text-muted)]">{it.keyHint}</kbd> : null}
               control={it.control} />
@@ -151,7 +144,7 @@ export function GroupList({ items }: { items: readonly GroupItem[] }) {
   return (
     <div className={GROUP} data-group-list="">
       {items.map((it, i) => (
-        <div key={it.key} {...opener(it.onOpen)} data-store-card={it.title} className={GROUP_ROW}>
+        <div key={it.key} {...opener(it.onOpen)} data-store-card={it.title} data-row-id={it.key} className={GROUP_ROW}>
           <span className={`shrink-0 ${it.dim ? 'opacity-45 grayscale-[.6]' : ''}`}>{it.icon}</span>
           <RowText first={i === 0} title={it.title} badges={it.badges} summary={it.summary} dim={it.dim} control={it.control} />
         </div>
@@ -316,19 +309,9 @@ export const movingOf = (item: LibraryItem): string | null => (item.kind === 'fi
   : item.cat === 'effect' || item.cat === 'transition' ? previewUrl(item)
     : (item.cat === 'text' && item.kind === 'page') || (item.cat === 'sticker' && item.kind === 'page' && !item.still && /\/poster\.jpe?g$/.test(item.poster ?? '')) ? previewUrl(item) : null);
 
-/**
- * One of the library's things in a grid: its picture (moving while pointed at, when it moves; a filter, the picture as it
- * was beside it with the filter on), its name and, when someone sent it, whose, or the pack it is from; a tick at its
- * corner once its pack is saved (it is in the person's Library). A click opens its page.
- */
-export function AssetTile({ item, lang, onOpen, maker = true, from, saved = false }: {
-  item: LibraryItem; lang: Lang; onOpen: () => void;
-  /** its maker's name under it (not on its pack's own page) */
-  maker?: boolean;
-  /** the pack it is from, under its name (a kind's page, where its things come from several) */
-  from?: string | undefined;
-  /** its pack is saved: in the person's Library */
-  saved?: boolean;
+// Hover or focus to preview an item. Select it to open its details.
+export function AssetTile({ item, lang, onOpen, maker = true }: {
+  item: LibraryItem; lang: Lang; onOpen: () => void; maker?: boolean;
 }) {
   const t = useT();
   const [near, setNear] = React.useState(false);
@@ -357,59 +340,12 @@ export function AssetTile({ item, lang, onOpen, maker = true, from, saved = fals
             <span className="absolute bottom-1.5 left-1.5 rounded-full bg-black/55 px-1.5 py-px text-[10.5px] font-medium text-white">{t('assetDrawer.lookBefore')}</span>
           </span>
         ) : null}
-        {saved ? <span title={t('assetDrawer.stateGot')} data-tile-saved="" className="absolute right-1.5 top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/55 text-white backdrop-blur-[6px]"><Check size={11} strokeWidth={3} aria-hidden /></span> : null}
       </div>
       <div className={`mt-1.5 truncate text-[13px] text-[var(--text)] ${shape === 'sticker' ? 'text-center text-[12px]' : ''}`}>{name}</div>
-      {from && shape !== 'sticker' ? <div className="truncate text-[11.5px] text-[var(--text-faint)]">{from}</div>
-        : maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}</div> : null}
+      {maker && item.by && shape !== 'sticker' ? <div className="flex items-center gap-1 truncate text-[11.5px] text-[var(--text-faint)]">{makerName(item.by)}</div> : null}
     </div>
   );
 }
-
-/**
- * A pack among a kind's things: its picture in the kind's shape (square for sounds, music and stickers), its name and
- * how many it holds, whose when someone sent it; its star and its Add on the picture while pointed at.
- */
-export function PackTile({ cover, cat, name, count, by, here, newer = false, onOpen, onAdd }: {
-  cover: React.ReactNode; cat: string; name: string; count: string; by?: string | undefined; here: boolean;
-  /** got, and the Community has a newer version */
-  newer?: boolean;
-  onOpen: () => void; onAdd: () => void;
-}) {
-  const t = useT();
-  const square = shapeOf(cat) === 'sound' || shapeOf(cat) === 'sticker';
-  /* music as an album: its record behind the sleeve, sliding out under the pointer */
-  const album = cat === 'music';
-  const sleeve = (
-    <div className={`relative overflow-hidden rounded-[14px] bg-[var(--bg-field)] shadow-[0_6px_18px_rgba(0,0,0,0.28)] transition duration-200 group-hover:brightness-110 group-focus-visible:ring-2 group-focus-visible:ring-[var(--accent)] ${album ? 'aspect-square h-full' : square ? 'aspect-square' : 'aspect-video'}`}>
-      {cover}
-      {newer ? <span className="absolute left-2 top-2 rounded-full bg-[var(--text)] px-2 py-0.5 text-[11px] font-semibold text-[var(--dialog-main)]">{t('assetDrawer.packNewer')}</span> : null}
-    </div>
-  );
-  return (
-    <div {...opener(onOpen)} data-store-card={name} className="group min-w-0 cursor-pointer outline-none">
-      {album ? (
-        <div className="relative aspect-[1.18/1]">
-          <span aria-hidden className="absolute bottom-[5%] left-[22%] top-[5%] aspect-square rounded-full shadow-[0_6px_18px_rgba(0,0,0,0.4)] transition-transform duration-500 ease-out group-hover:translate-x-[6%] group-hover:rotate-[40deg]"
-            style={{ background: 'radial-gradient(circle, #f2f2ee 0 13%, #0b0b0b 13.5% 15%, transparent 15.5%), repeating-radial-gradient(circle, #151515 0 2px, #1d1d1d 2px 3px), #111' }} />
-          <div className="relative h-full">{sleeve}</div>
-        </div>
-      ) : sleeve}
-      {/* its name, whose and how many it holds; Get, or said got */}
-      <div className="mt-2.5 flex min-w-0 items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold tracking-[-0.01em] text-[var(--text)]">{name}</div>
-          <div className="truncate text-[12px] text-[var(--text-faint)]">{[by, count].filter(Boolean).join(' · ')}</div>
-        </div>
-        <Own className="shrink-0">{here ? <InMark label={t('assetDrawer.stateGot')} /> : <AddButton label={t('assetDrawer.getNamed').replace('{name}', name)} onClick={onAdd} />}</Own>
-      </div>
-    </div>
-  );
-}
-
-/** Packs in a grid: albums of music wide enough for their record, sounds and stickers square. */
-export const packGrid = (cat: string) => (cat === 'music' ? 'grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-5 gap-y-6'
-  : shapeOf(cat) === 'sound' || shapeOf(cat) === 'sticker' ? 'grid grid-cols-[repeat(auto-fill,minmax(180px,1fr))] gap-x-4 gap-y-6' : ASSET_GRID.video);
 
 /** A pack's picture when it has none: its kind's mark on a quiet field, in black and white. */
 export function KindCover({ cat, seed }: { cat: string; /** a pack's id: sounds and music drawn as its own (SoundCover) */ seed?: string }) {

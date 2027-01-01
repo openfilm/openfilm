@@ -22,14 +22,15 @@
  */
 import * as React from 'react';
 import { shareApi, type Submission } from './community-share';
-import { currentAccount, onAccountChange } from './community-profiles';
+import { currentAccount } from './community-profiles';
+import { keepsakeScope, watchKeepsakeScope } from './keepsakes';
 import { studioHost, type HostUpdate } from './host';
 import { sourcesApi, type News } from './project-sources';
 import { communityLive, onCommunityChange, onCommunityLive } from './community-live';
 
 export interface CommunityNotification {
   id: string;
-  kind: 'follow' | 'comment' | 'reply' | 'like' | 'featured' | 'award';
+  kind: 'follow' | 'comment' | 'reply' | 'like' | 'featured' | 'award' | 'contest';
   createdAt: string;
   read: boolean;
   /** who did it (a feature: OpenFilm, `openfilm`) */
@@ -38,6 +39,8 @@ export interface CommunityNotification {
   comment?: { id: string; excerpt: string };
   /** a prize won in an activity: its credits are in the account */
   award?: { activity: string; title: Record<string, string>; credits: number };
+  /** an entry in an activity, chosen or returned (`note`: why), with no credits in it */
+  contest?: { activity: string; title: Record<string, string>; outcome: 'selected' | 'returned'; note?: string };
 }
 /** A review of something the person shared, its outcome told once. */
 export interface ReviewNotice { id: string; kind: 'review'; createdAt: string; read: boolean; state: 'approved' | 'declined' | 'rejected' | 'failed' | 'withdrawn'; title: string; note?: string;
@@ -78,7 +81,7 @@ function lastOf(raw: unknown): Last | null {
   if (!l || l.shape !== LAST_SHAPE || typeof l.signedIn !== 'boolean' || typeof l.unread !== 'number') return null;
   if (!(l.list === null || Array.isArray(l.list)) || !Array.isArray(l.reviews) || !Array.isArray(l.news)) return null;
   /* another account's: not this one's to show */
-  if ((l.account ?? null) !== currentAccount()) return null;
+  if (!l.account || l.account !== currentAccount()) return null;
   return l as Last;
 }
 const last = lastOf(kept(LAST_KEY));
@@ -101,7 +104,8 @@ let version = 0;
 const listeners = new Set<() => void>();
 const drawn = () => { version += 1; for (const l of listeners) l(); };
 const changed = () => {
-  keep(LAST_KEY, { shape: LAST_SHAPE, account: currentAccount(), signedIn: store.signedIn, unread: store.unread, list: store.list, reviews: store.reviews, news: store.news } satisfies Last);
+  const account = currentAccount();
+  if (account) keep(LAST_KEY, { shape: LAST_SHAPE, account, signedIn: store.signedIn, unread: store.unread, list: store.list, reviews: store.reviews, news: store.news } satisfies Last);
   drawn();
 };
 let polling = false;
@@ -110,7 +114,7 @@ let reading: Promise<void> | null = null;
 
 /* the outcomes of the person's submissions not seen yet: the first time this computer reads them, all as seen */
 async function readReviews(): Promise<void> {
-  if (!store.signedIn) { if (store.reviews.length) { store.reviews = []; changed(); } return; }
+  if (!keepsakeScope() || !store.signedIn) { if (store.reviews.length) { store.reviews = []; changed(); } return; }
   const began = era;
   let submissions: Submission[];
   try { submissions = (await shareApi.submissions()).submissions; } catch { return; }
@@ -140,6 +144,7 @@ async function readNews(): Promise<void> {
 
 /** Asks how many are unread now (the Community's, and what became of the person's submissions, and the news). */
 export async function checkNotifications(): Promise<void> {
+  if (!keepsakeScope()) return readNews();
   try {
     const began = era;
     const r = await call<{ signedIn: boolean; unread: number }>('notifications/unread');
@@ -156,6 +161,7 @@ export async function checkNotifications(): Promise<void> {
 
 /** Reads the latest of everything (once at a time: asked again while it is read, the same reading). */
 export function loadNotifications(): Promise<void> {
+  if (!keepsakeScope()) return readNews();
   if (reading) return reading;
   const began = era;
   const read: Promise<void> = (async () => {
@@ -171,14 +177,13 @@ export function loadNotifications(): Promise<void> {
   return read;
 }
 
-/* another account in use: what was told of the one before goes (OpenFilm's news and the app's update stay), and the
-   new one's is read */
-onAccountChange(() => {
+/* Clear private activity as soon as sign-out starts. Public news and the app update stay available. */
+watchKeepsakeScope(() => {
   era += 1;
   reading = null;
   store.list = null; store.unread = 0; store.signedIn = false; store.reviews = [];
-  changed();
-  if (polling) void loadNotifications();
+  drawn();
+  if (polling && keepsakeScope()) void loadNotifications();
 });
 
 /* what another page of Studio was told (or marked read): this one shows the same */
@@ -195,21 +200,28 @@ function fromAnotherPage(raw: string | null) {
 export async function markNotificationsRead(ids?: string[]): Promise<void> {
   const has = (id: string) => !ids || ids.includes(id);
   /* this computer's: the reviews' outcomes, the news, the update */
-  const reviews = kept<Record<string, string>>(reviewsKey()) ?? {};
-  for (const r of store.reviews) if (has(r.id)) { reviews[r.id.slice('review:'.length)] = r.state; r.read = true; }
-  keep(reviewsKey(), reviews);
+  if (keepsakeScope()) {
+    const reviews = kept<Record<string, string>>(reviewsKey()) ?? {};
+    for (const r of store.reviews) if (has(r.id)) { reviews[r.id.slice('review:'.length)] = r.state; r.read = true; }
+    keep(reviewsKey(), reviews);
+  }
   const news = new Set(kept<string[]>(NEWS_KEY) ?? []);
   for (const n of store.news) if (has(n.id)) { news.add(n.news.id); n.read = true; }
   keep(NEWS_KEY, [...news]);
   if (store.update && has(store.update.id)) { keep(UPDATE_KEY, store.update.update.version); store.update = { ...store.update, read: true }; }
   /* the Community's */
   const community = ids?.filter((id) => !id.startsWith('review:') && !id.startsWith('news:') && id !== 'update');
-  if (ids && !community?.length) { changed(); return; }
+  if (!keepsakeScope() || (ids && !community?.length)) { changed(); return; }
+  const began = era;
   const before = store.list;
   if (store.list) store.list = store.list.map((n) => (has(n.id) ? { ...n, read: true } : n));
   store.unread = community ? Math.max(0, store.unread - (before ?? []).filter((n) => community.includes(n.id) && !n.read).length) : 0;
   changed();
-  try { const r = await call<{ unread: number }>('notifications/read', 'POST', community ? { ids: community } : {}); store.unread = r.unread; changed(); } catch { /* shown read here; told again next time if not */ }
+  try {
+    const r = await call<{ unread: number }>('notifications/read', 'POST', community ? { ids: community } : {});
+    if (began !== era) return;
+    store.unread = r.unread; changed();
+  } catch { /* shown read here; told again next time if not */ }
 }
 
 /* read as the page starts; then told as it changes while Studio hears the Community, else asked every two minutes
@@ -221,6 +233,7 @@ function poll() {
   window.setInterval(() => { if (document.visibilityState === 'visible' && !communityLive()) void checkNotifications(); }, EVERY_MS);
   window.addEventListener('focus', () => { if (!communityLive()) void checkNotifications(); });
   onCommunityChange((c) => {
+    if (!keepsakeScope()) return;
     /* one more, or some read on another device (not what this page read itself, nor the same on connecting again): the
        lists read again, so they are there when opened */
     if (c.change === 'notifications' && c.unread !== store.unread) {

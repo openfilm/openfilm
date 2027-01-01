@@ -25,6 +25,7 @@ import {
 } from '@openfilm/shared';
 import type { AgentActivityItem } from '@/components/AgentActivityRow';
 import type { ActivityRunItem } from '@/lib/agent-activity-runs';
+import { validBrowserFailure } from '@/lib/browser-step';
 
 export interface TranscriptItem extends ActivityRunItem {
   /** Merge key: text by partId, acts by callId. */
@@ -287,6 +288,7 @@ function traceLogItem(item: TranscriptItem): AgentActivityItem {
       // so a missing line of copy is a slip tests can catch, not a leak in production.
       label: item.external ? 'act.external' : `act.${item.act ?? 'working'}`,
       ...(item.outcome ? { outcome: item.outcome } : {}),
+      ...(!item.external && item.outcome === 'failed' && validBrowserFailure(item.browserFailure) ? { browserFailure: item.browserFailure } : {}),
       ...(item.progress != null ? { progress: item.progress } : {}),
       ...(item.query ? { query: item.query } : {}),
       ...(item.detail ? { detail: item.detail } : {}),

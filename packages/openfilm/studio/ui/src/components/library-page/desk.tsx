@@ -15,7 +15,7 @@ import { boardOf, BOARDS, librarySpot, sameSpot, showLibrarySpot, type LibraryKi
 import { clearPicked, isPicked, pickedNow, pressed, setPicked } from '@/lib/library-picked';
 import { useLibraryPlace, type Place } from '@/lib/library-place';
 import { putInto, takeOut, useFilms, type Films, type Put, type PutIn } from '@/lib/library-put';
-import { revealInProject } from '@/lib/library-reveal';
+import { openInAssets, revealInProject } from '@/lib/library-reveal';
 import { roleActions } from '@/lib/library-roles';
 import { ontoTimeline } from '@/lib/library-timeline';
 import { say, sayError } from '@/lib/library-undo';
@@ -24,7 +24,6 @@ import type { Reference } from '@/lib/references';
 import { sideHistory } from '@/lib/side-history';
 import { starSaved, useStarredSaved } from '@/lib/saved';
 import { wiringStore } from '@/shell/frame';
-import { openInAssets } from '../library/LibraryKind';
 import { cell } from './cell';
 import { isKeptLook } from './kept-look';
 import { hear, hearFrom, hearOn, hush, isPlaying } from './listen';
@@ -92,11 +91,11 @@ let cameFrom: { from: LibrarySpot; words: string; to: string } | null = null;
 const listOf = ({ kind, at }: LibrarySpot): LibrarySpot => ({ kind, at: kind !== 'files' ? '' : boardOf(at) === null ? at : BOARDS });
 /* words on their way to another place, where they are looked for next: going anywhere is done with what was looked for */
 let carried = '';
-export function searchIn(kind: LibraryKind, words: string, at = ''): void {
-  const now = librarySpot();
-  if (now.kind === kind && now.at === at) { queryCell.set(words); return; }
+export function searchIn(kind: LibraryKind, words: string, at = '', place?: Place): void {
+  const now = librarySpot(place);
+  if (now.kind === kind && now.at === at) { queryCell.set(words, place); return; }
   carried = words;
-  showLibrarySpot({ kind, at });
+  showLibrarySpot({ kind, at }, place);
 }
 export const takeCarried = (): string => { const words = carried; carried = ''; return words; };
 
@@ -283,13 +282,14 @@ export function DeskProvider({ projectId, over, children }: { projectId: string 
         }
         /* a look, a voice, a title: put on the film's own picture, in its editor, opened on it */
         const [look] = looks;
-        const where = look?.kind === 'item' ? { cat: look.item.cat, group: look.item.group, kind: look.item.kind, one: look.item.id } : look?.kind === 'voice' || look?.kind === 'own-voice' ? { cat: 'voice', one: look.key } : null;
+        const where = look?.kind === 'item' ? { cat: look.item.cat, group: look.item.group, kind: look.item.kind, one: look.item.id }
+          : look?.kind === 'voice' || look?.kind === 'own-voice' ? { cat: 'voice', one: look.key, voiceModel: look.voiceModel } : null;
         if (!where) return;
         clearPicked();
         hush();
-        if (film.id === projectId) { openInAssets(where.cat, where.group, where.kind, where.one); return; }
+        if (film.id === projectId) { openInAssets(where.cat, where.group, where.kind, where.one, where.voiceModel); return; }
         const at = !where.group ? undefined : where.cat === 'text' ? `${where.kind === 'page' ? 'tpl' : 'art'}:${where.group}` : where.group;
-        revealInProject(film.id, { category: where.cat, ...(at ? { group: at } : {}), one: where.one });
+        revealInProject(film.id, { category: where.cat, ...(at ? { group: at } : {}), one: where.one, ...(where.voiceModel ? { voiceModel: where.voiceModel } : {}) });
         openProject(film.id);
       },
     };

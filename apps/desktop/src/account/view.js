@@ -190,12 +190,13 @@ function refreshed(updatedAt) {
 function days() {
   return [known.previous, known.usage].filter(Boolean).flatMap(({ month, daily }) => daily.map((value, i) => ({ value, date: new Date(month + '-' + String(i + 1).padStart(2, '0') + 'T12:00:00') })));
 }
-/** When each kind of credits runs out, in the order they are spent. Those of one kind and day are one line, and packs past the fourth are one together. */
+/** When the credits run out. All of them at once: only when, the figure above says how many. Otherwise a line each,
+    in the order they are spent. Those of one kind and day are one line, and packs past the fourth are one together. */
 function validity(lots) {
   const lines = [];
   for (const { kind, credits, expiresAt } of lots) {
     const date = expiresAt && new Date(expiresAt);
-    const day = date && dayOf(date, { month: 'short', day: 'numeric', ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) });
+    const day = date && dayOf(date, { month: 'short', day: 'numeric', ...(date - Date.now() < 330 * 86_400_000 ? {} : { year: 'numeric' }) });
     const last = lines.at(-1);
     const same = last?.kind === kind && last.day === day;
     if (same || (kind === 'pack' && lines.filter(line => line.kind === kind).length > 4)) {
@@ -203,8 +204,9 @@ function validity(lots) {
       last.more ||= !same;
     } else lines.push({ kind, credits, day });
   }
-  return el('span', 'tip lots', ...lines.map(({ kind, credits, day, more }) => el('span', 'lot', el('span', '', t[kind]),
-    el('b', '', number(credits)), el('span', '', day ? t[more ? 'expireFrom' : 'expires'].replace('{date}', day) : t.noExpiry))));
+  const until = ({ day, more }) => (day ? t[more ? 'expireFrom' : 'expires'].replace('{date}', day) : t.noExpiry);
+  if (lines.length === 1) return el('span', 'tip lots', until(lines[0]));
+  return el('span', 'tip lots many', ...lines.flatMap(line => [el('span', '', t[line.kind]), el('b', '', number(line.credits)), el('span', '', until(line))]));
 }
 /** Five figures side by side; one not known yet is a dash, in its place from the start. */
 function figures() {

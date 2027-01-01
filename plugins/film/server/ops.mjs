@@ -7,6 +7,7 @@
 import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, dissolveClocks, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
+import { COMPOUND_PEERS, compoundFolder } from './compound.mjs';
 
 /** @typedef {{ src: string, id: string, attrs?: Record<string, string>, [field: string]: unknown }} Clip */
 /** @typedef {{ src: string, kind?: 'captions' | 'subtitles', srclang?: string, label?: string }} TrackCaptions */
@@ -164,6 +165,10 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
         const id =typeof source.id === 'string' && source.id && !taken.includes(source.id) ? source.id : clipIdFor(source.src, taken);
         /** @type {Clip} */
         const clip = { ...source, id };
+        // Both same-film and clipboard copies arrive without an ID. Undo restores the original ID and its partners.
+        if (!source.id && (source.attrs?.[COMPOUND_PEERS] != null || compoundFolder(source.src))) {
+          clip.attrs = { ...clip.attrs, [COMPOUND_PEERS]: '[]' };
+        }
         /* a copy's link: a new one for copies pasted together, none for one alone (or it would move the original's) */
         if (op.link !== undefined) setField(clip, 'link', op.link);
         if (op.at != null) {
@@ -347,15 +352,17 @@ function splitVolumeKeys(/** @type {Clip} */ left, /** @type {Clip} */ right) {
 
 /**
  * Fades longer together than their clip (it was trimmed shorter) shortened alike to fit, so the film stays one the
- * format reads (in + out within the clip's length). Only a length the file says can be checked: `#t=start,end`.
+ * format reads (in + out within the clip's length). Only a length the file says can be checked: `#t=start,end`, each
+ * read as written or to the millisecond (film-doc readClip): the shorter of the two.
  */
-function fitFades(/** @type {FilmValue} */ value) {
+export function fitFades(/** @type {FilmValue} */ value) {
   for (const track of value.tracks) {
     for (const clip of track.clips) {
       const fade = clipFade(/** @type {{ overrides?: unknown[] }} */ (clip));
       const time = /** @type {unknown} */ (clip.time);
       if (!fade || !Array.isArray(time) || time.length !== 2) continue;
-      const length = (Number(time[1]) - Number(time[0])) / clipSpeed(/** @type {{ src: string }} */ (clip));
+      const [from, to] = [Number(time[0]), Number(time[1])];
+      const length = (Math.min(to, round(to)) - Math.max(from, round(from))) / clipSpeed(/** @type {{ src: string }} */ (clip));
       if (!(fade[0] + fade[1] > length + 1e-9)) continue;
       const k = Math.max(0, length) / (fade[0] + fade[1]);
       const down = (/** @type {number} */ v) => Math.floor(v * k * 1000) / 1000;

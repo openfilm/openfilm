@@ -62,12 +62,9 @@ export async function withAgentRecord(found, prompt = null) {
   return read?.calls.length ? { ...found, calls: withoutPictures(compactCalls(read.calls)), callsWhole: true } : found;
 }
 
-const WAIT_OPTIONS = [0, 10, 15, 30, 60];
-const DEFAULT_WAIT = 15;
-
 /**
  * The app's own preferences (`<dataDir>/preferences.json`): `developer`, each turn's log shown, and agents started with
- * their logging switches (off unless turned on); `agentWaitMinutes`, desktop agent idle limit (0 keeps waiting); `changes`, what each turn changed, under its reply (on); `notify`, the
+ * their logging switches (off unless turned on); `changes`, what each turn changed, under its reply (on); `notify`, the
  * system's notifications of a turn done, stopped or waiting while the window is not in front (off until enabled;
  * turn-notices.mjs); `tray`, × puts the window in the Windows notification area (on; tray.mjs), `trayTold`, the
  * app said so once, and `closeAsked`, the person said for good what × does (asked at ×, or set in Settings; the first
@@ -77,11 +74,10 @@ export function readPreferences(dataDir) {
   try {
     const raw = JSON.parse(readFileSync(join(dataDir, 'preferences.json'), 'utf8'));
     return {
-      agentWaitMinutes: WAIT_OPTIONS.includes(raw.agentWaitMinutes) ? raw.agentWaitMinutes : DEFAULT_WAIT,
       developer: raw.developer === true, changes: raw.changes !== false, notify: raw.notify === true,
       notifyExports: raw.notifyExports === true, tray: raw.tray !== false, trayTold: raw.trayTold === true, closeAsked: raw.closeAsked === true,
     };
-  } catch { return { agentWaitMinutes: DEFAULT_WAIT, developer: false, changes: true, notify: false, notifyExports: false, tray: true, trayTold: false, closeAsked: false }; }
+  } catch { return { developer: false, changes: true, notify: false, notifyExports: false, tray: true, trayTold: false, closeAsked: false }; }
 }
 
 /** Keep `patch` in the app's own preferences, with the rest as readPreferences gives them; returns them all. */
@@ -297,7 +293,6 @@ export function registerChatIpc(ipcMain, { trusted, projects, dataDir, reveal, t
   handle('desktop:prefs:set', async (next) => {
     const patch = {};
     for (const key of ['developer', 'changes', 'notify', 'notifyExports', 'tray']) if (typeof next[key] === 'boolean') patch[key] = next[key];
-    if (WAIT_OPTIONS.includes(next.agentWaitMinutes)) patch.agentWaitMinutes = next.agentWaitMinutes;
     /* × set in Settings is said for good: it asks no more */
     if ('tray' in patch) patch.closeAsked = true;
     const prefs = writePreferences(dataDir, patch);

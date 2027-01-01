@@ -64,15 +64,16 @@ async function filmFrame(studio) {
 
 /** Studio shows the film, ready to play and drawn; the chat's composer is there. */
 async function ready(studio, chat, dir = null) {
+  // ViewerBar labels follow the user's language. Playability is exposed via aria-disabled.
   try {
     await until('Studio ready', () => studio.evaluate(() => Boolean(document.querySelector('[data-timeline]')
-      && document.querySelector('button[aria-label="Play"]:not([disabled])')
+      && document.querySelector('[data-project-player]:not([hidden]) button[aria-disabled="false"]:not([disabled])')
       && !document.querySelector('.stage .cover'))), 90_000);
   } catch (e) {
     /* what the page shows instead, kept with the run's folder */
     if (dir) await studio.screenshot({ path: join(dir, 'not-ready.png') }).catch(() => {});
     const shown = await studio.evaluate(() => ({ path: location.pathname, timeline: Boolean(document.querySelector('[data-timeline]')),
-      play: document.querySelector('button[aria-label="Play"], button[aria-label="Pause"]')?.outerHTML.slice(0, 120) ?? null,
+      play: document.querySelector('[data-project-player] button[aria-disabled]')?.outerHTML.slice(0, 120) ?? null,
       cover: document.querySelector('.stage .cover')?.textContent ?? null })).catch((x) => String(x));
     throw new Error(`${e.message}: ${JSON.stringify(shown)}`);
   }
@@ -133,6 +134,25 @@ async function send(chat, text, model, dir) {
   }
 }
 
+// Desktop starts on the project list, including after restart. Open the same project through Studio each time.
+async function openFilm(pages, dir, project) {
+  /* the film opened as `openfilm open` opens it, without a browser */
+  const run = await until('Studio advertised', async () => (existsSync(join(dir, 'home/run.json')) ? JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8')) : null), 60_000, 200);
+  /* the film opens in a tab, a page of its own (the projects' stays beside it). Studio tells only the pages
+     connected when it is asked: asked again while no page has taken it */
+  const context = pages.browser.contexts()[0];
+  await inStudio(context, run.origin);
+  for (let attempt = 1; ; attempt += 1) {
+    const opened = await fetch(`${run.origin}/api/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ path: project, fallback: 0, pages: 1 }) });
+    if (!opened.ok) throw new Error(`opening the film: ${opened.status}`);
+    const shown = await until('the film\'s page', async () => context.pages().find((p) => p.url().includes('/projects/')), 10_000, 100).catch(() => null);
+    if (shown) { pages = { ...pages, studio: shown, chat: pages.chat === pages.studio ? shown : pages.chat }; break; }
+    if (attempt === 3) throw new Error('Studio did not open the benchmark film');
+  }
+  await ready(pages.studio, pages.chat, dir);
+  return pages;
+}
+
 /** @param {{ dir: string, log: (line: string) => void }} o */
 export async function benchRun({ dir, log }) {
   prepare(dir);
@@ -144,20 +164,7 @@ export async function benchRun({ dir, log }) {
   try {
     await waitForCdp(app.cdp);
     let pages = await connect(app.cdp);
-    /* the film opened as `openfilm open` opens it, without a browser */
-    const run = await until('Studio advertised', async () => (existsSync(join(dir, 'home/run.json')) ? JSON.parse(readFileSync(join(dir, 'home/run.json'), 'utf8')) : null), 60_000, 200);
-    /* the film opens in a tab, a page of its own (the projects' stays beside it). Studio tells only the pages
-       connected when it is asked: asked again while no page has taken it */
-    const context = pages.browser.contexts()[0];
-    await inStudio(context, run.origin);
-    for (let attempt = 1; ; attempt += 1) {
-      const opened = await fetch(`${run.origin}/api/open`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key }, body: JSON.stringify({ path: project, fallback: 0, pages: 1 }) });
-      if (!opened.ok) throw new Error(`opening the film: ${opened.status}`);
-      const shown = await until('the film\'s page', async () => context.pages().find((p) => p.url().includes('/projects/')), 10_000, 100).catch(() => null);
-      if (shown) { pages = { ...pages, studio: shown, chat: pages.chat === pages.studio ? shown : pages.chat }; break; }
-      if (attempt === 3) break;
-    }
-    await ready(pages.studio, pages.chat, dir);
+    pages = await openFilm(pages, dir, project);
     pages = { ...pages, film: await filmFrame(pages.studio) };
     await sleep(3000);
 
@@ -175,7 +182,7 @@ export async function benchRun({ dir, log }) {
 
     /* scrub: the playhead from the start to the end of the ruler and back, at a hand's pace */
     figures.scrub = await measured(pages, async () => {
-      const box = await pages.studio.locator('[data-timeline] [role="slider"][aria-label="Drag the playhead"]').boundingBox();
+      const box = await pages.studio.locator('[data-timeline] [data-zoom-layer="content"][role="slider"]').first().boundingBox();
       if (!box) throw new Error('no ruler');
       const seen = await pages.studio.evaluate(() => { window.__seeked = 0; window.addEventListener('message', (e) => { if (e.data?.source === 'openfilm-film' && e.data.type === 'seeked') window.__seeked += 1; }); return true; });
       const y = box.y + box.height / 2, x0 = box.x + 20, x1 = box.x + Math.min(box.width - 20, 900);
@@ -240,15 +247,15 @@ export async function benchRun({ dir, log }) {
     await quit(app.child);
   }
 
-  /* start: reopened, the film it had open comes back */
+  /* start: readyMs includes the Studio mode setup and the explicit reopen */
   const t0 = performance.now();
   app = await launch({ dir, cdpPort: CDP_PORT, log });
   try {
     await waitForCdp(app.cdp);
     const cdpAt = performance.now() - t0;
-    const pages = await connect(app.cdp);
+    let pages = await connect(app.cdp);
     const pagesAt = performance.now() - t0;
-    await ready(pages.studio, pages.chat, dir);
+    pages = await openFilm(pages, dir, project);
     const readyAt = performance.now() - t0;
     figures.start = { readyMs: Math.round(readyAt), pagesMs: Math.round(pagesAt), processMs: Math.round(cdpAt) };
     await pages.browser.close().catch(() => {});

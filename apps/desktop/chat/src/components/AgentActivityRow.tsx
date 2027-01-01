@@ -14,7 +14,7 @@ import { useT } from '@/i18n';
 import type { LocalStall } from '@/lib/desktop-bridge';
 import { disconnectStalledSession, keepWaitingForModel } from '@/lib/local-agent-run';
 import { CopyDiagnostics } from './CopyDiagnostics';
-import { actGroupParts, buildRuns, EPHEMERAL_ACT_LABELS, idleStatus, pendingWork, unfinished, type ActivityRunItem } from '@/lib/agent-activity-runs';
+import { actGroupParts, buildRuns, EPHEMERAL_ACT_LABELS, idleStatus, pendingWork, stepLabel, unfinished, type ActivityRunItem } from '@/lib/agent-activity-runs';
 import { StickToBottomContext } from './useStickToBottom';
 import { WaitingContext } from '@/lib/developer';
 
@@ -448,11 +448,9 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
 /**
  * One thing the agent is doing or has done.
  *
- * A failed step stays distinct from the completed work. It does not imply the turn failed:
- * the agent may still find another way to finish it.
+ * A failed step looks like any other (agent-activity-runs `unfinished`): the agent finds another way to finish.
  *
- * The same row stays in place from start to finish. Only its label and clock change; typography, icon,
- * spacing stay the same. The description follows the visible label, without invisible text reserving a gap.
+ * The same row stays in place from start to finish. A browser failure adds a localized reason below its action.
  *
  * The description (a narration line, a sound or picture description) is film content: it gets quotes and
  * reads apart from the act name. What the act made hangs under the row: images as thumbnails, sounds play
@@ -461,14 +459,17 @@ function ActGroup({ items }: { items: AgentActivityItem[] }) {
 function ActRow({ item }: { item: AgentActivityItem }) {
   const t = useT();
   const issue = unfinished(item);
-  const label = !issue ? actCopyKey(item.label, item.pending) :
-    item.label === 'act.external' ? 'activityStep.external' :
-    item.label === 'act.command.run' ? 'activityStep.command' :
-    item.label.startsWith('act.files.') ? 'activityStep.files' : 'activityStep.tool';
+  const failure = item.browserFailure;
+  const label = failure ? `browserStep.action.${failure.action}` : actCopyKey(stepLabel(item), item.pending);
   return (
     <div className="min-w-0 py-1">
-      <ActivityLine Icon={issue ? CircleAlert : ACT_ICONS[item.label]} label={t(label)} query={item.query}
-        detail={item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
+      <ActivityLine Icon={issue ? CircleAlert : ACT_ICONS[item.label]} label={t(label)} query={failure ? undefined : item.query}
+        detail={failure ? undefined : item.detail} since={item.pending ? item.startedAt : undefined} activity={item} />
+      {failure ? (
+        <div data-browser-reason="" className="ml-[21px] text-[13px] leading-5 text-[var(--text-muted)]">
+          {t(`browserStep.reason.${failure.reason}`)}
+        </div>
+      ) : null}
       {item.asset || item.ask?.status ? (
         <div className="ml-[21px]">
           {item.asset ? <AssetPreview asset={item.asset} /> : null}
@@ -494,7 +495,7 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
   return (
     <div role={activity ? undefined : 'status'} data-activity-header={activity ? '' : undefined}
       data-activity-id={activity?.id} data-outcome={activity?.outcome} aria-busy={activity ? Boolean(activity.pending) : undefined}
-      className="flex h-6 min-w-0 items-center gap-2 text-[14px] leading-6 text-[var(--text-faint)]">
+      className={`flex h-6 min-w-0 items-center gap-2 text-[14px] leading-6 ${activity?.browserFailure && unfinished(activity) ? 'text-[var(--text)]' : 'text-[var(--text-faint)]'}`}>
       {Icon ? <Icon size={13} className="shrink-0" aria-hidden /> : null}
       <div className="flex min-w-0 flex-1 items-center gap-1.5">
         <span data-activity-label="" className={`min-w-0 truncate ${query || detail ? 'max-w-[75%] shrink-0' : ''} ${shimmer ? 'text-sweep' : ''}`}>
@@ -507,8 +508,8 @@ function ActivityLine({ Icon, label, query, detail, since, activity, shimmer = f
         <span role="progressbar" aria-label={label} aria-valuenow={progress}
           className="shrink-0 text-[12px] tabular-nums">{progress}%</span>
       ) : null}
-      {activity && unfinished(activity) ? (
-        <span className="shrink-0 text-[12px] font-medium text-[var(--text-muted)]">{t(`activityStep.${activity.outcome}`)}</span>
+      {activity?.outcome === 'interrupted' ? (
+        <span className="shrink-0 text-[12px] font-medium text-[var(--text-muted)]">{t('activityStep.interrupted')}</span>
       ) : <span className="flex w-12 shrink-0 justify-end">{since != null ? <PendingElapsed startedAt={since} /> : null}</span>}
     </div>
   );
@@ -704,7 +705,8 @@ export function StallLine({ stall, turnId, onRetry, onStop }: { stall: LocalStal
   const ms = stall.timeoutMs || 300_000;
   const clock = `${Math.floor(ms / 60_000)}m ${String(Math.round(ms / 1000) % 60).padStart(2, '0')}s`;
   const agent = stall.agentLabel || 'Codex';
-  const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m));
+  const waited = Math.max(1, Math.floor(stall.waitedMs / 60_000));
+  const fill = (key: string) => t(key).replace('{agent}', agent).replace('{m}', String(m)).replace('{waited}', String(waited));
   if (stall.phase === 'waiting') {
     const waitId = stall.waitId;
     return (

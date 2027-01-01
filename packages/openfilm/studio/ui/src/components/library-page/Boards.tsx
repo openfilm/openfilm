@@ -4,8 +4,8 @@
  * where they are.
  */
 import * as React from 'react';
-import { ChevronLeft, Copy, FolderOpen, ImageDown, Pencil, Plus, Trash2, Upload } from 'lucide-react';
-import { useT } from '@/i18n';
+import { ChevronDown, ChevronLeft, Copy, FolderOpen, ImageDown, Pencil, Plus, Trash2, Upload } from 'lucide-react';
+import { useLanguage, useT } from '@/i18n';
 import { boardActions, refreshBoards, useBoard, useBoards, type Board, type BoardTold } from '@/lib/library-boards';
 import { BOARDS, showLibrarySpot } from '@/lib/library-kinds';
 import { useLibraryPlace } from '@/lib/library-place';
@@ -16,11 +16,13 @@ import { useMediaImage } from '@/lib/media-queue';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Tooltip } from '../Tooltip';
 import { ColumnMark } from './asset-marks';
+import { boardSources, useLanding } from './adds';
 import { Sheet } from './Board';
 import { exportBoard, type BoardFile } from './board-export';
 import { BoardPick } from './BoardPick';
 import { boardPicture } from './board-picture';
-import { cameCell, dropBoard, freeName, freshCell, newBoard, openBoard, toPlace, pickingCell } from './board-put';
+import { addToOpenBoard, boardFromRoot, dropBoard, freeName, freshCell, newBoard, openBoard, pickingCell } from './board-put';
+import { useSpaceText } from '@/i18n/library-files';
 import { useBoardText } from '@/i18n/library-boards';
 import css from './boards.module.css';
 import { Blank, Frame, Named } from './Frame';
@@ -75,7 +77,7 @@ function All({ typed }: { typed: string }) {
             <div key={board.id} className={css.board} data-board-card={board.id} data-asked={menu?.board.id === board.id || undefined}
               onContextMenu={(event) => { if ((event.target as Element).closest('input')) return; event.preventDefault(); event.stopPropagation(); setMenu({ x: event.clientX, y: event.clientY, board }); }}>
               <button type="button" className={css.cover} data-n={board.covers.length} aria-label={board.name} onClick={() => openBoard(board.id)}>
-                {board.covers.map((one, i) => <Cover key={`${i}:${one.path}`} of={one} width={i ? 260 : 560} />)}
+                {board.covers.map((one, i) => <BoardCover key={`${i}:${one.path}`} of={one} width={i ? 260 : 560} />)}
                 {board.covers.length ? null : <ColumnMark name="board" size={26} />}
               </button>
               {naming === board.id
@@ -90,7 +92,7 @@ function All({ typed }: { typed: string }) {
   );
 }
 
-function Cover({ of: { path, crop, flip, grey }, width }: { of: BoardTold['covers'][number]; width: number }) {
+export function BoardCover({ of: { path, crop, flip, grey }, width }: { of: BoardTold['covers'][number]; width: number }) {
   const file = useWholeWall().byPath.get(path);
   const shown = useMediaImage(file && !file.link?.missing ? boardPicture(file, width / (crop?.w ?? 1)) : undefined, true, 'visible');
   const cut = crop ? { objectViewBox: `inset(${crop.y * 100}% ${(1 - crop.x - crop.w) * 100}% ${(1 - crop.y - crop.h) * 100}% ${crop.x * 100}%)` } : {};
@@ -104,6 +106,7 @@ function Opened({ id }: { id: string }) {
   const words = useBoardText();
   const place = useLibraryPlace();
   const { board, failed, gone } = useBoard(id);
+  const sources = boardSources(id, useLanding(), useLanguage());
   const picking = pickingCell.use() === id;
   const setPicking = (on: boolean) => pickingCell.set(on ? id : '');
   React.useEffect(() => () => pickingCell.set(''), [id]);
@@ -117,10 +120,12 @@ function Opened({ id }: { id: string }) {
     field?.focus();
     field?.select();
   }, [fresh, board]);
-  const back = { label: words('boards'), onBack: () => showLibrarySpot({ kind: 'files', at: BOARDS }) };
+  const files = useSpaceText();
+  const root = boardFromRoot.use() === id && place === 'page';
+  const back = { label: root ? files('all') : words('boards'), onBack: () => showLibrarySpot({ kind: 'files', at: root ? '' : BOARDS }) };
   if (gone) return <Frame at={`${BOARDS}:${id}`} title={words('boards')} back={back} order={NONE}><Blank title={words('missing')} /></Frame>;
   const name = board ? <Named name={board.name} onName={(next) => void boardActions.about(id, { name: next }).catch(() => sayError(t('libraryPage.failed')))} /> : null;
-  const tools = board ? <>{failed ? <small className={css.unsaved} role="status">{words('notSaved')}</small> : null}<Export board={board} /></> : null;
+  const tools = board ? <>{failed ? <small className={css.unsaved} role="status">{words('notSaved')}</small> : null}<AddMedia items={sources.items} /><Export board={board} /></> : null;
   return <>
     {place === 'film' ? <SmallHead title={name} back={back} tools={tools} /> : (
       <header ref={head} className={page.head}>
@@ -131,8 +136,21 @@ function Opened({ id }: { id: string }) {
         <div className={page.line}><div className={page.tools}>{tools}</div></div>
       </header>
     )}
-    {board ? <Sheet board={board} onPick={() => setPicking(true)} /> : <div className={css.waits} />}
-    {picking ? <BoardPick onClose={() => setPicking(false)} onPick={(files) => { setPicking(false); void boardActions.add(id, files.map(toPlace)).then((ids) => cameCell.set({ board: id, ids }), () => sayError(t('libraryPage.failed'))); }} /> : null}
+    {board ? <Sheet board={board} onPick={sources.pick} onImport={sources.fromDevice} /> : <div className={css.waits} />}
+    {picking ? <BoardPick onClose={() => setPicking(false)} onPick={(files) => { setPicking(false); void addToOpenBoard(id, files); }} /> : null}
+  </>;
+}
+
+function AddMedia({ items }: { items: ContextMenuEntry[] }) {
+  const words = useBoardText();
+  const trigger = React.useRef<HTMLButtonElement>(null);
+  const [menu, setMenu] = React.useState<{ x: number; y: number } | null>(null);
+  return <>
+    <button ref={trigger} type="button" className={css.addMedia} aria-label={words('addMedia')} aria-haspopup="menu" aria-expanded={Boolean(menu)} data-board-add=""
+      onClick={(event) => { const { right, bottom } = event.currentTarget.getBoundingClientRect(); setMenu(menu ? null : { x: right, y: bottom + 6 }); }}>
+      <Plus size={14} strokeWidth={1.8} aria-hidden /><span>{words('addMedia')}</span><ChevronDown size={12} strokeWidth={1.8} aria-hidden />
+    </button>
+    {menu && <ContextMenu x={menu.x} y={menu.y} align="end" trigger={trigger} items={items} onClose={(escape) => { setMenu(null); if (escape) trigger.current?.focus(); }} />}
   </>;
 }
 

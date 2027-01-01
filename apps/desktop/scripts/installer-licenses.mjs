@@ -1,6 +1,6 @@
 /**
  * Reopen the download, independently of the directory electron-builder signed.
- * Do not launch anything in it. The Windows caller already has the NSIS inner 7z.
+ * Do not launch anything in it. Windows can expose the inner 7z directly or as a file.
  */
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -72,9 +72,10 @@ export async function verifyInstallerLicenses(artifact, resources, productName, 
     '.deb': `./opt/${productName}/resources`,
     '.AppImage': 'resources',
     '.7z': 'resources',
+    '.exe': 'resources',
   }[type];
   if (!root) throw new Error(`Unexpected desktop package: ${artifact}`);
-  const platform = type === '.7z' ? 'win32' : ['.deb', '.AppImage'].includes(type) ? 'linux' : 'darwin';
+  const platform = ['.7z', '.exe'].includes(type) ? 'win32' : ['.deb', '.AppImage'].includes(type) ? 'linux' : 'darwin';
   if (arch !== 'x64' && !(arch === 'arm64' && platform !== 'linux')) {
     throw new Error(`Unexpected installer target: ${platform}-${arch}`);
   }
@@ -85,7 +86,7 @@ export async function verifyInstallerLicenses(artifact, resources, productName, 
     const entries = files.map((file) => `${root}/${file}`);
     // AppImages begin with an ELF launcher. Ask 7-Zip for the embedded SquashFS instead.
     // Force ar on DEB or 7-Zip may skip straight into data.tar, bypassing the control file.
-    const format = type === '.AppImage' ? ['-tSquashFS'] : type === '.deb' ? ['-tAr'] : [];
+    const format = type === '.AppImage' ? ['-tSquashFS'] : type === '.deb' ? ['-tAr'] : type === '.exe' ? ['-t7z'] : [];
     const members = type === '.deb' ? ['control.tar.*', 'data.tar.*'] : entries;
     execFileSync(program, ['x', '-y', `-o${at}`, ...format, artifact, ...members]);
     if (type === '.deb') {

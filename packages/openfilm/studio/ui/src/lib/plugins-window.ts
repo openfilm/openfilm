@@ -1,23 +1,15 @@
-/**
- * The Community window (components/PluginsWindow): whether it is open, on which place, and the page shown in it (a
- * skill's, by its uid or the name agents know it by, `plugin:<id>` one of OpenFilm's own, `asset:<id>` one of the
- * library's things, `pack:<id>` a pack), for whoever opens it: the workbench switch's menu, the app's chat (its
- * button, a skill named in a message), the library drawer, a link.
- */
 import * as React from 'react';
 
-import type { FeatureKind } from '../components/feature-kinds';
+import { keepsakeScope, watchKeepsakeScope } from './keepsakes.ts';
 import { studioHost } from './host';
-import { isKind, type LibraryKind } from './library-kinds';
+import { requireAccount } from './sign-in-gate.ts';
+import { COMMUNITY, communityPlace, packPlace, spotNamed } from './library-kinds';
 import { sideHistory, type HomeSelection } from './side-history';
 
-/**
- * A place in the window: films (`examples`: whole projects, made to start from); the stores, of plugins, of skills,
- * of things for the library (`assets`, or one kind of them, `kind:<kind>`); Publish; the stores' sources; an author.
- */
+/** Community content and the personal lists that share its detail views. */
 export type PluginsLine =
   /* the Library page's own, drawn by the Community's pane: its Tools (plugins, skills, connectors) and its saved packs */
-  'tools' | 'packs' | 'plugins' | 'skills' | 'assets' | 'examples' | `kind:${FeatureKind}` | 'publish' | 'sources' | `author:${string}`
+  'tools' | 'packs' | 'examples' | 'publish' | 'sources' | `author:${string}`
   /* the person's own profile (made there when they have none); their creator studio (its dashboard, comments and
      followers by `sub`; its works are 'publish') */
   | 'me' | 'studio'
@@ -28,42 +20,29 @@ export type PluginsLine =
   | 'tutorials' | 'benchmark' | 'creators'
   /* what one takes part in (lib/activities): all of it (library/ActivitiesPage), each on its page (library/ActivityPage) */
   | 'activities' | `activity:${string}`;
+export type CommunityToolKind = 'skills' | 'connectors';
 export interface PluginsWindowState { open: boolean; fromHome?: HomeSelection | undefined; line: PluginsLine; page: string | null; query?: string; /** the place's sub-level (a kind of plugin, a category of skill) */ sub?: string | null }
 
-/** The Community's kinds of plugins. The services and the models on this computer are Settings' (Settings › Services). */
-export const PLUGIN_CATEGORIES = [
-  { key: 'editors', title: 'assetDrawer.shelfEditors' },
-  { key: 'connectors', title: 'assetDrawer.shelfConnectors' },
-] as const;
-
-/**
- * A store: what is got there is worked with, and is used in the Library's own places (its skills, its plugins and
- * services, its things). So it is come to from there, and its pages stand under it, not under the Community.
- */
-export const isStore = (line: PluginsLine): boolean => line === 'skills' || line === 'plugins' || line === 'assets' || line.startsWith('kind:');
-/** Where in the Library what a store has is used (lib/library-kinds). */
-export function placeOfStore(line: PluginsLine, sub: string | null | undefined): LibraryKind {
-  if (line === 'skills') return 'skill';
-  if (line === 'plugins') return sub === 'connectors' ? 'connector' : 'plugin';
-  const kind = line.slice('kind:'.length);
-  return isKind(kind) ? kind : 'template';
-}
-
-/** Unqualified community links and older bookmarks open the film catalog. */
 export const FIRST_LINE: PluginsLine = 'examples';
-/**
- * A place by a name it had before (a link kept from then): workbenches and connectors are plugins; the starred and the
- * bookmarked are gone, what one liked being on one's own page.
- */
 const OLD: Record<string, PluginsLine> = {
-  featured: FIRST_LINE, discover: 'plugins', 'kind:plugins': 'plugins', 'kind:skills': 'skills', 'kind:workbenches': 'plugins', 'kind:connectors': 'plugins', mine: 'me', added: 'me', favorites: 'me',
-  'added:plugins': 'plugins', 'added:skills': 'skills', 'added:assets': 'assets', 'favorites:plugins': 'plugins', 'favorites:skills': 'skills', 'favorites:assets': 'assets',
+  featured: FIRST_LINE, mine: 'me', added: 'me', favorites: 'me',
+  'added:plugins': 'me', 'added:skills': 'me', 'added:assets': 'me',
 };
-const named = (line: string): PluginsLine => OLD[line] ?? line as PluginsLine;
-
 let state: PluginsWindowState = { open: false, line: FIRST_LINE, page: null };
 const listeners = new Set<() => void>();
-const set = (next: PluginsWindowState) => { state = next; for (const l of listeners) l(); };
+// Public Home links can open lists and details. Account pages stay closed, including on history navigation.
+export function publicPage({ line, page }: { line: string; page: string | null }): boolean {
+  if (page && !page.startsWith(EXAMPLE_PAGE) && !page.startsWith(COLLECTION_PAGE)) return false;
+  return line === 'examples' || line === 'tutorials' || line === 'creators' || line === 'benchmark'
+    || line === 'activities' || line.startsWith('activity:') || line.startsWith('author:');
+}
+const set = (next: PluginsWindowState) => {
+  if (next.open && !keepsakeScope() && !publicPage(next)) return;
+  state = next;
+  for (const l of listeners) l();
+};
+// Invalidate any open page on account switch as well as sign-out, including deep links restored from history.
+watchKeepsakeScope(() => { if (state.open) set({ open: false, line: FIRST_LINE, page: null }); });
 
 /**
  * Studio in a browser has no Community (it is the edit and the canvas alone): every way into it says what the desktop
@@ -72,12 +51,57 @@ const set = (next: PluginsWindowState) => { state = next; for (const l of listen
 let desktopOffer: (() => void) | null = null;
 export function setDesktopOffer(fn: (() => void) | null): void { desktopOffer = fn; }
 
-/** Open the window: on a list, and on a page in it (none: the list); `query`: what its search starts with. */
-export function openPlugins(how: { fromHome?: HomeSelection | undefined; line?: PluginsLine | string; page?: string | null; query?: string; sub?: string | null } = {}): void {
+/** External links to tools open the same community section as the library column. Without an account, each of these ways
+ * into the Community asks for a sign-in first, and carries on once it is done. */
+export function browseTools(page: CommunityToolKind, item?: string): void {
   if (!studioHost) { desktopOffer?.(); return; }
-  set({ open: true, fromHome: how.fromHome, line: how.line ? named(how.line) : how.page ? state.line : FIRST_LINE, page: how.page ?? null, ...(how.query ? { query: how.query } : {}), sub: how.sub ?? null });
+  if (!requireAccount('community', () => browseTools(page, item))) return;
+  closePlugins();
+  sideHistory.open({ page: 'library', place: page === 'skills' ? 'skill' : 'connector', at: communityPlace(item ?? '') });
 }
-export function closePlugins(): void { set({ ...state, open: false, page: null }); }
+
+export function browsePlugins(query = ''): void {
+  if (!requireAccount('community', () => browsePlugins(query))) return;
+  closePlugins();
+  sideHistory.open({ page: 'library', place: 'plugin', at: COMMUNITY, ...(query ? { item: query } : {}) });
+}
+
+export function browseMaterials(category = 'media', item?: string | null): void {
+  if (!requireAccount('community', () => browseMaterials(category, item))) return;
+  const { kind } = spotNamed(`cat:${category}`);
+  closePlugins();
+  const at = kind === 'files' ? packPlace(item?.startsWith('pack:') ? item.slice(5) : '') : COMMUNITY;
+  sideHistory.open({ page: 'library', place: kind, at, item: item ?? null });
+}
+
+/** Older links and history entries still use store names. Resolve them at the boundary.
+ * A shared work can still be opened from an author or notification. */
+export function openPlugins({ line, sub, page, query, fromHome }: {
+  fromHome?: HomeSelection | undefined; line?: string; page?: string | null; query?: string; sub?: string | null;
+} = {}): void {
+  if (!studioHost) { desktopOffer?.(); return; }
+  if (line === 'skills' || line === 'kind:skills' || line === 'favorites:skills' || line === 'discover') {
+    return browseTools('skills', page ?? undefined);
+  }
+  if (line === 'kind:connectors' || (line === 'plugins' && sub === 'connectors')) {
+    return browseTools('connectors', page?.replace(/^plugin:/, ''));
+  }
+  if (line === 'plugins' || line === 'kind:plugins' || line === 'favorites:plugins' || line === 'kind:workbenches') {
+    if (!page) return browsePlugins(query);
+    line = FIRST_LINE;
+  }
+  if (line === 'assets' || line === 'favorites:assets' || line?.startsWith('kind:')) {
+    if (!page || line === 'kind:media' || page.startsWith('asset:')) {
+      return browseMaterials(line.startsWith('kind:') ? line.slice(5) : 'media', page);
+    }
+    line = FIRST_LINE;
+  }
+  const target = line ? OLD[line] ?? line as PluginsLine : page ? state.line : FIRST_LINE;
+  const next: PluginsWindowState = { open: true, fromHome, line: target, page: page ?? null, ...(query ? { query } : {}), sub: sub ?? null };
+  if (!publicPage(next) && !requireAccount('community', () => set(next))) return;
+  set(next);
+}
+export function closePlugins(): void { set({ open: false, line: FIRST_LINE, page: null }); }
 /**
  * The person's own skills (theirs, the projects', those waiting to be allowed), for the chat's Manage skills and the
  * notice of a project's skills waiting: the Library's 插件和技能 › 技能 in the desktop app's window (studioHost
@@ -88,7 +112,9 @@ export function openYourSkills(): void {
   if (studioHost?.conversations) sideHistory.open({ page: 'library', place: 'tools:skills', at: '' });
   else openPlugins({ line: 'tools', sub: 'skills' });
 }
-export function showPluginsLine(line: PluginsLine | string, sub: string | null = null): void { set({ ...state, fromHome: undefined, line: named(line), page: null, sub }); }
+export function showPluginsLine(line: PluginsLine | string, sub: string | null = null): void {
+  openPlugins({ line, sub });
+}
 export function showPluginsPage(page: string | null): void { set({ ...state, page }); }
 
 /** The page of an example film in the Community: `example:` and its id. */

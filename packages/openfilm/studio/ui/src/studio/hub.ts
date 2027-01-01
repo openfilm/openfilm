@@ -35,6 +35,7 @@ export const tellCommand = (command: StudioCommand): void => commands.tell(comma
 export type WorkbenchCommand = StudioCommand | { type: 'take-example'; example: string };
 
 interface AddOptions {
+  fromCanvas?: boolean;
   show: boolean;
   /** Cut can add an editable opening line in the same undo step as a single video. */
   openingTitle?: OpeningTitle;
@@ -156,8 +157,8 @@ export const fileTakers = {
 
 /** Put files of the project into the workbench `name` (its `add`); kept until it is there. */
 export function addTo(name: string, paths: readonly string[], options: Partial<AddOptions> = {}): void {
-  const { show, openingTitle } = options;
-  ask(name, { add: [...paths], options: { show: Boolean(show), ...(openingTitle ? { openingTitle: { ...openingTitle } } : {}) } });
+  const { show, openingTitle, fromCanvas } = options;
+  ask(name, { add: [...paths], options: { show: Boolean(show), ...(fromCanvas ? { fromCanvas } : {}), ...(openingTitle ? { openingTitle: { ...openingTitle } } : {}) } });
 }
 
 /** The shell's: a command meant for the workbench `name` alone; kept until it is there. */

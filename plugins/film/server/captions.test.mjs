@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { rmSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
@@ -38,6 +38,31 @@ function project(tracks, files = {}) {
 
 const shown = (cues) => cues.map(({ startMs, durMs, text, clip }) => ({ startMs, durMs, text, clip }));
 
+test('a file cut into many clips is looked at on disk as often as a file with one', async (t) => {
+  const looks = t.mock.method(fs.realpathSync, 'native');
+  const reads = async (count) => {
+    const clips = ['talk.mp4', 'voice.wav', 'said.wav'].map((name) => ({ clips: Array.from({ length: count }, (_, i) => ({ src: `assets/${name}`, at: i, time: [i, i + 1] })) }));
+    const root = project(clips, { 'assets/talk.mp4': '', 'assets/voice.wav': '', 'assets/said.wav': '', 'assets/said.vtt': VTT });
+    looks.mock.resetCalls();
+    const { cues, untranscribed } = await filmCaptions(root, noProbe);
+    assert.equal(cues.length, count === 1 ? 1 : 2);
+    assert.deepEqual(untranscribed, ['assets/voice.wav']);
+    return looks.mock.callCount();
+  };
+  assert.equal(await reads(40), await reads(1));
+});
+
+test('a clip prints the lines it plays, not the rest of its transcript', (t) => {
+  const lines = Array.from({ length: 50 }, (_, i) => ({ text: `Line ${i}.`, startMs: i * 1000, endMs: i * 1000 + 900 }));
+  const span = { fromMs: 20_000, startMs: 0, durMs: 1000, speed: 1 };
+  assert.deepEqual(clipCues(lines, span, { umWord: false }).map((c) => c.text), ['Line 20.']);
+  const printed = t.mock.method(String.prototype, 'replace');
+  clipCues(lines.slice(20, 21), span, { umWord: false });
+  const one = printed.mock.callCount();
+  clipCues(lines, span, { umWord: false });
+  assert.equal(printed.mock.callCount() - one, one);
+});
+
 test('editing project subtitles come from all visible timeline tracks', async () => {
   const track = (src, hidden = false) => ({ clips: [], captions: { src }, hidden });
   const cue = (sec, text) => `WEBVTT\n\n00:00:0${sec}.000 --> 00:00:0${sec + 1}.000\n${text}\n`;
@@ -46,6 +71,24 @@ test('editing project subtitles come from all visible timeline tracks', async ()
   assert.deepEqual((await subtitlesForExport(root, { timelineOnly: true })).cues.map((c) => c.text), ['Second track', 'First track']);
   const audio = project([{ clips: [{ src: 'speech.wav', time: [0, 3] }] }], { 'speech.wav': '', 'speech.vtt': VTT });
   assert.deepEqual((await subtitlesForExport(audio, { timelineOnly: true })).cues, []);
+});
+
+test('a missing first visible caption file cannot silently replace edited words with the recording transcript', async (t) => {
+  const audio = { clips: [{ src: 'speech.wav', time: [0, 3] }] };
+  const root = project([audio], { 'speech.wav': '', 'speech.vtt': VTT });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.ok((await subtitlesForExport(root)).cues.length, 'a project without a caption track still uses its transcript');
+
+  const tracks = [
+    { clips: [], hidden: true, captions: { src: 'hidden.vtt' } },
+    { clips: [], captions: { src: 'edited.vtt' } }, audio,
+  ];
+  const timeline = filmHtml({ stage: { w: 640, h: 360 }, tracks });
+  await assert.rejects(subtitlesForExport(root, { timeline }), {
+    detail: { source: 'edited.vtt', track: 2, reason: 'missing' },
+  });
+  writeFileSync(join(root, 'edited.vtt'), 'WEBVTT\n\n');
+  assert.deepEqual((await subtitlesForExport(root, { timeline })).cues, [], 'an intentionally empty track stays empty');
 });
 
 test('a declared visible subtitle source must be readable for NLE, while hidden and empty tracks remain valid', async () => {

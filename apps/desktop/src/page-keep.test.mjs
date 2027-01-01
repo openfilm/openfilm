@@ -76,6 +76,95 @@ async function on(at, { had = {}, away = false, slow = 0, settings = {}, follow 
   } finally { await tab.close(); }
 }
 
+test('the menu saves a screenshot in the selected folder and keeps the next image selection there', async () => {
+  await on('/walk', {}, async ({ tab, page, until, inside, press, seen, settings }) => {
+    const folder = `${INBOX}/Kyoto`;
+    const menu = page.ask();
+    await press('.into');
+    await press(`[data-place="${folder}"]`);
+    assert.ok(await inside(`[data-into="${folder}"][aria-expanded="false"]`));
+    const shots = await tab.locator('.shots button').evaluateAll(buttons => buttons.map(button => {
+      const { x, y } = button.getBoundingClientRect();
+      return { way: button.dataset.way, x, y };
+    }));
+    assert.deepEqual(shots.map(shot => shot.way), ['part', 'seen', 'whole']);
+    assert.ok(shots.every(shot => shot.y === shots[0].y));
+    assert.ok(shots[0].x < shots[1].x && shots[1].x < shots[2].x);
+    await press('[data-way="seen"]');
+    await menu;
+    assert.equal(seen.taken[0].into, folder);
+    assert.equal(settings().into, folder);
+    void page.ask();
+    await until(`.menu [data-into="${folder}"]`);
+    await press('[data-way="pictures"]');
+    await until(`.box [data-into="${folder}"]`);
+    await tab.keyboard.press('Escape');
+    await until(() => !page.open());
+    assert.equal(seen.taken.length, 1);
+  });
+});
+
+test('the image picker sends new and previously saved pictures to a board, and keeps only one library copy', async () => {
+  await on('/walk', { had: { '/b22.png': 'saved/My files/b.jpg' } }, async ({ can, seen, press, said, tab }) => {
+    const attached = [];
+    const page = pageKeeping({
+      ...can, boards: true,
+      ask: async (path, options) => {
+        if (path === '/api/library/boards') return { boards: [{ id: 'bay', name: 'Bay' }] };
+        if (path === '/api/library/boards/bay/pictures') { attached.push(options.body.paths); return { added: attached.length === 1 ? 2 : 0 }; }
+        return can.ask(path, options);
+      },
+    });
+    const grid = page.keep('pictures');
+    await press('.box .into');
+    await tab.keyboard.press('ArrowRight');
+    await press('[data-place="board:bay"]');
+    await press('[data-picture$="c33.png"]');
+    await press('[data-keep]');
+    await grid;
+    await said('Added 2 to “Bay”');
+    assert.deepEqual(attached[0], [`${INBOX}/Street a11.jpg`, `${INBOX}/b.jpg`]);
+    await press('.said .shut');
+    await page.one(await page.at(100, 200));
+    await said('Already on “Bay”');
+    assert.deepEqual(attached[1], [`${INBOX}/Street a11.jpg`]);
+    assert.equal(seen.taken.length, 1);
+    assert.deepEqual(seen.moved, []);
+  });
+});
+
+test('the chosen board receives area, viewport and full page captures without becoming a folder', async () => {
+  await on('/walk', {}, async ({ tab, can, seen, until, press, settings, inside }) => {
+    const attached = [];
+    const page = pageKeeping({
+      ...can, boards: true,
+      ask: async (path, options) => {
+        if (path === '/api/library/boards') return { boards: [{ id: 'bay', name: 'Bay' }] };
+        if (path === '/api/library/boards/bay/pictures') { attached.push(options.body.paths); return { added: 1 }; }
+        return can.ask(path, options);
+      },
+    });
+    const menu = page.ask();
+    await press('.into');
+    await press('[data-target="boards"]');
+    await press('[data-place="board:bay"]');
+    await press('[data-way="part"]');
+    await until('.area');
+    await tab.mouse.move(320, 300);
+    await tab.mouse.click(320, 300);
+    await menu;
+    assert.equal(settings().into, 'board:bay');
+    await page.keep('seen');
+    await page.keep('whole');
+    assert.deepEqual(seen.taken.map(one => [one.kind, one.into]), Array(3).fill(['shot', INBOX]));
+    assert.deepEqual(attached, Array(3).fill([`${INBOX}/A walk.jpg`]));
+    await until('[data-open]');
+    assert.equal(await inside('[data-move]'), null);
+    await press('[data-open]');
+    await until(() => seen.opened[0] === 'board:bay');
+  });
+});
+
 test('a page’s pictures are ticked but for those that are had; what came is said, and goes to another folder from there', async () => {
   await on('/walk', { had: { '/b22.png': 'saved/My files/b.jpg' } }, async ({ tab, page, seen, inside, until, press, said, settings }) => {
     void page.ask();
@@ -278,4 +367,30 @@ test('the button beside the address: only on a page that can be kept from, in wo
     const narrow = await now({ keepable: true });
     assert.deepEqual([narrow.shown, narrow.wide, narrow.words, narrow.name], [true, false, false, w.keep]);
   } finally { await tab.close(); }
+});
+
+test('the picture button saves to its displayed board after another tab changes the default', async () => {
+  await on('/walk', { settings: { into: 'board:swim' } }, async ({ tab, can, until, press }) => {
+    const attached = [];
+    const page = pageKeeping({
+      ...can, boards: true,
+      ask: async (path, options) => {
+        if (path === '/api/library/boards') return { boards: [{ id: 'swim', name: 'Swim' }, { id: 'cycle', name: 'Cycle' }] };
+        if (path.startsWith('/api/library/boards/')) { attached.push(path); return { added: 1 }; }
+        return can.ask(path, options);
+      },
+    });
+    void page.watch(true);
+    await until(() => tab.evaluate(() => Boolean(globalThis.openfilmKeeper?.watch)));
+    // An already-open tab retains its hover label while the destination is shared across tabs.
+    can.set({ into: 'board:cycle' });
+    await tab.mouse.move(300, 200);
+    assert.equal((await until('.mark')).text, 'Save to “Swim”');
+    await press('.mark');
+    await until(() => attached.length > 0);
+    assert.deepEqual(attached, ['/api/library/boards/swim/pictures']);
+    await until(() => tab.evaluate(() => globalThis.openfilmKeeper.had.size));
+    assert.equal(can.settings().into, 'board:cycle');
+    assert.deepEqual(await tab.evaluate(() => [...globalThis.openfilmKeeper.had]), [`board:swim|${web}/a11.png`]);
+  });
 });

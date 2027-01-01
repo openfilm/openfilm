@@ -4,26 +4,26 @@ import { mimoVoices } from './locales/mimo.ts';
 /** Chinese defaults are actual single-speaker IDs in the voice library, keyed by maker, not by billing route. */
 export const presenters = [
   { id: 'shuyan', orientation: 'portrait', gender: 'f', style: /thoughtful|reflective|soothing|gentle|audiobook|温柔|文静|有声阅读/i,
-    zh: { doubao: 'zh_female_wenrouxiaoya_uranus_bigtts', elevenlabs: 'APSIkVZudNbPAwyPoeVO',
+    zh: { doubao: 'multi_female_wenrouxiaoya_v3_uranus_bigtts', elevenlabs: 'APSIkVZudNbPAwyPoeVO',
       inworld: 'Xinyi', cartesia: '6eb8965c-e295-47bd-a9e4-3eeebb3abcff' } },
   { id: 'aheng', orientation: 'portrait', gender: 'm', style: /conversational|confident|approachable|natural|casual|自然|亲和|讲解/i,
     // Inworld has two Mandarin male voices. Share Yichen's conversational voice with Zhouye.
-    zh: { doubao: 'zh_male_m191_uranus_bigtts', elevenlabs: 'lt7GBaCoAHWbT7JSZ5Xs',
+    zh: { doubao: 'multi_male_m191_v3_uranus_bigtts', elevenlabs: 'lt7GBaCoAHWbT7JSZ5Xs',
       inworld: 'Yichen', cartesia: '653b9445-ae0c-4312-a3ce-375504cff31e' } },
   { id: 'xiaolu', orientation: 'portrait', gender: 'f', style: /friendly|sunny|soft|easygoing|bright|lifestyle|清新|邻家|阳光/i,
-    zh: { doubao: 'zh_female_qingxinnvsheng_uranus_bigtts', elevenlabs: '9DMBSOAnMDPiFAsz1ZGK',
+    zh: { doubao: 'multi_female_tuanzi_v3_uranus_bigtts', elevenlabs: '9DMBSOAnMDPiFAsz1ZGK',
       inworld: 'Xiaoyin', cartesia: '7a5d4663-88ae-47b7-808e-8f9b9ee4127b' } },
   { id: 'qiaoan', orientation: 'landscape', gender: 'f', style: /education|instruction|warm|gentle|teacher|教学|讲解/i,
-    zh: { doubao: 'zh_female_qinqienv_uranus_bigtts', elevenlabs: 'r6qgCCGI7RWKXCagm158',
+    zh: { doubao: 'multi_female_zhixingnv_v3_uranus_bigtts', elevenlabs: 'r6qgCCGI7RWKXCagm158',
       inworld: 'Mei', cartesia: 'bf32f849-7bc9-4b91-8c62-954588efcc30' } },
   { id: 'chenyuan', orientation: 'landscape', gender: 'm', style: /news|anchor|broadcast|authoritative|professional|播报|新闻/i,
-    zh: { doubao: 'zh_male_dongfanghaoran_uranus_bigtts', elevenlabs: '2I36mEahS1u7ZnTKUoaB',
+    zh: { doubao: 'multi_male_ruyayichen_v3_uranus_bigtts', elevenlabs: '2I36mEahS1u7ZnTKUoaB',
       inworld: 'Ming', cartesia: '51afbb31-bc56-468d-b122-4f388b7c25d9' } },
   { id: 'xiaoman', orientation: 'portrait', gender: 'f', style: /advertis|upbeat|energetic|lively|bright|sales|开朗|带货/i,
-    zh: { doubao: 'zh_female_kailangjiejie_uranus_bigtts', elevenlabs: 'ByhETIclHirOlWnWKhHc',
+    zh: { doubao: 'multi_female_huoliyingxiao_nv_v3_uranus_bigtts', elevenlabs: 'ByhETIclHirOlWnWKhHc',
       inworld: 'Jing', cartesia: 'a53c3509-ec3f-425c-a223-977f5f7424dd' } },
   { id: 'zhouye', orientation: 'portrait', gender: 'm', style: /casual|conversational|friendly|relaxed|social media|阳光|日常/i,
-    zh: { doubao: 'zh_male_yangguangqingnian_uranus_bigtts', elevenlabs: '4VZIsMPtgggwNg7OXbPY',
+    zh: { doubao: 'multi_male_yangguangqingnian_v3_uranus_bigtts', elevenlabs: '4VZIsMPtgggwNg7OXbPY',
       inworld: 'Yichen', cartesia: '16212f18-4955-4be9-a6cd-2196ce2c11d1' } },
 ] as const;
 

@@ -36,11 +36,12 @@ export async function keepRepair(editor: typeof cut, projectId: string, clip: Cu
 }
 
 /** Repair the clip's whole recording and play it in its place. `was`: the repair it has now. */
-export async function applyRepair({ plugin, editor, projectId, clip, was, settings, revision, words }: {
+export async function applyRepair({ plugin, editor, projectId, clip, was, settings, revision, words, kept }: {
   plugin: string; editor: typeof cut; projectId: string; clip: CutAudioClip; was: string | undefined; settings: RepairSettings;
   /** The recording as it was listened to; one that is another by now is refused. */
   revision: string | undefined;
   words: (key: string) => string;
+  kept?: () => void;
 }): Promise<void> {
   const key = applyingKey(projectId, clip.id);
   if (all.get(key)?.busy) return;
@@ -57,6 +58,7 @@ export async function applyRepair({ plugin, editor, projectId, clip, was, settin
       { src: clip.src, stream: clip.stream, settings, ticket, ...(revision ? { revision } : {}) }, request.signal);
     if (request.signal.aborted) { put(key, null); return; }
     const problem = await keepRepair(editor, projectId, clip, was, { src: made.src, source: clip.src, stream: clip.stream, settings });
+    if (!problem) kept?.();
     put(key, problem ? { busy: false, share: null, error: problem === 'changed' ? words('changed') : problem, stop: () => {} } : null);
   } catch (error) {
     put(key, request.signal.aborted ? null : { busy: false, share: null, error: words(wentWrong(error)), stop: () => {} });

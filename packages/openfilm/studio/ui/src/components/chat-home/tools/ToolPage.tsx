@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { sourcesApi } from '@/lib/project-sources';
 import { CommentsSection } from '../../library/WorkComments';
+import { connectorFailure, ConnectorWebsite } from '../../library/ConnectorFailure';
 import { fillIn } from '../../library-page/words';
 import type { Hearing } from '../hearing';
 import { ThingIcon, madeBy, pointsOf, type Thing } from '../things';
@@ -51,7 +52,7 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
     ['sort', connector ? t(`libraryPage.con_${tools.purposeOf(thing)}`) : t(`assetDrawer.skillCat_${tools.sortOf(thing)}`)],
     connector ? ['login', t(`homeTools.login_${login}`)] : ['scripts', about?.scripts ? fillIn(t('homeTools.withScripts'), { n: about.scripts }) : t('homeTools.noScripts')],
   ] satisfies [string, string][]).filter(([, fact]) => fact);
-  const tell = (lines: typeof said) => <div className={css.says}>{lines.slice(0, 4).map(({ say, does }) => <button key={say} type="button" data-say="" disabled={act.what !== 'use'} onClick={() => doing.use(thing, say)}>{say}{does ? <small>{does}</small> : null}</button>)}</div>;
+  const tell = (lines: typeof said) => <div className={css.says}>{lines.slice(0, 4).map(({ say, does }) => <button key={say} type="button" data-say="" disabled={thing.kind !== 'scene' && act.what !== 'use'} onClick={() => doing.use(thing, say)}>{say}{does ? <small>{does}</small> : null}</button>)}</div>;
   return (
     <div className={css.page} data-tool-page={thing.id}>
       <div className={css.head}>
@@ -65,7 +66,9 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
           <ActButton thing={thing} doing={doing} round />
         </div>
       </div>
-      {warning ? <p className={css.warning}>{warning}</p> : newer?.notes ? <p className={css.fresh}>{fillIn(t('gallery.verNotes'), { version: newer.version, notes: newer.notes })}</p> : null}
+      {state?.unavailableStatus && !state.connected && !state.signingIn ? (
+        <p role="alert" className={css.warning}>{connectorFailure(t, thing.name, state)}<ConnectorWebsite id={state.id} failure={state} /></p>
+      ) : warning ? <p className={css.warning}>{warning}</p> : newer?.notes ? <p className={css.fresh}>{fillIn(t('gallery.verNotes'), { version: newer.version, notes: newer.notes })}</p> : null}
       <div className={css.top}>
         <div className={css.seen}><Preview key={thing.id} thing={thing} tools={tools} hearing={hearing} /></div>
         <div className={css.beside}>

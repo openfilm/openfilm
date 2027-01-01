@@ -32,8 +32,10 @@ export interface LibraryVoice {
   pair?: boolean;
   /** false: its service's dialogue model does not speak it, so it makes no pair (Doubao's podcast model refuses a few) */
   dialogue?: false;
-  /** spoken by a model a newer one took the place of (Doubao TTS 2.0): in no list of voices, only in `LibraryVoices.legacy` */
+  /** its model was taken down (Doubao TTS 2.0): in no list of voices, only in `LibraryVoices.legacy` */
   legacy?: true;
+  /** the voice of the library that speaks for it now, by its id; absent: the same person does, whom no list has */
+  now?: string;
   members?: { id: string; name: string; gender: 'm' | 'f' | null }[];
 }
 
@@ -45,11 +47,23 @@ export const voicePair = (a: LibraryVoice, b: LibraryVoice): LibraryVoice => ({
 });
 
 export interface VoiceService { id: string; name: string; models: { id: string; name: string }[] }
-/** `legacy`: the voices no list offers any more; a dialogue still speaks them, and one starred or on a board stays there. */
+/** `legacy`: the voices no list offers any more: a dialogue still speaks them, and one picked before is found by `pickedVoice`. */
 export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[]; legacy?: LibraryVoice[] }
 
+/** A voice picked before (a role's, a board's), as it is spoken now: itself, or the one that speaks for it. */
+export function pickedVoice(library: LibraryVoices | null, is: (v: LibraryVoice) => boolean): LibraryVoice | null {
+  const every = [...library?.voices ?? [], ...library?.legacy ?? []];
+  const picked = every.find(is);
+  return (picked?.now && every.find((v) => v.provider === picked.provider && v.id === picked.now)) || picked || null;
+}
+
 /** How the person reaches a service now: `via` the provider `openfilm media get` runs (its own, or OpenFilm), with these models. */
-export interface VoiceAccess { via: string; models: string[] }
+export interface VoiceAccess {
+  via: string;
+  models: string[];
+  /** When the person chose a specific model, a take made with it has a distinct output file. */
+  modelSelected?: true;
+}
 
 let voices: LibraryVoices | null = null;
 let reading: Promise<void> | null = null;
@@ -90,18 +104,20 @@ export const languageOf = (v: LibraryVoice): string | null => v.language?.split(
 /**
  * How each of `services` is reached with what Settings › Services has: with the person's own key for it first (as every
  * model is, lib/models), else through OpenFilm, signed in and offering its models (`<service>/<model>`); absent: not
- * at all.
+ * at all. An explicit model uses its bare id. Check it before choosing a route, since a direct connection can
+ * offer a different model from the one the person chose through OpenFilm.
  */
-export function voiceAccess(services: readonly VoiceService[], state: Pick<ProvidersState, 'providers'> | null): Record<string, VoiceAccess> {
+export function voiceAccess(services: readonly VoiceService[], state: Pick<ProvidersState, 'providers'> | null, selectedModel?: string): Record<string, VoiceAccess> {
   const out: Record<string, VoiceAccess> = {};
   if (!state) return out;
   const own = (id: string): OwnProvider | undefined => state.providers.find((p) => p.id === id && p.source);
   const openfilm = own('openfilm');
   for (const service of services) {
+    if (selectedModel && !service.models.some(model => model.id === selectedModel)) continue;
     const direct = own(service.id);
-    const offered = direct?.models.tts?.map((m) => m.id).filter((id) => service.models.some((m) => m.id === id)) ?? [];
+    const offered = direct?.models.tts?.map((m) => m.id).filter((id) => selectedModel ? id === selectedModel : service.models.some((m) => m.id === id)) ?? [];
     if (direct && offered.length) { out[service.id] = { via: service.id, models: offered }; continue; }
-    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => id.startsWith(`${service.id}/`)) ?? [];
+    const through = openfilm?.models.tts?.map((m) => m.id).filter((id) => selectedModel ? id === `${service.id}/${selectedModel}` : id.startsWith(`${service.id}/`)) ?? [];
     if (through.length) out[service.id] = { via: 'openfilm', models: through };
   }
   return out;

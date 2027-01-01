@@ -3,15 +3,15 @@
  * the editors under it as cards to open; one not here is looked for in the Community.
  */
 import * as React from 'react';
-import { Blocks, Check, ChevronRight, Clapperboard, Globe, MoreHorizontal, Search } from 'lucide-react';
+import { Blocks, Check, ChevronRight, Globe, MoreHorizontal, Search } from 'lucide-react';
 import { useT } from '@/i18n';
 import { hostPanelWidth, studioHost, workspaceOrigin } from '@/lib/host';
 import { setWorkbenchOrder, setWorkbenchStart, useWorkbenchOrder, useWorkbenchStart, type Plugin } from '@/lib/plugins';
 import type { DockRect } from '@/lib/workspace-dock';
 import type { useProjectFrame } from '@/shell/ProjectFrame';
 import { DOCK_GAP } from './PaneDivider';
-import { openPlugins } from '@/lib/plugins-window';
-import { PLUGIN_ICONS } from './WorkbenchMark';
+import { browsePlugins } from '@/lib/plugins-window';
+import { pluginIcon } from './WorkbenchMark';
 import { usePluginWords } from './PluginWords';
 import { Popover } from './Popover';
 import { ReorderList } from './settings/ReorderList';
@@ -43,9 +43,9 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
     ? besideChat(freeGeometry.root, customChat)
     : {
       top: workspaceOrigin().top, bottom: 0,
-      left: !freeGeometry && chat?.open && workspacePrefs.chatSide === 'left'
+      left: chat?.open && workspacePrefs.chatSide === 'left'
         ? `calc(${workspaceLeft}px + ${hostPanelWidth()})` : workspaceLeft,
-      right: !freeGeometry && chat?.open && workspacePrefs.chatSide === 'right' ? hostPanelWidth() : 0,
+      right: chat?.open && workspacePrefs.chatSide === 'right' ? hostPanelWidth() : 0,
     };
   const needle = query.trim().toLocaleLowerCase();
   const browser = frame.workModes.includes('browser') ? studioHost?.browser : undefined;
@@ -54,8 +54,8 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
   const editors = frame.benchPlugins.filter(plugin => !needle || words(plugin).title.toLocaleLowerCase().includes(needle)
     || plugin.workbench!.toLocaleLowerCase().includes(needle));
   /* the Community's editors (its plugins, at the editors); with words typed, the Community searched for them */
-  const editorsInCommunity = () => openPlugins({ line: 'plugins', sub: 'editors' });
-  const community = () => (needle ? openPlugins({ line: 'plugins', query: query.trim() }) : editorsInCommunity());
+  const editorsInCommunity = () => browsePlugins();
+  const community = () => (needle ? browsePlugins(query.trim()) : editorsInCommunity());
   const visit = () => {
     if (!browser || !address) return;
     frame.pickNewWorkbench('browser');
@@ -102,7 +102,7 @@ export function NewWorkbenchPage({ frame }: { frame: ReturnType<typeof useProjec
             </button>
           ) : editors.length ? <div className="grid gap-2.5 [grid-template-columns:repeat(auto-fill,minmax(min(100%,140px),1fr))]">
             {editors.map(plugin => {
-              const Icon = PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard;
+              const Icon = pluginIcon(plugin);
               return <button key={plugin.id} type="button" data-mode-option={plugin.workbench}
                 className="flex h-24 min-w-0 flex-col items-start justify-between rounded-[18px] bg-[color-mix(in_srgb,var(--text)_5%,transparent)] px-[26px] pb-[22px] pt-[24px] text-left text-[15px] text-[var(--text)] transition-colors hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] focus-visible:outline-2 focus-visible:outline-[var(--accent)]"
                 onClick={() => frame.pickNewWorkbench(plugin.workbench!)}>
@@ -237,7 +237,7 @@ function EditorPreferences({ plugins, onCommunity, onError }: {
           <ReorderList variant="menu" items={draft ?? plugins} onChange={setDraft} onCommit={reorder} label={t('canvas.newTabOrder')}
             dragLabel={plugin => t('canvas.newTabDrag').replace('{name}', words(plugin).title)} disabled={saving}>
             {plugin => {
-              const Icon = PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard;
+              const Icon = pluginIcon(plugin);
               return <><span className="of-menu-icon"><Icon aria-hidden /></span><span className="min-w-0 flex-1 truncate">{words(plugin).title}</span></>;
             }}
           </ReorderList>

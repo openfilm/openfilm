@@ -15,7 +15,7 @@ import {
   Scan, Shrink, SquareDashed, Trash2, Undo2, Upload, X,
 } from 'lucide-react';
 import { useT } from 'openfilm/studio/react';
-import { Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
+import { Popover, ModelMark, Tooltip } from 'openfilm/studio/ui';
 import { CanvasModal } from './libraries';
 
 /** how the change is sent: the selection as a mask, the marks as a markup, or the words over the whole picture */
@@ -571,14 +571,14 @@ export function RedrawEditor({ src, models, model: firstModel, pictures, onClose
                 <div className="relative">
                   <button type="button" onClick={() => setOpen(open === 'models' ? null : 'models')}
                     className="flex h-8 min-w-0 items-center gap-1.5 rounded-[9px] px-2 text-[13px] text-[var(--cv-ink-2)] transition hover:bg-[var(--cv-float-hover)] hover:text-[var(--cv-ink)]">
-                    <ProviderMark id={picked.via} size={14} /><span className="truncate">{picked.name}</span><ChevronDown size={13} />
+                    <ModelMark modelKey={picked.key} size={14} /><span className="truncate">{picked.name}</span><ChevronDown size={13} />
                   </button>
                   {open === 'models' ? (
                     /* the popup menu (globals.css .of-menu) */
                     <div className="of-menu cv-bar-up absolute bottom-full left-0 z-20 mb-2 w-[260px]">
                       {models.map((m) => (
                         <button key={m.key} type="button" onClick={() => { setModelKey(m.key); setOpen(null); }} className="of-menu-item">
-                          <span className="of-menu-icon"><ProviderMark id={m.via} size={15} /></span><span className="min-w-0 flex-1 truncate">{m.name}</span>
+                          <span className="of-menu-icon"><ModelMark modelKey={m.key} size={15} /></span><span className="min-w-0 flex-1 truncate">{m.name}</span>
                           {m.key === picked.key ? <Check aria-hidden /> : null}
                         </button>
                       ))}

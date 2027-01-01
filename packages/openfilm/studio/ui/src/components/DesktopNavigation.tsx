@@ -1,8 +1,7 @@
 /**
  * The desktop sidebar. Create, Projects and the Library open to its right (shell/top-bar). The search is
- * ⌘K's alone (River, 2026-12-16, "cut the search button, keep the shortcut"). Assets unfolds under
- * its row into Files, Subjects and Materials (LibraryNavigation), and
- * moves what is below down: under the places, which stay, the sidebar scrolls as one.
+ * ⌘K's alone (River, 2026-12-16, "cut the search button, keep the shortcut"). Assets and Tools unfold under
+ * their own rows (LibraryNavigation), pushing the project list down in the same scrolling column.
  * Below them are projects, a share on its way (PublishingNotice),
  * a remix's download minimized (RemixingNotice), a disk short
  * of room (StorageNotice) and the app's update
@@ -25,13 +24,14 @@
  * here: the project's More opens its Archived page (ArchivedChats), where each is opened, put back or deleted. A new
  * conversation is listed once something is written in it. A project with no conversations under it opens directly.
  */
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
-import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, SquarePen, MoreHorizontal, Pencil, Plus, X } from 'lucide-react';
+import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, type LucideIcon, MoreHorizontal, Pencil, Plus, SquarePen, X } from 'lucide-react';
 import { api, type Project } from '@/api';
 import { useT } from '@/i18n';
 import { useAppMode } from '@/lib/app-mode';
 import { studioHost, type HostConversationEdit, type HostConversationList, type HostTab } from '@/lib/host';
-import { leaveLibraryPicker, OWN_SKILLS, showLibrarySpot, useLibrarySpot } from '@/lib/library-kinds';
+import { isToolKind, leaveLibraryPicker, showLibrarySpot, useLibrarySpot, type ToolKind } from '@/lib/library-kinds';
 import { openProject } from '@/lib/navigate';
 import { onProjectCoverChange, onProjectRenamed, opensOnClick, posterUrl } from '@/lib/projects-page';
 import { warmCommunityMedia } from '@/lib/project-sources';
@@ -41,8 +41,7 @@ import { AppModeSwitch } from './AppModeSwitch';
 import { ConfirmDialog } from './ConfirmDialog';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { InlineName } from './InlineName';
-import { LibraryHub, LibraryList } from './LibraryNavigation';
-import { KindMark } from './library-page/kind-mark';
+import { LibraryHub, LibraryList, ToolsList } from './LibraryNavigation';
 import { useHostTabs } from './ProjectCard';
 import { ProjectPoster } from './ProjectPoster';
 import { PublishingNotice } from './PublishingNotice';
@@ -59,10 +58,9 @@ type OpenChat = (project: string, session: string) => void;
 /** `profile`: the person's own Community profile (from the account menu); `studio`: their creator studio (its dashboard,
     works, comments, followers); none of the sidebar's places lit for either */
 /** `chats`: a project's archived conversations (ArchivedChats), from its More; `home`: start a film or return to a project (ChatHome) */
-export type SidePage = 'home' | 'projects' | 'community' | 'library' | 'store' | 'profile' | 'studio' | 'chats';
+export type SidePage = 'home' | 'projects' | 'community' | 'library' | 'profile' | 'studio' | 'chats';
 /* `owner`: the line it is of (kept lit, its … pressed, while it is open) */
-type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string; initialIndex?: number };
-const TOOLS = ['skill', 'plugin', 'connector'] as const;
+type Menu = { x: number; y: number; items: ContextMenuEntry[]; owner?: string };
 /** where the tree is scrolled, the same in every tab's page (each draws its own sidebar): going to another project never
     moves the list under the pointer */
 const SCROLL_KEY = 'openfilm.sidebar.scroll';
@@ -339,26 +337,16 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
   /* the projects open in the tree, the same in every tab: coming to a project opens it and folds none of the others
      (lib/sidebar-state) */
   const [expanded, setOpen] = useOpenProjects(projectsOnly ? '' : projectId);
-  // Disclosure belongs to this page. A newly opened project starts with room for its own tree.
-  const [assetsOpen, setAssetsOpen] = React.useState(page === 'library');
-  React.useLayoutEffect(() => setAssetsOpen(page === 'library'), [page, projectId]);
   const assetsId = React.useId();
+  const toolsId = React.useId();
   const { kind } = useLibrarySpot('page');
-  const inTools = page === 'library' && TOOLS.some(tool => tool === kind);
-  const inAssets = page === 'library' && !inTools;
-  const toolsButton = React.useRef<HTMLButtonElement>(null);
-  const toolsOpen = menu?.owner === 'tools';
-  const openTools = (button: HTMLButtonElement, initialIndex = -1) => {
-    const items = TOOLS.map(tool => ({
-      id: tool, label: t('libraryKinds.' + tool), icon: <KindMark kind={tool} size={16} />,
-      checked: inTools && tool === kind,
-      onSelect: () => {
-        button.focus({ preventScroll: true });
-        showLibrarySpot({ kind: tool, at: tool === 'skill' ? OWN_SKILLS : '' }, 'page');
-        onPage('library');
-      },
-    }));
-    setMenu({ ...menuAt(button, items, 'tools'), initialIndex });
+  const currentBranch = page === 'library' ? (isToolKind(kind) ? 'tools' : 'assets') : null;
+  // Follow navigation (including Back), but let either branch fold without leaving its page.
+  const [branch, setBranch] = React.useState<'assets' | 'tools' | null>(currentBranch);
+  React.useLayoutEffect(() => setBranch(currentBranch), [currentBranch, page, projectId]);
+  const showTool = (tool: ToolKind) => {
+    showLibrarySpot({ kind: tool, at: '' }, 'page');
+    onPage('library');
   };
   const [collapsedSections, setSectionCollapsed] = useCollapsedSidebarSections();
   const pinnedOpen = !collapsedSections.includes('pinned');
@@ -406,6 +394,9 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
   /* the tree scrolled as the other pages' are (SCROLL_KEY): told by the one in front, taken up by the others */
   const tree = React.useRef<HTMLDivElement>(null);
   useSharedScroll(tree, SCROLL_KEY);
+  React.useLayoutEffect(() => {
+    if (branch) tree.current?.scrollTo({ top: 0, behavior: 'instant' });
+  }, [branch]);
   React.useEffect(() => {
     if (!error) return;
     /* a longer one (why a rename was refused, and what to do) stays long enough to be read */
@@ -575,6 +566,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
       onDragStart={event => startDrag(event, { kind: 'chat', projectId: id, sessionId: session.id, pinned: Boolean(session.pinned) })}
       onDragEnd={endDrag} />;
   };
+  const scope = useKeepsakeScope();
   const showPinned = !projectsOnly && (pinned.length > 0 || (drag?.kind === 'chat' && !drag.pinned));
 
   const locations = new Map<string, string[][]>();
@@ -584,39 +576,30 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     if (group) group.push(parts);
     else locations.set(row.name, [parts]);
   }
-  const place = (id: 'home' | 'projects', icon: React.ReactNode, label: string) => (
+  const place = (id: 'home' | 'projects', Icon: LucideIcon, label: string) => (
     <button type="button" className={styles.place} data-navigation-page={id}
       aria-current={page === id || (page === 'community' && id === 'home') ? 'page' : undefined}
-      onClick={() => onPage(id)} onPointerEnter={id === 'home' ? warmCommunityMedia : undefined}>{icon}{label}
+      onClick={() => onPage(id)} onPointerEnter={scope && id === 'home' ? warmCommunityMedia : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden />{label}
     </button>
   );
   return <section ref={panel} className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
     <AppModeSwitch />
     <nav className={styles.places} aria-label={t('desktopNavigation.pages')}>
-      {place('home', <SquarePen size={16} aria-hidden />, t('desktopNavigation.create'))}
-      {place('projects', <Folders size={16} aria-hidden />, t('projects.sideProjects'))}
-      <div className={styles.assetRow}>
-        <LibraryHub shown={inAssets} lit={page === 'store'} listId={assetsId} open={assetsOpen} setOpen={setAssetsOpen} onShow={() => {
-          if (inTools) { leaveLibraryPicker('page'); setAssetsOpen(true); }
-          onPage('library');
-        }} />
-        <button type="button" ref={toolsButton} className={`${styles.place} ${styles.tools}`} data-library-tools="" data-own-keys=""
-          aria-haspopup="menu" aria-expanded={toolsOpen} aria-current={inTools ? 'page' : undefined}
-          onClick={event => toolsOpen ? setMenu(null) : openTools(event.currentTarget, event.detail === 0 ? 0 : -1)}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-            event.preventDefault();
-            openTools(event.currentTarget, event.key === 'ArrowDown' ? 0 : TOOLS.length - 1);
-          }}>
-          <span>{t('desktopNavigation.libToolsHead')}</span><ChevronDown size={13} aria-hidden />
-        </button>
-      </div>
+      {place('home', SquarePen, t('desktopNavigation.create'))}
+      {place('projects', Folders, t('projects.sideProjects'))}
+      <LibraryHub page="library" shown={currentBranch === 'assets'} listId={assetsId} open={branch === 'assets'}
+        setOpen={open => setBranch(open ? 'assets' : null)} onShow={() => { leaveLibraryPicker('page'); onPage('library'); }} />
     </nav>
     <div ref={tree} className={styles.tree} data-navigation-column
       /* over no place a drag can land (or out of the tree): no line */
       onDragOver={event => { if (!event.isDefaultPrevented()) aim(null); }}
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) aim(null); }}>
-      <LibraryList shown={inAssets} listId={assetsId} open={assetsOpen} onShow={() => onPage('library')} column={tree} />
+      <LibraryList shown={currentBranch === 'assets'} listId={assetsId} open={branch === 'assets'} onShow={() => onPage('library')} />
+      <div className={styles.toolsRow}>
+        <LibraryHub page="tools" shown={currentBranch === 'tools'} listId={toolsId} open={branch === 'tools'}
+          setOpen={open => setBranch(open ? 'tools' : null)} onShow={() => showTool('skill')} />
+      </div>
+      <ToolsList listId={toolsId} open={branch === 'tools'} current={currentBranch === 'tools' ? kind : null} onSelect={showTool} />
       <Unfold open={showPinned} rememberHeight>
         {showPinned && <section className={styles.pinnedSection} data-navigation-pinned aria-labelledby={pinnedHeadingId}
           onDragOver={event => dragOver(event, pinnedTarget(event))} onDrop={event => land(event, pinnedTarget(event))}>
@@ -734,16 +717,11 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
     <StartList projectId={projectId} />
-    <PublishingNotice />
-    <RemixingNotice />
+    {scope && <PublishingNotice key={scope} />}
+    {scope && <RemixingNotice />}
     <StorageNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>
-    {menu && <ContextMenu container={panel.current ?? undefined} x={menu.x} y={menu.y} align="end" items={menu.items}
-      trigger={toolsOpen ? toolsButton : undefined} initialIndex={menu.initialIndex}
-      onClose={escape => {
-        setMenu(null);
-        if (toolsOpen && escape) toolsButton.current?.focus({ preventScroll: true });
-      }} />}
+    {menu && <ContextMenu container={panel.current ?? undefined} x={menu.x} y={menu.y} align="end" items={menu.items} onClose={() => setMenu(null)} />}
   </section>;
 }

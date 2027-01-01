@@ -245,6 +245,11 @@ export function useBoard(id: string): Opened {
 export interface ToPlace { path: string; shape: number }
 
 export const boardActions = {
+  async ensureInitial(name: string): Promise<void> {
+    const { board } = await ask<{ board: Board | null }>('', 'POST', { name, ifEmpty: true });
+    if (board) told();
+    else await readBoards();
+  },
   async make(name: string, files: readonly ToPlace[] = []): Promise<Board> {
     const boxes = placeNew(files.map(({ shape }) => shape), []);
     const board = await theBoard('', 'POST', { name, ...(files.length ? { things: files.map(({ path }, i) => ({ ...boxes[i]!, id: thingId(), kind: 'picture', path })) } : {}) });
@@ -255,6 +260,17 @@ export const boardActions = {
   edit: (id: string, change: (things: readonly BoardThing[]) => readonly BoardThing[], step = true): void => docOf(id).edit(change, step),
   undo: (id: string): void => docOf(id).go(true),
   redo: (id: string): void => docOf(id).go(false),
+  /** A save from a pack shares the browser's atomic append. Manual placement may repeat a picture. */
+  async addOnce(id: string, files: readonly ToPlace[]): Promise<readonly string[]> {
+    const doc = docs.get(id);
+    await doc?.save();
+    const { ids } = await ask<{ ids: string[] }>(`/${id}/pictures`, 'POST', {
+      paths: files.map(one => one.path), shapes: files.map(one => one.shape),
+    });
+    await doc?.refresh();
+    told();
+    return ids;
+  },
   /** Pictures put on one, whether it is open or not: about `over`, else under all there is. Answers what they are called there. */
   async add(id: string, files: readonly ToPlace[], over?: Point): Promise<readonly string[]> {
     const doc = docOf(id);

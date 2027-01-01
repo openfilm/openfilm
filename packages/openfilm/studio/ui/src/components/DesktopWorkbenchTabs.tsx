@@ -4,7 +4,7 @@
  * here meanwhile, and is back where it was when that window closes.
  */
 import * as React from 'react';
-import { Clapperboard, Plus, SquareArrowOutUpRight, X } from 'lucide-react';
+import { Plus, SquareArrowOutUpRight, X } from 'lucide-react';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
 import { menuStep } from '@/lib/menu-position';
@@ -13,7 +13,7 @@ import { canOwnWindow, useAway } from '@/lib/workbench-windows';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
 import { workbenchNow, type Plugin } from '@/lib/plugins';
 import { usePluginWords } from './PluginWords';
-import { PLUGIN_ICONS } from './WorkbenchMark';
+import { pluginIcon } from './WorkbenchMark';
 import tabStyles from './ProjectTabs.module.css';
 import styles from './DesktopWorkbenchTabs.module.css';
 
@@ -100,7 +100,7 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
   const away = useAway(projectId);
   const tabs = names.flatMap(name => {
     const plugin = available.get(name);
-    return plugin && !away.has(name) ? [{ name, title: words(plugin).title, Icon: PLUGIN_ICONS[plugin.icon ?? ''] ?? Clapperboard }] : [];
+    return plugin && !away.has(name) ? [{ name, title: words(plugin).title, Icon: pluginIcon(plugin) }] : [];
   });
   /* the one shown gone into a window of its own: the tab beside it comes forward; none left, the new tab, and the chat
      alone in the window. One back from its window while none is shown here: shown again */
@@ -139,11 +139,15 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
     wasNewTabActive.current = newTabActive;
   }, [now, tabs.length, newTabActive]);
   const focus = (name: string) => list.current?.querySelector<HTMLButtonElement>(`[data-workbench-tab="${CSS.escape(name)}"]`)?.focus();
+  const removeTabs = (removed: Set<string>) => {
+    change(before => before.filter(name => !removed.has(name)));
+    for (const name of removed) studioHost?.workbenchClosed?.(name);
+  };
   const close = (index: number) => {
     if (disabled) return;
     const name = tabs[index].name;
     const adjacent = tabs[index + 1] ?? tabs[index - 1];
-    change(before => before.filter(item => item !== name));
+    removeTabs(new Set([name]));
     /* the last one closed: the new tab is all that is left, in front (its search takes the keys) */
     if (!adjacent) { onOpenNewTab(); return; }
     if (now === name) onPick(adjacent.name, { keepNewTab: newTabActive });
@@ -224,7 +228,7 @@ export function DesktopWorkbenchTabs({ projectId, pageProjectId = projectId, con
   const closeGroup = (targets: typeof tabs, includingNew: boolean) => {
     if (disabled || !menu || menuTab < 0) return;
     const removed = new Set(targets.map((tab) => tab.name));
-    change(before => before.filter(name => !removed.has(name)));
+    removeTabs(removed);
     if ((now && removed.has(now)) || (includingNew && newTabActive)) onPick(menu.name, { keepNewTab: !includingNew && newTabActive });
     if (includingNew && newTab) onCloseNewTab();
     if (!includingNew && newTabActive) newTabButton.current?.focus();

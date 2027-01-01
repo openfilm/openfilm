@@ -63,7 +63,7 @@ const failures = new Map();
 /** @type {Map<string, { error: unknown, at: number }>} pages that could not be opened, by pageFor's key: every frame of
  * one fails at once for a while, rather than each waiting out the same page again */
 const unopened = new Map();
-/** @type {Map<string, Promise<Buffer>>} frames being drawn, by project and cache key: asked again meanwhile, drawn once */
+/** @type {Map<string, { result: Promise<Buffer>, stop: AbortController, readers: number }>} frames being drawn, by project and cache key: asked again meanwhile, drawn once */
 const drawing = new Map();
 /** @type {Map<string, { version: string, error: BrowserMemoryError }>} pages whose drawing took more memory than the
  * browser may have, by project and page, at the version of the page's file then: not drawn again until it changes */
@@ -147,9 +147,9 @@ export function retryFilmFrames(root, base) {
  * 1920 × 1080, as a page opened on its own.
  * @param {string} root @param {string} base @param {string} rel @param {number} ms @param {number} width
  * `keptOnly`: the one drawn already and still good, or an error: nothing is drawn (asked while the film plays).
- * @param {object[] | null} [overrides] @param {{ w: number, h: number } | null} [size] @param {boolean} [clear] @param {boolean} [keptOnly]
+ * @param {object[] | null} [overrides] @param {{ w: number, h: number } | null} [size] @param {boolean} [clear] @param {boolean} [keptOnly] @param {AbortSignal} [signal]
  */
-export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false, keptOnly = false) {
+export async function pageFrame(root, base, rel, ms, width, overrides = null, size = null, clear = false, keptOnly = false, signal = undefined) {
   const queue = previews;
   clear &&= rel !== FILM_PAGE;
   const w = Math.max(32, Math.min(MAX_W, Math.round(width / 2) * 2 || 160));
@@ -186,9 +186,28 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
   const pageVersion = `${info.mtimeMs}:${info.size}`;
   const tooHeavy = heavy.get(`${root}\0${rel}`);
   if (tooHeavy?.version === pageVersion) throw tooHeavy.error;
-  const pending = drawing.get(id);
-  if (pending) return pending;
-  const made = (async () => {
+  signal?.throwIfAborted();
+  // A closed export dialog no longer needs its strip. Keep the draw for other readers,
+  // including callers without a signal. A later request may start afresh immediately.
+  let job = drawing.get(id);
+  if (!job) {
+    const stop = new AbortController();
+    job = { stop, readers: 0, result: make(stop.signal, info) };
+    drawing.set(id, job);
+    const clear = () => { if (drawing.get(id) === job) drawing.delete(id); };
+    job.result.then(clear, clear);
+  }
+  const shared = job;
+  shared.readers++;
+  const leave = () => {
+    if (--shared.readers || drawing.get(id) !== shared) return;
+    drawing.delete(id);
+    shared.stop.abort();
+  };
+  signal?.addEventListener('abort', leave, { once: true });
+  try { return await shared.result; }
+  finally { signal?.removeEventListener('abort', leave); }
+  async function make(/** @type {AbortSignal} */ demand, /** @type {import("node:fs").Stats} */ info) {
     /* the film's footage this browser does not decode (ProRes; HEVC without a chip for it) gets a copy it plays first,
        served in its place (pages.mjs): drawn without one, the film shows nothing where it is */
     if (rel === FILM_PAGE) {
@@ -198,7 +217,8 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
     }
     /* a page drawn with tweaks is one of its own: the page kept open for another clip of the same file has none */
     const drawn = tweaks ? `${version}:${createHash('sha256').update(tweaks).digest('hex').slice(0, 12)}` : version;
-    const drawOnce = (/** @type {boolean} */ anew) => draw(pageUrl(base, rel), ms, w, drawn, base, tweaks ? overrides : null, laid ? size : null, clear, anew).catch((e) => {
+    const drawOnce = (/** @type {boolean} */ anew) => draw(pageUrl(base, rel), ms, w, drawn, base, tweaks ? overrides : null, laid ? size : null, clear, anew, demand).catch((e) => {
+      demand.throwIfAborted();
       if (e instanceof BrowserMemoryError) heavy.set(`${root}\0${rel}`, { version: pageVersion, error: e });
       failures.set(id, { error: e, at: Date.now() });
       if (failures.size > 500) failures.delete(failures.keys().next().value ?? '');
@@ -231,10 +251,7 @@ export async function pageFrame(root, base, rel, ms, width, overrides = null, si
     /* the stamp last: a request that finds it takes the frame as made, the film's length and poster written too */
     await writeAtomic(join(dir, `${key}.stamp`), await stampOf(root, deps));
     return jpeg;
-  })();
-  drawing.set(id, made);
-  made.then(() => drawing.delete(id), () => drawing.delete(id));
-  return made;
+  }
 }
 
 /**
@@ -423,7 +440,7 @@ async function closeBrowser() {
  * relative (`base`: where the project is served), so the frame is known stale when one of them changes. `clear`: on
  * nothing rather than black, as a WebP.
  */
-function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {number} */ w, /** @type {string} */ version, /** @type {string} */ base, /** @type {object[] | null} */ overrides = null, /** @type {{ w: number, h: number } | null} */ size = null, clear = false, anew = false) {
+function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {number} */ w, /** @type {string} */ version, /** @type {string} */ base, /** @type {object[] | null} */ overrides = null, /** @type {{ w: number, h: number } | null} */ size = null, clear = false, anew = false, /** @type {AbortSignal} */ demand) {
   /* a page is opened once for its poster and its thumbnails, at the poster's width, and a smaller picture is taken of
      it there: opened again at each width asked, every page of a film was loaded twice before its first thumbnail */
   const open = Math.max(w, POSTER_W);
@@ -472,7 +489,7 @@ function draw(/** @type {string} */ url, /** @type {number} */ ms, /** @type {nu
     return { jpeg: /** @type {Buffer} */ (jpeg), duration, loaded: await loadedFiles(page, base), since,
       /* what the page says of itself, when it is open as it is on its own (no clip's size): kept for whoever asks */
       facts: size ? null : factsOf(page) };
-  }, 'pictures', undefined, anew);
+  }, 'pictures', undefined, anew, demand);
 }
 
 /** What a page says of itself (see pageFacts). */
@@ -789,10 +806,11 @@ const lengthOf = (/** @type {FilmPage} */ page) => {
  * @param {(page: FilmPage, since: number) => Promise<T>} use `since`: when the page was opened (ms)
  * @param {'pictures' | 'facts'} [line]
  * @param {() => Promise<T | undefined>} [had] asked when its turn comes: what it gives is the answer, the page not opened
+ * @param {AbortSignal} [demand]
  * @param {boolean} [anew] the page kept is let go first, and opened again
  * @returns {Promise<T>}
  */
-function withPage(url, w, version, size, use, line = 'pictures', had, anew = false) {
+function withPage(url, w, version, size, use, line = 'pictures', had, anew = false, demand = undefined) {
   // A still of a timeline needs no mix. Keep its page separate from probes that read the sounds.
   const signal = previews.signal;
   const pictureOnly = line === 'pictures' && new URL(url).pathname.endsWith('/' + FILM_PAGE);
@@ -801,6 +819,7 @@ function withPage(url, w, version, size, use, line = 'pictures', had, anew = fal
   const once = async () => {
     const already = await had?.().catch(() => undefined);
     signal.throwIfAborted();
+    demand?.throwIfAborted();
     if (already !== undefined) return already;
     /* at its turn, so the page is in no one's use: let go, and opened again as its files are now */
     if (anew) forget(url, w, version, size);
@@ -817,6 +836,9 @@ function withPage(url, w, version, size, use, line = 'pictures', had, anew = fal
     const work = pageFor(url, w, version, size, pictureOnly).then((page) => use(page, openedAt.get(page) ?? Date.now()));
     /* given up on, it fails later (its browser closed): heard, so it cannot end the process */
     work.catch(() => {});
+    // Only this job owns the page until the lane is released. Leave sibling tabs alone.
+    const cancel = () => forget(url, w, version, size);
+    demand?.addEventListener('abort', cancel, { once: true });
     try {
       return await Promise.race([work, late]);
     } catch (e) {
@@ -824,6 +846,7 @@ function withPage(url, w, version, size, use, line = 'pictures', had, anew = fal
       /* its browser ended for the memory the page took: said so, not as the browser closing */
       throw memoryError(await using.catch(() => ({}))) ?? e;
     } finally {
+      demand?.removeEventListener('abort', cancel);
       clearTimeout(timer);
     }
   };

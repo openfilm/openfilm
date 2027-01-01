@@ -5,7 +5,7 @@
  */
 import type * as React from 'react';
 import { dropped } from '@/lib/held-files';
-import { boardOf, folderPlace, filmPlace, showLibrarySpot } from '@/lib/library-kinds';
+import { boardOf, boardPlace, folderPlace, filmPlace, showLibrarySpot } from '@/lib/library-kinds';
 import { relOf, shelfActions, type OwnFolder } from '@/lib/library-places';
 import { filmNow, putInto, takeOut } from '@/lib/library-put';
 import { say, sayError } from '@/lib/library-undo';
@@ -44,7 +44,7 @@ export type Side = 'into' | 'before' | 'after';
 export interface Drop { side: Side; /** it goes from where it was */ move?: boolean; run: () => unknown }
 /** A row as it says what it is of (FolderColumn). */
 interface Row { at: string; path: string; name: string; film: string; own: boolean; away: boolean; open: boolean }
-const rowOf = ({ dataset }: HTMLElement): Row => ({ at: dataset.place!, path: dataset.path ?? '', name: dataset.name ?? '', film: dataset.film ?? '', own: dataset.own !== undefined, away: dataset.away !== undefined, open: dataset.open !== undefined });
+const rowOf = ({ dataset }: HTMLElement): Row => ({ at: dataset.libraryBoardTile ? boardPlace(dataset.libraryBoardTile) : dataset.place!, path: dataset.path ?? '', name: dataset.name ?? '', film: dataset.film ?? '', own: dataset.own !== undefined, away: dataset.away !== undefined, open: dataset.open !== undefined });
 
 interface Now { folders: Folders; t: (key: string) => string }
 
@@ -54,7 +54,7 @@ export function dropOver(event: React.DragEvent<HTMLElement>, now: Now): { row: 
   const heading = (event.target as Element).closest<HTMLElement>('[data-folders-top]');
   /* onto the word over them: out of the folder it is in, to those that stand first */
   if (heading) return folder && !folder.link && parentOf(folder.path) !== spaceRoot() ? { row: heading, drop: { side: 'into', move: true, run: () => moveFolder(folder.path, spaceRoot(), now.t('libraryKinds.files'), follow) } } : null;
-  const row = (event.target as Element).closest<HTMLElement>('[data-place]');
+  const row = (event.target as Element).closest<HTMLElement>('[data-place], [data-library-board-tile]');
   if (!row) return null;
   const held = heldCell.get();
   const drop = folder ? ofFolder(row, event.clientY, folder, now) : held ? ofThings(rowOf(row), held, now) : isMediaFileDrop(event.dataTransfer) || isWebDrop(event.dataTransfer) ? ofFiles(rowOf(row), event.dataTransfer, now) : null;

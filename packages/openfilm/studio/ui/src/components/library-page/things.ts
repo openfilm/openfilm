@@ -20,9 +20,9 @@ import type { LibrarySkill } from '@/lib/library-skills';
 export type Thing = Pickable & { name: string } & (
   | { kind: 'file'; file: OwnFile }
   | { kind: 'item'; item: LibraryItem }
-  | { kind: 'voice'; voice: LibraryVoice }
+  | { kind: 'voice'; voice: LibraryVoice; voiceModel?: string }
   /* a voice of one's own, made at the service it is with */
-  | { kind: 'own-voice'; voice: PrivateVoice }
+  | { kind: 'own-voice'; voice: PrivateVoice; voiceModel?: string }
   | { kind: 'skill'; skill: LibrarySkill }
   | { kind: 'role'; role: Role }
   | { kind: 'brand'; brand: Brand }

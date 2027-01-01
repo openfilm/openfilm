@@ -21,6 +21,8 @@ import { LIKED } from '@/lib/library-kept';
 const INBOX_NAMES: readonly string[] = [...LANGUAGES.flatMap(({ words }) => words.saved?.firstFolder ?? []), 'Library'];
 
 export interface Folders {
+  /** Both the folder list and the contents of the hidden inbox have been read. */
+  ready: boolean;
   /** those that stand first: the person's in their order, then those in the folder things land in */
   top: readonly TopFolder<OwnFolder>[];
   /** every one of them by its path among one's files, however deep */
@@ -45,9 +47,12 @@ function treeOf(dirs: readonly string[], files: readonly OwnFile[], liked: strin
 }
 
 export function useFolders(): Folders {
-  const { folders, order } = useLibraryPlaces();
-  const { dirs, files, links } = useLibraryWall();
-  const { scope } = useFileSpaces();
+  const places = useLibraryPlaces();
+  const { folders, order } = places;
+  const wall = useLibraryWall();
+  const { dirs, files, links } = wall;
+  const { scope, failed } = useFileSpaces();
+  const ready = places.ready && !places.error && !failed && wall.ready && !wall.error && !wall.busy && !wall.away;
   const out = useOut();
   const liked = useT()('libraryKinds.ref');
   return React.useMemo(() => {
@@ -57,18 +62,15 @@ export function useFolders(): Folders {
     const tree = treeOf(dirs, files, liked);
     const list = topFolders(own, tree, inbox);
     const top = scope.active.dir ? inOrder(list, item => item.path, order).map(item => ({ ...item, own: { path: item.path, name: item.name, ...(links[item.path] ? { link: links[item.path] } : {}) } })) : list;
-    return { top, tree, inbox, landing: inbox ?? own.find((folder) => !folder.link && folder.path !== LIKED)?.path ?? SAVED, loose: (file) => !file.dir || file.dir === into };
-  }, [folders, order, out, dirs, files, links, scope, liked]);
+    return { ready, top, tree, inbox, landing: inbox ?? own.find((folder) => !folder.link && folder.path !== LIKED)?.path ?? SAVED, loose: (file) => !file.dir || file.dir === into };
+  }, [folders, order, out, dirs, files, links, scope, liked, ready]);
 }
 
-/** A folder with what is in it, however deep: how many files, and the last of them that is a picture. `dir`: its path among one's files. */
-export interface FolderTile extends OwnFolder { dir: string; n: number; cover?: OwnFile }
-/** The folders in `dir` ('': those that stand first), each with the last picture in it. */
-export function tilesIn(dir: string, { top, tree }: Folders, files: readonly OwnFile[]): FolderTile[] {
-  const tiles: Omit<FolderTile, 'cover'>[] = dir ? (tree.get(dir)?.kids ?? []).map((node) => ({ path: `${SAVED}/${node.dir}`, dir: node.dir, name: node.name, n: node.n }))
+/** One visible folder and the file count for its entire subtree. */
+export interface FolderTile extends OwnFolder { dir: string; n: number }
+export function tilesIn(dir: string, { top, tree }: Folders): FolderTile[] {
+  return dir ? (tree.get(dir)?.kids ?? []).map((node) => ({ path: `${SAVED}/${node.dir}`, dir: node.dir, name: node.name, n: node.n }))
     : top.map(({ path, name, node, own }) => ({ path, dir: node.dir, name, n: node.n, ...(own?.link ? { link: own.link } : {}) }));
-  const covers = coversOf(new Set(tiles.map((tile) => tile.dir)), files);
-  return tiles.map((tile) => { const cover = covers.get(tile.dir); return cover ? { ...tile, cover } : tile; });
 }
 /** The last picture in each of these folders, however deep: of one in another of them, that one's. */
 export function coversOf(dirs: ReadonlySet<string>, files: readonly OwnFile[]): ReadonlyMap<string, OwnFile> {

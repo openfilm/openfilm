@@ -1,11 +1,11 @@
 /**
- * 社区: the websites one goes to for pictures, films and references, in tabs as a browser has them, on the page itself,
- * between the folders and what is known of the one in front. A new tab shows the websites there are: one's own first, to
+ * 素材网站: the websites one goes to for pictures, films and references, in tabs as a browser has them, on the page itself,
+ * filling the space beside the folders. A new tab shows the websites there are: one's own first, to
  * add to, put in order and call something else, then those offered, by what one goes to them for. A picture pointed at on
  * a page has a button that puts it into the library (page-keep).
  */
 import * as React from 'react';
-import { ArrowLeft, ArrowRight, Copy, ExternalLink, Globe, Images, Import, LayoutGrid, LoaderCircle, Lock, Pencil, Pin, Plus, RotateCw, Search, SquarePlus, Trash2, X } from 'lucide-react';
+import { AppWindowMac, ArrowLeft, ArrowRight, ChevronDown, Copy, ExternalLink, Globe, Images, LoaderCircle, Lock, Pencil, Pin, Plus, RotateCw, Search, SquarePlus, Trash2, X } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
 import { studioHost, type HostSite } from '@/lib/host';
 import { FREE, SITES } from '@/lib/library-kinds';
@@ -14,6 +14,7 @@ import { useLibraryPlace } from '@/lib/library-place';
 import type { Asked } from '@/lib/library-search';
 import { ContextMenu, type ContextMenuEntry } from '../ContextMenu';
 import { Tooltip } from '../Tooltip';
+import { AssetMark } from './asset-marks';
 import { askCell } from './ask';
 import { useDesk } from './desk';
 import { Blank, Frame } from './Frame';
@@ -119,17 +120,36 @@ function Tabs() {
   const offers = useOffers();
   const host = studioHost!.sites!;
   const field = React.useRef<HTMLInputElement>(null);
+  const strip = React.useRef<HTMLDivElement>(null);
   const room = React.useRef<HTMLDivElement>(null);
   const [menu, setMenu] = React.useState<{ x: number; y: number; tab: HostSite } | null>(null);
   /* what is being typed, of the tab it is typed in; none: the page's address */
   const [draft, setDraft] = React.useState<{ of: string; text: string } | null>(null);
   const typed = draft?.of === front.id ? draft.text : null;
   const away = front.failed || front.crashed;
+  const busy = front.keeping === 'reading' || front.keeping === 'taking';
+  const choosing = front.keeping === 'asking';
   useSiteRoom(room, !front.blank && !away);
   const reach = React.useCallback(() => { requestAnimationFrame(() => { field.current?.focus(); field.current?.select(); }); }, []);
   React.useEffect(() => host.onAddress(reach), [host, reach]);
   React.useEffect(() => { setDraft((now) => (now && now.of !== front.id ? null : now)); }, [front.id]);
-  const fresh = () => { if (!front.blank && tabs.length < MOST_TABS) void host.act('new'); reach(); };
+  const fresh = () => {
+    // The initial blank tab is virtual until it has a neighbour.
+    if (!tabs.length) void host.act('new');
+    if (tabs.length < MOST_TABS) void host.act('new');
+    reach();
+  };
+  React.useLayoutEffect(() => {
+    strip.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [front.id, all.length]);
+  const turn = (event: React.KeyboardEvent<HTMLDivElement>, index: number) => {
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1
+      : event.key === 'ArrowLeft' ? (index + all.length - 1) % all.length : event.key === 'ArrowRight' ? (index + 1) % all.length : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    strip.current?.querySelectorAll<HTMLElement>('[role="tab"]')[next]?.focus();
+    if (next !== index) void host.act('select', all[next]!.id);
+  };
   const go = () => {
     const text = (typed ?? '').trim();
     if (!text) return;
@@ -159,19 +179,20 @@ function Tabs() {
   };
   return <>
     <header className={css.strip} data-site-tabs="">
-      <div role="tablist" aria-label={words('sites')}>
-        {all.map((tab) => (
+      <div ref={strip} role="tablist" aria-label={words('sites')} data-own-keys="">
+        {all.map((tab, index) => (
           <div key={tab.id} role="tab" className={css.tab} aria-selected={tab === front} data-site-tab={tab.id} title={nameOf(tab)}
+            aria-label={nameOf(tab)} tabIndex={tab === front ? 0 : -1} onKeyDown={event => turn(event, index)}
             onPointerDown={(event) => { if (event.button === 0 && tab !== front && !(event.target as Element).closest('button')) void host.act('select', tab.id); }}
             onAuxClick={(event) => { if (event.button === 1 && tab.id) void host.act('close', tab.id); }}
             onContextMenu={(event) => { event.preventDefault(); event.stopPropagation(); if (tab.id) setMenu({ x: event.clientX, y: event.clientY, tab }); }}>
             <TabMark tab={tab} />
             <span>{nameOf(tab)}</span>
-            {all.length > 1 || !tab.blank ? <button type="button" aria-label={words('tabClose')} data-site-tab-close="" onClick={() => void host.act('close', tab.id)}><X size={12} strokeWidth={2} aria-hidden /></button> : null}
+            {all.length > 1 || !tab.blank ? <button type="button" aria-label={words('tabClose')} title={words('tabClose')} tabIndex={tab === front ? 0 : -1} data-site-tab-close="" onClick={() => void host.act('close', tab.id)}><X size={14} strokeWidth={2.1} aria-hidden /></button> : null}
           </div>
         ))}
-        <Tooltip label={words('siteFresh')} side="bottom"><button type="button" className={css.fresh} aria-label={words('siteFresh')} disabled={tabs.length >= MOST_TABS} data-site-act="new" onClick={fresh}><Plus size={15} strokeWidth={1.8} aria-hidden /></button></Tooltip>
       </div>
+      <Tooltip label={words('siteFresh')} side="bottom"><button type="button" className={css.fresh} aria-label={words('siteFresh')} disabled={tabs.length >= MOST_TABS} data-site-act="new" onClick={fresh}><Plus size={18} strokeWidth={1.7} aria-hidden /></button></Tooltip>
     </header>
     <form className={css.bar} data-library-site={front.blank ? undefined : ''} onSubmit={(event) => { event.preventDefault(); go(); }}>
       {button(words('siteBack'), <ArrowLeft size={16} strokeWidth={1.7} aria-hidden />, () => void host.act('back'), { off: !front.back, id: 'back' })}
@@ -186,7 +207,11 @@ function Tabs() {
           onKeyDown={(event) => { if (event.nativeEvent.isComposing) { event.stopPropagation(); return; } if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setDraft(null); if (typed === null || !front.blank) event.currentTarget.blur(); } }} />
       </label>
       {button(words('siteOutside'), <ExternalLink size={15} strokeWidth={1.7} aria-hidden />, () => void host.act('outside'), { off: front.blank || away, id: 'outside' })}
-      <button type="button" className={css.keep} disabled={!front.keepable || Boolean(front.keeping)} data-site-act="keep" onClick={() => void host.act('keep')}>{front.keeping ? <LoaderCircle size={14} strokeWidth={1.8} aria-hidden /> : <Import size={14} strokeWidth={1.7} aria-hidden />}<span>{words('siteKeep')}</span></button>
+      {front.keepable && <button type="button" className={css.keep} disabled={busy} data-site-act="keep" onClick={() => void host.act('keep')}
+        aria-label={words('siteKeep')} title={words('siteKeep')} aria-haspopup="dialog" aria-expanded={choosing} aria-busy={busy}>
+        {busy ? <LoaderCircle size={16} strokeWidth={1.8} aria-hidden /> : <AssetMark name="library" size={16} />}
+        <span>{words('siteKeep')}<ChevronDown size={12} strokeWidth={1.8} aria-hidden /></span>
+      </button>}
     </form>
     <div ref={room} className={css.room} data-library-site-room="" data-blank={front.blank || undefined}>
       {front.blank ? <Websites typed={typed ?? ''} />
@@ -201,5 +226,5 @@ function TabMark({ tab }: { tab: HostSite }) {
   const known = useSiteOf(tab);
   if (tab.loading) return <i className={css.tabMark}><LoaderCircle size={13} strokeWidth={2.2} aria-hidden /></i>;
   if (tab.icon) return <i className={css.tabMark}><img src={tab.icon} alt="" draggable={false} /></i>;
-  return <i className={css.tabMark}>{known && !tab.blank ? <SiteMark site={known} size={16} /> : tab.blank ? <LayoutGrid size={13} strokeWidth={1.7} aria-hidden /> : <Globe size={14} strokeWidth={1.7} aria-hidden />}</i>;
+  return <i className={css.tabMark}>{known && !tab.blank ? <SiteMark site={known} size={16} /> : tab.blank ? <AppWindowMac size={16} strokeWidth={1.7} aria-hidden /> : <Globe size={15} strokeWidth={1.7} aria-hidden />}</i>;
 }

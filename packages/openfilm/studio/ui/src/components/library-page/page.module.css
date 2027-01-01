@@ -31,7 +31,7 @@
 /* 「 at the start of a heading stands in line with what is under it, without the empty half of its square */
 .ground :is(h1, h2) { text-spacing-trim: trim-start; }
 /* One line over all of it, in three parts as wide as what is under them: one's folders (FolderColumn), where there are
-   any, with what adds and the Community at its foot; the things, with where one is at the line's left and how they are
+   any, with stock sites and the Community at its foot; the things, with where one is at the line's left and how they are
    looked at and the search at its right; and what is known of them (Info), nothing else over it. The folders and what is known stand on a ground a little lighter than the
    things between them. No colour but the pictures': what is chosen is lighter. What floats over the things has their
    place (.said). */
@@ -46,16 +46,19 @@
   --info-w: var(--side-w);
   --ring: 0 0 0 2px var(--bg-panel), 0 0 0 4px color-mix(in srgb, var(--text) 94%, var(--bg-panel));
 }
-.page:not(:has([data-library-info])) { --info-w: 0px; }
+.page .column:not(:has([data-library-info])) { --info-w: 0px; }
 .column {
   --pad: 18px;
   --end: 14px;
   --find-w: 208px;
   /* the line over the things ends with them; where nothing is known of them, before the window's own buttons (Windows) */
-  --bar-end: max(var(--titlebar-right-x, 0px) + var(--end), calc(var(--info-w) + var(--pad)));
+  --bar-end: max(var(--titlebar-right-x, 0px) + var(--end), calc(var(--info-w) + var(--bar-inset, var(--pad))));
   position: relative; display: grid; grid-template: auto auto minmax(0, 1fr) / auto minmax(0, 1fr) auto; flex: 1; min-width: 0; min-height: 0;
 }
 [data-side-page-host]:not([data-docked]) .column { --tree-inset: 36px; }
+/* The toggle stays at the window edge. Only the other controls follow the panel boundary. */
+.column:has(> [data-library-info-toggle]) { --bar-inset: 10px; --end: calc(var(--bar-inset) + 28px + 4px); }
+.column:has(> .finder[hidden]) { --finder-gap: 0px; }
 
 .head {
   grid-area: 1 / 2 / 2 / 3;
@@ -65,7 +68,7 @@
   column-gap: 16px;
   min-width: 0;
   min-height: var(--file-top);
-  padding: 0 max(var(--pad), calc(var(--bar-end) + var(--corner-w, 0px) + var(--finder-w, 0px) + 12px - var(--info-w))) 0 var(--pad);
+  padding: 0 max(var(--bar-inset, var(--pad)), calc(var(--bar-end) + var(--corner-w, 0px) + var(--finder-w, 0px) + var(--finder-gap, 12px) - var(--info-w))) 0 var(--pad);
   -webkit-app-region: drag; app-region: drag;
 }
 .head :is(button, input, label, a), .finder > *, .corner > * { -webkit-app-region: no-drag; app-region: no-drag; }
@@ -93,6 +96,11 @@
 
 .corner { position: absolute; z-index: 4; top: 0; right: var(--bar-end); display: flex; align-items: center; height: var(--file-top); }
 .corner > button { margin-left: 8px; }
+.column > [data-library-info-toggle] {
+  position: absolute; z-index: 5; top: calc((var(--file-top) - 28px) / 2); right: calc(var(--titlebar-right-x, 0px) + var(--bar-inset));
+  -webkit-app-region: no-drag; app-region: no-drag; transition: color .12s, background-color .12s;
+}
+.column > [data-library-info-toggle][aria-expanded='true']:not(:hover) { background: var(--box); color: color-mix(in srgb, var(--text) 92%, transparent); }
 .finder { position: absolute; z-index: 5; top: 0; right: calc(var(--bar-end) + var(--corner-w, 0px)); display: flex; align-items: center; height: var(--file-top); pointer-events: none; }
 .finder[hidden] { display: none; }
 .finder > * { pointer-events: auto; }
@@ -155,6 +163,26 @@
 .quietButton[aria-pressed]:hover { background: none; color: var(--text); }
 .quietButton[aria-pressed='true'], .quietButton[aria-pressed='true']:hover { background: var(--bg-pressed); color: var(--text); font-weight: 500; }
 .small { height: 28px; padding: 0 10px; border-radius: 6px; }
+.publishTool { composes: button small full; padding-inline: 12px; }
+.column:has(.publishTool):has(> [data-library-column]) .head { flex-wrap: nowrap; }
+@container library-page (max-width: 940px) {
+  .column:has(.publishTool) { --find-w: clamp(92px, calc(100cqi - var(--folders-w, 0px) - 312px), 160px); --finder-gap: 6px; }
+  .column:has(.publishTool) .title { min-width: 0; }
+}
+.folderAdd { composes: button small; background: var(--bg-hover); font-size: 12.5px; }
+.folderAdd:is(:hover, [aria-expanded='true']) { background: var(--bg-pressed); }
+.column:has(.folderAdd, [data-board-add]) .head { flex-wrap: nowrap; }
+@container library-page (max-width: 940px) {
+  .column:has(.folderAdd) {
+    --finder-gap: 6px;
+    --find-w: clamp(66px, calc(100cqi - var(--folders-w, 0px) - var(--info-w) - 248px), 144px);
+  }
+  .column:has(.folderAdd) .head { column-gap: 6px; }
+  .column:has(.folderAdd) .title { min-width: 0; }
+  .folderAdd { width: 28px; padding: 0; }
+  .folderAdd > :is(span, svg:last-child) { display: none; }
+  .folderAdd > svg:first-child { width: 16px; height: 16px; }
+}
 .headAction { composes: button soft; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 @container library-page (max-width: 940px) { .headAction > span { display: none; } }
 [data-film-library] .headAction > span { display: none; }
@@ -290,6 +318,7 @@
 .sources button:hover { background: color-mix(in srgb, var(--text) 12%, transparent); }
 /* the plugins' own list, in this page's margins */
 .pane { --page-x: 0px; margin-top: 8px; }
+[data-tools-page] .pane { margin-top: 0; }
 /* The Library body scrolls here. An unconstrained WorkPage would trap the wheel without scrolling. */
 .pane > :global([data-plugin-page]) { overflow: visible; }
 /* files held over the page */
@@ -388,3 +417,63 @@
 [data-film-library] .pane > :global(.library-pane-body) { padding-top: 0; }
 [data-film-library] .pane :global([data-row-text]) kbd { display: none; }
 [data-film-library] .pane :global([data-row-text]) p { display: -webkit-box; overflow: hidden; font-size: 12px; line-height: 18px; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+
+/* Desktop tools share the same title bar and list geometry. */
+.page[data-tools-page] {
+  --file-top: 64px;
+  --tool-line: color-mix(in srgb, var(--text) 7%, transparent);
+  --tool-action: color-mix(in srgb, var(--text) 7.5%, transparent);
+  --tool-over: color-mix(in srgb, var(--text) 5%, transparent);
+  --tool-row: 68px;
+  --tool-icon: 36px;
+  --tool-gap: 14px;
+  --tool-inset: 10px;
+  --tool-type: 14px;
+  --tool-secondary: 12.5px;
+}
+[data-tools-page] .column { --pad: clamp(18px, 2.3cqi, 36px); }
+[data-tools-page] .titleText h1 { font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -.015em; }
+[data-tools-page] .howMany { color: var(--text-muted); font-size: 12.5px; }
+[data-tools-page] .titleText h1 + .howMany { margin-top: 2px; }
+[data-tools-page] .find { height: 32px; padding-inline: 10px 7px; gap: 8px; border-radius: 8px; background: var(--row-hover); }
+[data-tools-page] .find:not(:focus-within) { box-shadow: inset 0 0 0 1px var(--tool-line); }
+[data-tools-page] .find:focus-within { background: var(--well-deep); }
+[data-tools-page] .corner > button { height: 32px; border-radius: 8px; gap: 7px; }
+[data-tools-page] .head:not(:has(~ [data-voice-filters])) { box-shadow: inset 0 -1px var(--tool-line); }
+.page[data-tools-page] .body { padding-top: 6px; }
+/* Inset dividers align with the text across apps, voices and connectors. */
+[data-tools-page] :is([data-library-service], [data-voice-row], [data-installed-tools] [data-row-id], [data-installed-tools] [data-bench-tile]) {
+  position: relative;
+  transition: background-color 120ms;
+}
+[data-tools-page] :is([data-library-service], [data-voice-row], [data-installed-tools] [data-row-id], [data-installed-tools] [data-bench-tile]):not(:first-child)::before {
+  content: '';
+  position: absolute;
+  inset: 0 var(--tool-inset) auto calc(var(--tool-inset) + var(--tool-icon) + var(--tool-gap));
+  height: 1px;
+  background: var(--tool-line);
+  pointer-events: none;
+}
+@container library-page (width <= 880px) {
+  .page[data-tools-page] .column { --pad: 14px; --tool-inset: 6px; --tool-row: 62px; --tool-gap: 11px; }
+  [data-tools-page] .titleText h1 { font-size: 16px; }
+}
+
+/* When the second column folds away, its tabs use a separate row under the search and actions. */
+[data-tools-page] .head:has(.chips:not(:empty)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding-right: var(--pad);
+}
+[data-tools-page] .head:has(.chips:not(:empty)) .title {
+  margin-right: calc(var(--corner-w, 0px) + var(--finder-w, 0px) + var(--finder-gap, 12px) + var(--titlebar-right-x, 0px));
+  min-width: 0;
+  overflow: hidden;
+}
+[data-tools-page] .head .chips:not(:empty) {
+  grid-row: 2;
+  margin: -2px -8px 0 -4px;
+  gap: 4px;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
