@@ -110,3 +110,34 @@ test('both formats’ color tables agree on the six marker colors', () => {
   const [blue0, green0, blue1] = markerColorRgb.blue;
   assert.deepEqual(xmemlMarkerColor('chartreuse'), { red: blue0, green: green0, blue: blue1, alpha: 255 });
 });
+
+test('baked audio trims are checked on the film clock before either edge is rounded to a frame', () => {
+  const markers = (times) => times.map(t => ({ id: String(t), t, clip: 'voice', color: 'blue' }));
+  for (const fps of [23.976, 30, 59.94]) for (const reverse of [false, true]) {
+    const timeline = plan({ fps, footage: 'render' }, [], [{ ...sound, speed: 10, from: 1, to: 5, reverse }]);
+    // Five source milliseconds are half a film millisecond at 10×, the tolerance of a marker stored in ms.
+    const placed = placeMarkers(markers([.9, .994, .995, 5.005, 5.006, 5.1]), timeline);
+    assert.equal(placed.dropped, 4);
+    assert.deepEqual(placed.clips.map(m => m.id), ['0.995', '5.005']);
+    const end = timeline.audio[0].clips[0].out;
+    assert.deepEqual(placed.clips.map(m => m.frame), reverse ? [end, 0] : [0, end]);
+  }
+  // Rounding the two sequence edges separately can lengthen or shorten the encoded WAV by almost a frame.
+  const segment = (at, to) => plan({ footage: 'render' }, [], [{ ...sound, at, to, from: 1, speed: 2 }]);
+  const longer = segment(.015, 4.01);
+  assert.equal(longer.audio[0].clips[0].out, 46);
+  assert.equal(placeMarkers(markers([4.03]), longer).dropped, 1, 'no marker in the added tail');
+  const shorter = segment(.02, 4.052);
+  assert.equal(shorter.audio[0].clips[0].out, 45);
+  assert.deepEqual(placeMarkers(markers([4.05]), shorter).clips.map(m => m.frame), [45], 'keep the authored endpoint inside the WAV');
+});
+
+test('a full extracted audio stream retains its source clock and trim', () => {
+  const clip = { ...sound, from: 1, to: 5, speed: 2, extracted: 'Track 2', facts: { ...sound.facts, hasVideo: false } };
+  const timeline = plan({ footage: 'source' }, [], [clip]);
+  const markers = [{ id: 'm', t: 1.5, clip: 'voice', color: 'blue' }];
+  const audio = otioDocument(timeline, { markers }).tracks.children[0].children[0];
+  assert.equal(audio.source_range.start_time.value, 30);
+  assert.equal(audio.effects[0].time_scalar, 2);
+  assert.equal(audio.markers[0].marked_range.start_time.value, 15);
+});

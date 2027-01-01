@@ -11,7 +11,7 @@
  *   · a source-backed file (`link`, `copy`, a whole-file `transcode`, a stem): `domain: 'source'`, its frames counted
  *     on the plan's clock — the one the clip's `in`/`out` are counted in — which a writer whose file has a rate of its
  *     own (`file.nativeRate`) turns into that file's frames, as `fileXml` and xmeml's `sourceFrame` do;
- *   · a baked file (a `render`, a `raster`, or a `transcode` cut to a `segment`, where `clip.in` is 0 and the file's
+ *   · a baked file (a `render`, a `raster`, a processed WAV or a `transcode` cut to a `segment`, where `clip.in` is 0 and the file's
  *     frames are sequence frames): `domain: 'sequence'`, its frames from the clip's first, along the baked timing.
  * One marker lands on every instance of its clip: a rendered picture plus the `… original` plate under it, and every
  * piece a thinned draft page was split into. A marker whose clip is in the plan but lies outside the part of the file
@@ -65,17 +65,22 @@ const clockOf = (file) => (['link', 'copy', 'remux', 'stem'].includes(file.job.k
 
 /** Where a marker's clip-file seconds land on one clip, and which clock they are on. A source-backed file counts the
  * sequence's frames — what its clip's `in`/`out` are counted in; a writer whose file has a rate of its own converts
- * them, as `fileXml` does (`nle.mjs`, otio.mjs). A baked sound plays its WAV at 1× from zero, so the segment
- * is what tells us when the marker's second of the original recording is heard.
+ * them, as `fileXml` does (`nle.mjs`, otio.mjs). A baked sound plays its WAV at 1× from zero. Its original
+ * timing tells us whether the marked second is heard and where, before either edge is rounded to a frame.
  * @param {Marker} marker @param {NleClip} clip @param {NleFile} file @param {NleRate} rate */
 const onClip = (marker, clip, file, rate) => {
-  const domain = clockOf(file);
-  if (file.job.kind === 'transcode' && file.job.segment) {
-    const { from, to, speed, curve, reverse } = file.job.segment;
+  const timing = clip.bakedFrom ?? (file.job.kind === 'transcode' ? file.job.segment : undefined);
+  if (timing) {
+    const { from, to, speed, curve, reverse } = timing;
     const clock = curve ? curveClock(curve, from, to, speed) : undefined;
     const local = filmSecondOf({ from, to, speed, clock }, marker.t, reverse);
-    return { frame: Math.round(local * rate.fps), domain };
+    // Like clipMarkerMs and film markers, allow half a millisecond on the film clock, plus floating-point error.
+    const epsilon = 0.0005 + 1e-10;
+    if (local < -epsilon || local > (to - from) / speed + epsilon) return null;
+    const frame = Math.max(0, Math.min(clip.out, Math.round(local * rate.fps)));
+    return { frame, domain: /** @type {const} */ ('sequence') };
   }
+  const domain = clockOf(file);
   const speed = domain === 'source' ? 1 : clip.speed ?? 1;
   return { frame: Math.round(marker.t * rate.fps / speed), domain };
 };
@@ -126,7 +131,9 @@ export function placeMarkers(markers, plan, rate = plan.rate) {
     for (const { clip, file, video, track } of found) {
       const speed = clip.speed ?? 1;
       if (!file) continue;
-      const { frame, domain } = onClip(m, clip, file, rate);
+      const atClip = onClip(m, clip, file, rate);
+      if (!atClip) continue;
+      const { frame, domain } = atClip;
       // Rounding the marker on the sequence clock first can move it before a linked clip's trim.
       const native = domain === 'source' && file.sourceDuration && file.nativeRate ? file.nativeRate.fps : undefined;
       const point = native ? Math.round(m.t * native) : frame;
