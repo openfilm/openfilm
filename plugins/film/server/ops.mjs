@@ -7,6 +7,7 @@
 import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, dissolveClocks, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
+import { COMPOUND_PEERS, compoundFolder } from './compound.mjs';
 
 /** @typedef {{ src: string, id: string, attrs?: Record<string, string>, [field: string]: unknown }} Clip */
 /** @typedef {{ src: string, kind?: 'captions' | 'subtitles', srclang?: string, label?: string }} TrackCaptions */
@@ -164,6 +165,10 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
         const id =typeof source.id === 'string' && source.id && !taken.includes(source.id) ? source.id : clipIdFor(source.src, taken);
         /** @type {Clip} */
         const clip = { ...source, id };
+        // Both same-film and clipboard copies arrive without an ID. Undo restores the original ID and its partners.
+        if (!source.id && (source.attrs?.[COMPOUND_PEERS] != null || compoundFolder(source.src))) {
+          clip.attrs = { ...clip.attrs, [COMPOUND_PEERS]: '[]' };
+        }
         /* a copy's link: a new one for copies pasted together, none for one alone (or it would move the original's) */
         if (op.link !== undefined) setField(clip, 'link', op.link);
         if (op.at != null) {

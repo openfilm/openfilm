@@ -209,6 +209,26 @@ try {
   await until('the page to come back', async () => (await viewOf())?.visible);
   check('the page is drawn in the workbench\'s room, and steps aside while anything of Studio\'s lies over it');
 
+  /* A split layout positions Cut's panels individually. Browser still needs the entire area beside the chat. */
+  await workbenchTab('cut').click();
+  await studio.locator('[data-layout-trigger]').click();
+  await studio.locator('[data-layout-preset="vertical"]').click();
+  await studio.keyboard.press('Escape');
+  const split = studio.locator('[data-workspace-seam]').first();
+  await split.waitFor();
+  await workbenchTab('browser').click();
+  await bench.waitFor();
+  assert.deepEqual(await bench.locator('.room').boundingBox(), room);
+  await until('the page beside the chat after switching from a split layout', async () => (await viewOf())?.visible);
+  assert.deepEqual(await viewOf(), placed);
+  await field.click();
+  await field.press('Escape');
+  await workbenchTab('cut').click();
+  await split.waitFor();
+  await workbenchTab('browser').click();
+  await until('the page after returning to Browser', async () => (await viewOf())?.visible);
+  check('Browser keeps its toolbar and web page beside the chat while Cut keeps its splits');
+
   /* Hold the native menu open across a paint, long enough for an overlapping Studio menu to hide the page. */
   await app.evaluate(({ Menu }) => {
     const popup = Menu.prototype.popup;

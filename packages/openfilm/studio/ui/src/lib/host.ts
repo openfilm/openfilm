@@ -114,8 +114,8 @@ export interface HostConnector {
   open?: true;
   /** an app's own server on this computer, answering while the app is open (Figma's) */
   here?: true;
-  /** with `error`, what kind it is: the service would not let OpenFilm sign in, or the app here does not answer */
-  turnedAway?: true; away?: true;
+  /** With `error`: registration refused, local app offline, or HTTP 5xx during remote initialization. */
+  turnedAway?: true; away?: true; unavailableStatus?: number;
 }
 
 /** One value a connector asks the person for (openfilm/user-config): its words in each language, where to get it. */
@@ -125,7 +125,7 @@ export interface HostConnectorAsk {
 
 /** What connecting a connector came to: a key it needs (`needsKey`, with what it asks) is asked of the person on its page. */
 export type HostConnectResult = { ok: true }
-  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; turnedAway?: true; away?: true; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
+  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; turnedAway?: true; away?: true; unavailableStatus?: number; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
 
 /**
  * One the desktop app read before adding it to the person's own (apps/desktop/src/skills-ipc.mjs), from an address or

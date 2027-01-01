@@ -77,11 +77,12 @@ import { applicationAccess, targetError, targetTools } from './connector-target.
  * @typedef {{ name: string } & import('openfilm/user-config').Ask} ConnectorAsk
  * @typedef {{ id: string, connected: boolean, signingIn: boolean, expired: boolean, error?: string, download?: string,
  *   server?: string, tools: ConnectorTool[], connectedAt?: number, local?: true, version?: string, running?: boolean,
- *   key?: true, asks?: ConnectorAsk[], open?: true, here?: true, turnedAway?: true, away?: true }} ConnectorState
+ *   key?: true, asks?: ConnectorAsk[], open?: true, here?: true, turnedAway?: true, away?: true, unavailableStatus?: number }} ConnectorState
  *   `download`: where to get what a local one lacks; `version`: its app's; `running`: its program, now; `key`: one
  *   connected by what the person puts in (`asks`), not a sign-in; `open`: one that asks for no sign-in (connected
  *   without one; before it is, as its plugin says); `here`: an app's own server on this computer; with `error`, what
- *   kind it is: `turnedAway` (the service would not register OpenFilm), `away` (the app does not answer)
+ *   kind it is: `turnedAway` (the service would not register OpenFilm), `away` (the app does not answer),
+ *   `unavailableStatus` (the HTTP 5xx status from MCP initialization)
  */
 
 /* how long the browser's answer is waited for */
@@ -228,7 +229,7 @@ export function createConnectors(o) {
   const signing = new Map();
   /** Invalidate requests on disconnect or replacement, even if the old service answers later. @type {Map<string, AbortController>} */
   const sessions = new Map();
-  /** @type {Map<string, { error: string, download?: string, turnedAway?: true, away?: true }>} the last sign-in's failure, by connector */
+  /** @type {Map<string, { error: string, download?: string, turnedAway?: true, away?: true, unavailableStatus?: number }>} the last sign-in's failure, by connector */
   const failed = new Map();
   /** @type {Map<string, Promise<string | null>>} a refresh under way, shared by the requests waiting for it */
   const refreshing = new Map();
@@ -941,7 +942,7 @@ export function createConnectors(o) {
      * ask them. One whose service did not register OpenFilm is signed in to by its document when the service reads one,
      * else the service has turned it away (`turnedAway`).
      * @param {string} id @param {{ values?: unknown }} [given]
-     * @returns {Promise<{ ok: true } | { ok: false, error: string, cancelled?: boolean, refused?: true, turnedAway?: true, away?: true, needsKey?: true, title?: string, asks?: ConnectorAsk[] }>}
+     * @returns {Promise<{ ok: true } | { ok: false, error: string, cancelled?: boolean, refused?: true, turnedAway?: true, away?: true, unavailableStatus?: number, needsKey?: true, title?: string, asks?: ConnectorAsk[] }>}
      */
     async connect(id, given = {}) {
       const abort = begin(id);
@@ -979,7 +980,13 @@ export function createConnectors(o) {
         abort.signal.throwIfAborted();
         if (!info?.authorizationServerMetadata && !info?.resourceMetadata) {
           if (!status) throw new Error(`Could not reach ${def.title ?? id} at its MCP address. Check your connection and try again.`);
-          if (status === 404 || status === 429 || status >= 500) throw new Error(`${def.title ?? id} answered HTTP ${status} at its MCP address. Try again later or check the address.`);
+          if (status >= 500) {
+            const failure = { error: `${title} is temporarily unavailable (HTTP ${status}). Try again later.`, unavailableStatus: status };
+            failed.set(id, failure);
+            log(`connector ${id}: sign-in failed (${failure.error})`);
+            return { ok: false, ...failure };
+          }
+          if (status === 404 || status === 429) throw new Error(`${title} answered HTTP ${status} at its MCP address. Try again later or check the address.`);
           /* none named: a server that answers without a sign-in is connected as it is */
           const offered = await toolsOf(def, null, abort.signal).catch(() => null);
           if (abort.signal.aborted) throw new Error('cancelled');

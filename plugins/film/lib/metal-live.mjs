@@ -80,6 +80,9 @@ export async function pageStream(live, { signal, timeoutMs, alive }) {
           none() { say('-', -1); },
         });
       } catch (error) {
+        // The overlay wraps errors from its frame sink. Preserve the original
+        // encoder exit so it cannot be mistaken for an unsupported HTML page.
+        if (over && error instanceof Error && error.cause === over) throw over;
         if (error !== over) live.error = error;
         throw error;
       }

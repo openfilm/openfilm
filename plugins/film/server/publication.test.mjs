@@ -5,12 +5,14 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { chainOf } from 'openfilm/kernel/color/chain';
+import { addLinkedPlaces, changeMediaReferences } from 'openfilm/kernel/media-links';
 import { publicationPlan } from './publication.mjs';
 import { filmParts, filmShareable } from './community-film.mjs';
+import { inspectPages } from './remix-check.mjs';
 import { readFilmFile } from '../lib/film-doc.mjs';
 
 /** A project with a timeline of its own in it (`timelines/Cut`), `files` written from the project's folder. */
@@ -72,3 +74,46 @@ test('a film whose colour file is gone is not shared grey: Publish names the fil
   writeFileSync(join(root, '../../looks/shot-a~2.ctf'), 'back');
   assert.equal((await filmShareable(root, 3, null, true)).problem, undefined);
 });
+
+for (const kind of ['symlink', 'metadata']) {
+  test(`a shared timeline takes only the sound it uses from the enclosing project's approved ${kind} folder`, async (t) => {
+    const scratch = mkdtempSync(join(tmpdir(), 'of-sounds-'));
+    const home = process.env.OPENFILM_HOME;
+    t.after(() => {
+      if (home === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = home;
+      rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+    });
+    process.env.OPENFILM_HOME = join(scratch, 'home');
+    const sounds = join(scratch, 'sounds'), name = 'assets/音效库', file = '【拟声】/相机/Camera Click 01.wav';
+    mkdirSync(dirname(join(sounds, file)), { recursive: true });
+    writeFileSync(join(sounds, file), 'click');
+    writeFileSync(join(sounds, dirname(file), 'unused.wav'), 'unused');
+    const from = '../../' + name + '/' + file;
+    const original = film(`  <audio id="click" src="${from}#t=0,1"></audio>\n`);
+    const root = timeline(t, { 'timelines/Cut/film.html': original }), outer = join(root, '../..');
+    if (kind === 'symlink') symlinkSync(sounds, join(outer, name), process.platform === 'win32' ? 'junction' : 'dir');
+    else changeMediaReferences(outer, () => [{ name, to: realpathSync.native(sounds), directory: true, added: Date.now() }]);
+
+    const check = { state: 'done', ...await inspectPages(root, '') };
+    const denied = await filmShareable(root, 1, check, true);
+    assert.deepEqual([denied.problem, denied.file], ['remix-outside', from]);
+    addLinkedPlaces([sounds]);
+    assert.equal((await filmShareable(root, 1, check, true)).problem, undefined);
+    const plan = await publicationPlan(root);
+    const { parts } = await filmParts(root, [], plan);
+    const to = 'linked/' + name + '/' + file;
+    assert.deepEqual(parts.edit.map(f => f.name).sort(), ['film.html', to]);
+    assert.deepEqual(parts.media, []);
+    const copy = join(scratch, 'copy');
+    await plan.copy(copy, parts.edit, new AbortController().signal);
+    assert.equal(readFileSync(join(copy, to), 'utf8'), 'click');
+    const packedFilm = readFilmFile(readFileSync(join(copy, 'film.html'), 'utf8')).value;
+    assert.equal(packedFilm.tracks[0].clips[0].src, to);
+    assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), original);
+
+    // A plan cannot keep an external source readable after its local permission goes away.
+    rmSync(join(process.env.OPENFILM_HOME, 'links.json'));
+    await assert.rejects(plan.copy(join(scratch, 'denied'), parts.edit, new AbortController().signal),
+      { status: 422, extra: { code: 'remix-outside', item: to } });
+  });
+}

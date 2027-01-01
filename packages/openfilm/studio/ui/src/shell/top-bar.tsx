@@ -161,7 +161,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   const history = useHistoryWindow(projectId, { available: shownPlugin?.history === true && !picking, projectName: title, onError: toast.showError, className: TOP_BTN });
   /* a plugin whose surface takes the panes' place whole (the Browser): the panes laid out are hidden under it, so the
      bar has neither their layout menu nor the buttons of the workbenches among them (Cut's export), only its own */
-  const whole = frame.surface != null && frame.surfaceArrangement == null ? frame.surface : null;
+  const whole = frame.wholeSurface;
   /* in Chat (lib/app-mode), and in Studio while what Chat shows is shown, the bar has its help, full screen and what that workbench
      puts there (its own tools, PluginTools), alike in both: nothing of an editor kept under it, no layout, versions or settings */
   const { inChat } = frame;

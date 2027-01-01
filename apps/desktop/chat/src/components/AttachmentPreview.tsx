@@ -186,7 +186,6 @@ function ImageViewer({ item, onClose }: { item: AttachmentPreviewItem; onClose: 
   closeRef.current = onClose;
   const menuRef = React.useRef(menu);
   menuRef.current = menu;
-  const top = previewTop(navigator.platform);
   React.useEffect(() => {
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     /* the picture takes the keys, so its menu key opens its menu */
@@ -237,6 +236,7 @@ function ImageViewer({ item, onClose }: { item: AttachmentPreviewItem; onClose: 
   };
 
   if (typeof document === 'undefined') return null;
+  const top = previewTop();
   return createPortal(
     <div ref={box} tabIndex={-1} role="dialog" aria-modal="true" aria-label={item.name}
       className="fixed inset-0 z-[10100] flex flex-col items-center justify-center gap-3 bg-black/75 outline-none"
@@ -249,7 +249,7 @@ function ImageViewer({ item, onClose }: { item: AttachmentPreviewItem; onClose: 
       onContextMenu={(event) => { event.preventDefault(); setMenu(null); }}>
       <button type="button" onClick={onClose} aria-label={t('assets.close')}
         className="absolute right-4 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-black/40 text-white/80 transition hover:bg-black/60 hover:text-white"
-        /* below the window's own buttons, which Windows draws over the top right (preview-top) */
+        /* below the window controls over the top right (preview-top) */
         style={{ top }}>
         <X size={16} />
       </button>

@@ -17,10 +17,12 @@ type Framing = { frame?: FilmFrameId; fill?: FilmFrameFill; burnSubtitles?: bool
  */
 export type NleAlpha = 'auto' | 'png' | 'prores' | 'prores4444';
 
+export type EncoderMode = 'auto' | 'apple-only' | 'software';
+
 export type ExportRequest = { range?: [number, number]; ranges?: [number, number][]; label?: string; name?: string } & (
-  /* `bitrate`: the picture's bits a second, held on the processor, in place of `quality` (a delivery's rate or size);
+  /* `bitrate`: the picture's bits a second, on average, in place of `quality` (a delivery's rate or size);
      `maxrate`: its peaks (a size's are held to its bitrate) */
-  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
+  | (Framing & { kind: 'video'; codec: ExportVideoCodec; hdr?: 'hlg'; hardware?: boolean; encoderMode?: EncoderMode; shortEdge?: number; fps: number; quality?: ExportQuality; bitrate?: number; maxrate?: number; audio: boolean;
     clip?: string; scale?: number; preset?: string; sidecar?: 'srt' | 'vtt' | 'txt'; timecodes?: boolean; sidecarTracks?: 'visible'; loudness?: number;
     /** a cover of the film (`covers/<name>`) drawn as the first frame (h264 and hevc) */
     cover?: string })
@@ -87,6 +89,8 @@ export interface ExportJob {
   rate: number;
   etaMs: number | null;
   encoder: string | null;
+  composition?: string;
+  encoderReason?: string;
   /** Absolute paths of the files made (one, or the mix and its stems). */
   outputs: string[];
   bytes: number | null;
@@ -135,6 +139,9 @@ export interface ExportJob {
 
 /** What this machine's ffmpeg encodes, for the choices that depend on it. */
 export interface ExportCapabilities {
+  appleHardwareOnly?: boolean;
+  appleH264?: boolean;
+  appleHevc?: boolean;
   h264: boolean;
   /** Quality-based H.264 delivery on this machine can choose VideoToolbox. */
   h264VideoToolbox?: boolean;
@@ -151,6 +158,16 @@ export interface ExportCapabilities {
   /** ProRes encoded by the Mac's media engine, not by ffmpeg's prores_ks */
   proresChip: boolean;
   mp3: boolean;
+}
+
+// A saved strict request must stay strict even after a preset or machine change.
+export function appleEncoderIssue(can: ExportCapabilities | null, codec: ExportVideoCodec,
+  target: 'bitrate' | 'size' | null, cover: boolean) {
+  if (!can?.appleHardwareOnly) return 'appleUnavailable';
+  const supported = codec === 'h264' ? can.h264 && can.appleH264 !== false : codec === 'hevc' && can.hevc && can.appleHevc !== false;
+  if (!supported) return 'appleUnavailable';
+  if (target === 'size' || cover) return 'appleLimits';
+  return null;
 }
 
 const endpoint = (projectId: string) => `/api/plugins/film/projects/${encodeURIComponent(projectId)}/exports`;
@@ -179,7 +196,11 @@ export function exportSettings(projectId: string, signal: AbortSignal): Promise<
   return call(`${endpoint(projectId)}?view=settings`, { signal, cache: 'no-store' });
 }
 
-export function exportCaptions(projectId: string, signal: AbortSignal): Promise<{ subtitles: number; captionTracks: boolean }> {
+export function exportCaptions(projectId: string, signal: AbortSignal): Promise<{
+  subtitles: number | null;
+  captionTracks: boolean;
+  captionSourceFailure?: ExportJob['captionSourceFailure'];
+}> {
   return call(`${endpoint(projectId)}?view=captions`, { signal, cache: 'no-store' });
 }
 

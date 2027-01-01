@@ -10,7 +10,7 @@
 import type * as React from 'react';
 import {
   BringToFront, ClipboardPaste, Copy as CopyIcon, CopyPlus, CornerLeftUp, Crop as CropIcon, Download, Eye, EyeOff, HardDriveUpload,
-  ImageIcon, ImageUp, Layers, Lock, RotateCcw, Scissors, SendToBack, SquareDashed, Trash2, Type as TypeIcon, Unlock,
+  FolderOpen, ImageIcon, ImageUp, Layers, Lock, RotateCcw, Scissors, Search, SendToBack, SquareDashed, Trash2, Type as TypeIcon, Unlock,
 } from 'lucide-react';
 
 import type { ContextMenuEntry } from 'openfilm/studio/ui';
@@ -54,6 +54,8 @@ export interface StageMenuContext {
 
 /** A whole clip's actions: the editor's (the timeline runs the same ones), for the clip at `clipLoc`. */
 export interface StageClipActions {
+  /** A still selected as a whole clip. */
+  source?(clipLoc: string): SourceActions | null;
   /** Whether the clip's track is locked: nothing that changes the clip runs, as on the timeline. */
   isLocked(clipLoc: string): boolean;
   /** Whether the playhead is over the clip (Split cuts there). */
@@ -96,8 +98,22 @@ export interface StageMenuActions {
   picture?: StagePictureActions;
 }
 
-/** Replacing the picture a layer draws (an <img>, a box painted with one image): written as the clip's override. */
+/** Finding a file leaves the current selection in the editor in place. */
+export interface SourceActions {
+  inMedia?: () => void;
+  inFiles?: () => void;
+}
+
+export function sourceEntries(source: SourceActions, t: T): ContextMenuEntry[] {
+  return [
+    { id: 'show-in-media', label: t('plugin.cut.timeline.menuShowInMedia'), icon: <Search size={14} />, disabled: !source.inMedia, hint: t('plugin.cut.timeline.menuNoFile'), onSelect: source.inMedia },
+    { id: 'show-in-files', label: t('projects.revealFolder'), icon: <FolderOpen size={14} />, disabled: !source.inFiles, hint: t(source.inMedia ? 'resourceCenter.sourceOffline' : 'plugin.cut.timeline.menuNoFile'), onSelect: source.inFiles },
+  ];
+}
+
+/** Finding or replacing the picture a layer draws (an <img>, a box painted with one image). */
 export interface StagePictureActions {
+  source?(src: string): SourceActions | null;
   /** The project's pictures, by their place in the project, each with where its thumbnail is read from. */
   pictures(): Array<{ path: string; name: string; url?: string }>;
   /** One from this computer, brought into the project: its place there (null: none picked). */
@@ -240,6 +256,11 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
       onSelect: () => clip.paste(clipLoc),
     });
     m.push({ id: 'duplicate', label: t('plugin.cut.stageMenu.duplicate'), icon: <CopyPlus size={14} />, disabled: trackLocked, hint: lockedHint, onSelect: () => clip.duplicate(clipLoc) });
+    const source = clip.source?.(clipLoc);
+    if (source) {
+      m.sep();
+      for (const entry of sourceEntries(source, t)) m.push(entry);
+    }
     m.sep();
     if (ctx.crop) m.push({ id: 'crop', label: t('plugin.cut.stageMenu.crop'), icon: <CropIcon size={14} />, shortcut: 'C', disabled: trackLocked, hint: lockedHint, onSelect: ctx.crop });
     if (ctx.mask) m.push({ id: 'mask', label: t('plugin.cut.stageMenu.mask'), icon: <SquareDashed size={14} />, disabled: trackLocked, hint: lockedHint, submenu: ctx.mask });
@@ -267,6 +288,8 @@ export function stageMenu(el: StageElement, ctx: StageMenuContext, actions: Stag
   }
   if (el.picture && actions.picture) {
     m.push({ id: 'replace-picture', label: t('plugin.cut.stageMenu.replacePicture'), icon: <ImageUp size={14} />, disabled: locked, hint: t('plugin.cut.stageMenu.lockedHint'), submenu: replacePictureEntries(el, actions.picture, t) });
+    const source = actions.picture.source?.(el.picture.src);
+    if (source) for (const entry of sourceEntries(source, t)) m.push(entry);
   }
   m.sep();
   /* restacking writes z-index overrides where the layer meets what it overlaps (stage.js arrange), in one write; the

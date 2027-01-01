@@ -22,7 +22,7 @@ test('the default tools alternate available skills and connectors with their own
   const connectors = usedConnectors();
   assert.deepEqual(tools, [
     'scene:follow-video', 'connector:blender', 'scene:footage-to-film', 'connector:notion',
-    'scene:package-talk', 'connector:davinci-resolve', 'scene:clean-talk', 'connector:unsplash',
+    'scene:package-talk', 'connector:davinci-resolve', 'scene:clean-talk', 'connector:shutterstock',
     'scene:add-captions', 'connector:figma', 'scene:make-shorter', 'connector:feishu',
     'scene:product-ad', 'connector:libtv', 'scene:translate-video', 'connector:jianying',
   ]);

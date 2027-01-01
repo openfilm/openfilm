@@ -1225,6 +1225,8 @@ export const en = {
     connectorReconnect: "Reconnect",
     connectorExpired: "Your sign-in to {name} has run out: Reconnect to sign in once more.",
     connectorFailed: "Not connected: {why}",
+    connectorUnavailable: "The {name} connector is temporarily unavailable (HTTP {status}). Try again later.",
+    connectorUnsplashWeb: "Find photos on the Unsplash website",
     connectorTurnedAway: "{name} does not let OpenFilm sign in for now. Nothing on your side needs fixing.",
     connectorAway: "{name} is not answering on this computer. Open {name}, turn on its MCP server, then connect again.",
     connectorDesktopOnly: "Connectors are connected in the OpenFilm desktop app.",

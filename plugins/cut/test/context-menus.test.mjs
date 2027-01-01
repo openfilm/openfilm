@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml } from '@openfilm/film';
+import { bringIn } from 'openfilm/kernel/server/files';
 import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 
@@ -23,14 +24,30 @@ test('a click only selects; a right click gives the whole menu, Reference first,
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Menus');
     await mkdir(join(root, 'assets'), { recursive: true });
+    const photo = 'assets/Scenes/照片 1.svg';
+    const svg = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="80" height="50"><rect width="80" height="50" fill="${color}"/></svg>`;
+    await writeFile(join(root, 'assets', '照片 1.svg'), svg('red'));
+    const scenes = join(scratch, 'Scenes');
+    await mkdir(scenes);
+    await writeFile(join(scenes, '照片 1.svg'), svg('blue'));
+    await bringIn(root, 'assets', [scenes], 'link');
+    /* A background outside assets/, beyond the first batch of tiles. */
+    await mkdir(join(root, 'photos'));
+    await Promise.all(Array.from({ length: 165 }, (_, i) => writeFile(join(root, 'photos', `${i}.txt`), '')));
+    await writeFile(join(root, 'photos', 'wall.svg'), svg('green'));
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=320x180:rate=25:duration=4', '-f', 'lavfi', '-i', 'sine=frequency=220:duration=4', '-shortest', '-pix_fmt', 'yuv420p', join(root, 'assets', 'clip.mp4')]);
     await writeFile(join(root, 'card.html'), `<!doctype html><body style="margin:0">
   <h1 id="title" style="position:absolute;left:20px;top:15px;margin:0;font:700 24px sans-serif;color:#fff">Every parcel</h1>
   <p id="sub" style="position:absolute;left:20px;top:60px;margin:0;font:14px sans-serif;color:#fff">Arrives on time</p>
+  <img id="photo" src="assets/照片 1.svg" style="position:absolute;left:20px;top:100px;width:80px;height:50px">
+  <div id="wall" style="position:absolute;left:130px;top:100px;width:80px;height:50px;background:url(photos/wall.svg?v=2)"></div>
 <script>window.film={duration:4,frame(){}}</script></body>`);
     await writeFile(join(root, 'film.html'), filmHtml({
       stage: { w: 320, h: 180 },
-      tracks: [{ clips: [{ id: 'card', src: 'card.html', time: [0, 4] }] }, { clips: [{ id: 'clip', src: 'assets/clip.mp4', time: [0, 4] }] }],
+      tracks: [
+        { clips: [{ id: 'card', src: 'card.html', time: [0, 4], overrides: [{ at: '#photo', style: { content: `url("${photo}")` } }] }] },
+        { clips: [{ id: 'clip', src: 'assets/clip.mp4', time: [0, 4] }] },
+      ],
     }));
     const project = await openProject(root);
     studio = await startStudio({ port: 0, openBrowser: () => {} });
@@ -104,6 +121,7 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     const layersMenu = await menu();
     assert.deepEqual(layersMenu.slice(0, 2), [`refer|Reference in chat${REFER_KEYS}`, '-']);
     for (const id of ['edit-text', 'front', 'hide', 'lock', 'reset', 'copy-layers', 'delete']) assert.ok(layersMenu.some((row) => row.startsWith(`${id}|`)), id);
+    assert.ok(!layersMenu.some((row) => /^show-in-(media|files)\|/.test(row)), 'a text layer has no picture to reveal');
     assert.equal(await row.getAttribute('aria-selected'), 'true');
     /* a press anywhere else closes it (the picture letting go re-rendered the panel under the press, 2026-10-29) */
     const timeline = await page.locator('[data-timeline]').boundingBox();
@@ -124,6 +142,31 @@ test('a click only selects; a right click gives the whole menu, Reference first,
     await row.click();
     await video.click({ position: { x: 20, y: 10 } });
     assert.equal(await page.locator('[role="toolbar"]').count(), 0);
+
+    /* Both menus find the replacement, even when its name matches the original. Keep the layer selected. */
+    const photoRow = page.locator('[data-layer-key="layer:card:#photo"]');
+    let revealed;
+    await page.route('**/api/projects/*/reveal', (route) => {
+      revealed = route.request().postDataJSON();
+      return route.fulfill({ json: { ok: true } });
+    });
+    await photoRow.click({ button: 'right' });
+    await page.locator('#ctxmenu-replace-picture').waitFor();
+    await page.locator('#ctxmenu-show-in-files').click();
+    await until(() => revealed, 'the file manager is asked to show the picture');
+    assert.deepEqual(revealed, { path: photo, original: true });
+    revealed = null;
+    await page.locator('[data-section="picture"]').getByRole('button', { name: /^Reveal in / }).click();
+    await until(() => revealed, 'the Picture inspector can also reveal the linked original');
+    assert.deepEqual(revealed, { path: photo, original: true });
+    assert.equal(await photoRow.getAttribute('aria-selected'), 'true');
+    await page.mouse.click(film.x + 60 * scale, film.y + 125 * scale, { button: 'right' });
+    await page.locator('#ctxmenu-show-in-media').click();
+    await page.locator(`[data-media-path="${photo}"][data-media-revealed]`).waitFor();
+    assert.equal(await photoRow.getAttribute('aria-selected'), 'true');
+    await page.locator('[data-layer-key="layer:card:#wall"]').click({ button: 'right' });
+    await page.locator('#ctxmenu-show-in-media').click();
+    await page.locator('[data-media-path="photos/wall.svg"][data-media-revealed]').waitFor();
   } finally {
     await browser?.close();
     await studio?.close();

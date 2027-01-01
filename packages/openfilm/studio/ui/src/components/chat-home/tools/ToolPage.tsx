@@ -3,6 +3,7 @@ import * as React from 'react';
 import { useLanguage, useT } from '@/i18n';
 import { sourcesApi } from '@/lib/project-sources';
 import { CommentsSection } from '../../library/WorkComments';
+import { connectorFailure, ConnectorWebsite } from '../../library/ConnectorFailure';
 import { fillIn } from '../../library-page/words';
 import type { Hearing } from '../hearing';
 import { ThingIcon, madeBy, pointsOf, type Thing } from '../things';
@@ -65,7 +66,9 @@ export function ToolPage({ thing, part, onPart, tools, doing, hearing, publish, 
           <ActButton thing={thing} doing={doing} round />
         </div>
       </div>
-      {warning ? <p className={css.warning}>{warning}</p> : newer?.notes ? <p className={css.fresh}>{fillIn(t('gallery.verNotes'), { version: newer.version, notes: newer.notes })}</p> : null}
+      {state?.unavailableStatus && !state.connected && !state.signingIn ? (
+        <p role="alert" className={css.warning}>{connectorFailure(t, thing.name, state)}<ConnectorWebsite id={state.id} failure={state} /></p>
+      ) : warning ? <p className={css.warning}>{warning}</p> : newer?.notes ? <p className={css.fresh}>{fillIn(t('gallery.verNotes'), { version: newer.version, notes: newer.notes })}</p> : null}
       <div className={css.top}>
         <div className={css.seen}><Preview key={thing.id} thing={thing} tools={tools} hearing={hearing} /></div>
         <div className={css.beside}>

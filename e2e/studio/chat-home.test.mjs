@@ -1483,6 +1483,35 @@ test('the recommended LibTV card requests sign-in and offers a read-only example
   assert.deepEqual(errors, []);
 });
 
+test('Unsplash on Home explains a 503 in Chinese and can reconnect when the service returns', async t => {
+  const { page, errors } = await home(t, undefined, () => {
+    localStorage.setItem('openfilm.language', 'zh-CN');
+    const on = new Set();
+    let state = { id: 'unsplash', connected: false, signingIn: false, expired: false, tools: [] };
+    window.testConnectors = {
+      list: async () => [state], onChange: listener => { on.add(listener); return () => on.delete(listener); },
+      connect: async () => {
+        const result = state.unavailableStatus ? { ok: true } : { ok: false, error: 'Upstream error', unavailableStatus: 503 };
+        state = { ...state, connected: result.ok, error: result.error, unavailableStatus: result.unavailableStatus };
+        for (const listener of on) listener([state]);
+        return result;
+      },
+    };
+  }, undefined, { tools: [{ id: 'connector:unsplash' }], models: null });
+  await toolCard(page, 'connector:unsplash').click();
+  const detail = page.locator('[data-tool-page="connector:unsplash"]');
+  const install = detail.locator('[data-act="install"]').first();
+  await install.click();
+  const alert = detail.getByRole('alert');
+  await alert.getByText('去 Unsplash 网页找图').waitFor();
+  assert.match(await alert.innerText(), /Unsplash 连接服务暂时不可用（HTTP 503）/);
+  assert.equal(await detail.locator('[data-use]').count(), 0);
+  await install.click();
+  await detail.locator('[data-use]').waitFor();
+  assert.equal(await alert.count(), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('a connector is installed, by signing in to it, before it is used, and is said by its name', async (t) => {
   const { page, errors, first } = await home(t, undefined, () => {
     const state = { id: 'canva', connected: false, signingIn: false, expired: false, tools: [] }, on = new Set();

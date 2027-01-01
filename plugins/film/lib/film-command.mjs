@@ -1,8 +1,8 @@
 // @ts-check
 /**
  * Film look and render commands work in the current project or the one containing the target.
- * A format-only check stops after reading film.html.
- * Otherwise, in a terminal, a new project opens in Studio first. The command reports the person's edits once at the end.
+ * A format check reads film.html and its visible caption tracks without playing media.
+ * Otherwise, a terminal opens a new project in Studio and reports edits once at the end. --no-studio skips both.
  * ffmpeg is needed; the browser films are drawn in is fetched on the first run on a machine; a render runs below the
  * person's own apps. The answer is `{ ok, lines, usage? }`, as an action's is.
  */
@@ -14,6 +14,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { nodeProgram } from 'openfilm/node-program';
 import { outerProject } from 'openfilm/kernel/project-folder';
+import { checkCaptions } from './caption-check.mjs';
 import { clipEnd, clipFade, clipSpan, FILM_FILE, kindOf, readFilmUtf8 } from './film-doc.mjs';
 import { overlapWarning, UsageError } from './shared.mjs';
 
@@ -74,7 +75,7 @@ async function installChromium(say, run) {
 /**
  * Run the film's `look` or `render` with a command's words and options, as `openfilm film look` and `openfilm film render` do.
  * @param {'look' | 'render'} cmd @param {string[]} args its words (what, times, a range)
- * @param {Record<string, unknown>} opts its options (check, count, frames, full, loudness; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles)
+ * @param {Record<string, unknown>} opts its options (check, count, frames, full, loudness, apply, noStudio; out, fps, 4k, scale, blur, samples, shutter, alpha, workers, subtitles, review, noStudio)
  * @param {{ run?: string, say?: (line: string) => void, cwd?: string, signal?: AbortSignal }} [o] `signal`: a render stops when it is aborted
  * @returns {Promise<{ ok?: boolean, lines: string[], usage?: boolean }>} (no `ok`: done, as an action's answer reads)
  */
@@ -100,7 +101,10 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
         if (conflict) return { ok: false, lines: [conflict] };
         // Reuse the parser's clocks. Never guess a duration for a page or an untrimmed file.
         const end = spans.reduce((n, s) => Math.max(n, s.end ?? 0), 0);
-        const timing = spans.every(s => s.end != null) ? `explicit cut ends at ${Number(end.toFixed(6))}s` : 'end depends on source durations';
+        const timed = spans.every(s => s.end != null);
+        const timing = timed ? `explicit cut ends at ${Number(end.toFixed(6))}s` : 'end depends on source durations';
+        const captions = await checkCaptions(project, doc, text, timed ? end : Infinity);
+        if (captions.problems.length) return { ok: false, lines: [...captions.problems, ...captions.notes] };
         const counts = ['video', 'still', 'page', 'sound'].flatMap(kind => {
           const n = spans.filter(s => s.kind === kind).length;
           return n ? [`${kind} × ${n}`] : [];
@@ -116,6 +120,7 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
         const reused = [...cues].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, 4);
         return { ok: true, lines: [`${FILM_FILE} passed the format check. Media and playback were not checked.`,
           spans.length ? `Enabled clips: ${counts.join(', ')} · ${timing}` : 'No enabled clips.',
+          ...captions.notes,
           ...checkDissolves(doc),
           ...(reused.length ? ['Recurring sound sources (including different trims): ' +
             reused.map(([src, n]) => `${JSON.stringify(src)} × ${n}`).join(', ')] : [])] };
@@ -129,7 +134,7 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
      Opening them here would switch the user's view and leave a missing project after cleanup. A terminal
      still shows a new film with the project it is part of, including timelines/<name>/. */
   const whole = outerProject(project);
-  if (!process.env.OPENFILM_AGENT?.startsWith('app:') && !existsSync(join(whole, '.openfilm', 'opened'))) {
+  if (!opts.noStudio && !process.env.OPENFILM_AGENT?.startsWith('app:') && !existsSync(join(whole, '.openfilm', 'opened'))) {
     try {
       const { openInStudio } = await import('openfilm/plugin-command');
       const fallback = process.env.OPENFILM_NO_BROWSER ? 0 : 15;
@@ -139,6 +144,7 @@ export async function runFilmCommand(cmd, args, opts, { run = 'openfilm', say = 
     } catch (e) { say(`${run} film ${cmd}: carrying on without Studio (${/** @type {Error} */ (e).message})`); }
   }
   const answer = await answerOf(cmd, args, opts, { run, say, signal });
+  if (opts.noStudio) return answer;
   /* what the person changed in Studio while the agent worked (and what Studio wrote by itself), said once as the
      answer's last line: an agent that cuts a command's output to its end (tail) still has it. The desktop app's own
      agent has it in the result of its step instead (studio/client.mjs keptNote: none here) */

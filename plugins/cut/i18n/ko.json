@@ -645,6 +645,10 @@
     "qBitrate": "비트레이트",
     "qHigh": "높음",
     "qMaster": "마스터",
+    "encoderApple": "Apple 하드웨어만",
+    "appleUnavailable": "H.264 또는 HEVC 하드웨어 인코딩을 지원하는 Apple Silicon Mac이 필요합니다.",
+    "appleLimits": "Apple 전용 모드에서는 첫 프레임 표지를 끄고 화질 또는 평균 비트레이트를 선택하세요. 크기 및 최대 비트레이트 제한은 지원하지 않습니다.",
+    "appleHint": "Apple 전용 모드는 인코딩 실패 시 중단됩니다. 비트레이트는 평균 목표값이며 화면 합성 방식은 별도로 결정됩니다.",
     "encoderMode": "동영상 인코더",
     "encoderAutomatic": "자동",
     "encoderSoftware": "소프트웨어 인코딩",
@@ -774,6 +778,22 @@
     "close": "닫기"
   },
   "exportTray": {
+    "encoderReasons": {
+      "rateSoftware": "macOS의 자동 모드는 비트 전송률을 제한하기 위해 소프트웨어 인코딩을 사용합니다.",
+      "required": "Apple 하드웨어만 사용하며 소프트웨어로 전환하지 않습니다.",
+      "average": "Apple 하드웨어만 사용하며 비트레이트는 평균 목표값입니다.",
+      "browserVT": "브라우저가 플레이어 {count}개에서 VideoToolbox 사용을 보고했습니다.",
+      "decodeScope": "네이티브 MovieReader에는 하드웨어 디코딩이 필요합니다. 브라우저 및 FFmpeg의 하드웨어 디코딩 세션은 확인되지 않았습니다.",
+      "software": "소프트웨어 인코딩을 지정했습니다.",
+      "hardware": "하드웨어 인코더를 자동 선택했습니다.",
+      "format": "형식에 맞게 자동 선택했습니다.",
+      "retry": "인코더 오류 후 다시 시도했습니다.",
+      "unexpected": "하드웨어 전용 모드에서 인코더가 예기치 않게 변경되었습니다.",
+      "changed": "렌더러가 인코더를 변경했습니다."
+    },
+    "encoderReason": "선택 이유",
+    "composition": "화면 합성",
+    "encoder": "인코더",
     "more": "더 보기",
     "social": "여러 플랫폼에 게시…",
     "showFailureDetails": "내보내지 못했습니다. 오류 세부 정보를 열어 내용을 확인하거나 복사할 수 있습니다.",

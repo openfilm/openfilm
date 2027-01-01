@@ -98,20 +98,25 @@ test('every timeline is exported in one go, one refused stays ticked, and their 
   await picker.click();
   await list.waitFor({ state: 'detached' });
 
+  const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+  await name.fill('Final');
   const submit = dialog.locator('button').filter({ hasText: /^Export/ }).last();
   await submit.click();
   await dialog.getByText('"T07" was not exported: This project has no film yet.', { exact: true }).waitFor();
   assert.equal(asked.length, 20, 'one refused keeps no other from going out');
   assert.equal(jobs.length, 19);
+  assert.deepEqual(jobs.slice(0, 2).map(job => job.ask.name), ['Final - Timeline 01', 'Final - T02']);
   refuse = null;
   /* the tray opened with those that went out: Escape closes it alone, the dialog stays for the one refused */
   await tray.waitFor();
   await page.keyboard.press('Escape');
   await tray.waitFor({ state: 'detached' });
   assert.equal(await dialog.isVisible(), true);
+  assert.equal(await name.inputValue(), 'Final - T07');
   await submit.click();
   await dialog.waitFor({ state: 'detached' });
   assert.deepEqual(asked.slice(20), [idOf('T07')], 'only the one refused is asked again');
+  assert.equal(jobs.at(-1).ask.name, 'Final - T07', 'retry keeps the original batch name');
 
   /* in their turn: the one running first, then those waiting as they were asked */
   const cards = () => tray.locator('[data-export-job]').evaluateAll((rows) => rows.map((row) => row.getAttribute('data-export-job')));

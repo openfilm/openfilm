@@ -660,14 +660,15 @@ final class Looks {
               bounds[2] > bounds[0], bounds[3] > bounds[1] else { throw LookError.plan }
         let area = MTLSize(width: bounds[2] - bounds[0], height: bounds[3] - bounds[1], depth: 1)
         func whole() { encoder.setBytes(values, length: values.count * MemoryLayout<Float>.size, index: 0) }
-        let steps = (0..<8).map { Array(values[(lookEffects + 4 * $0)..<(lookEffects + 4 * $0 + 4)]) }
-        guard steps.contains(where: { $0[0] >= 8 }) else {
+        // Only blur and shadow need intermediate passes. Read the opcodes in place on the common path.
+        guard (0..<8).contains(where: { values[lookEffects + 4 * $0] >= 8 }) else {
             encoder.setTexture(first, index: 0)
             encoder.setTexture(second, index: 1)
             whole()
             run(encoder, look, buffer, width, area)
             return
         }
+        let steps = (0..<8).map { Array(values[(lookEffects + 4 * $0)..<(lookEffects + 4 * $0 + 4)]) }
         let w = inside[2] - inside[0], h = inside[3] - inside[1]
         guard w > 0, h > 0, w <= 16384, h <= 16384 else { throw LookError.plan }
         let middle = SIMD2<Float>((values[32] + values[34]) / 2 - values[28], (values[33] + values[35]) / 2 - values[29])

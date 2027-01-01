@@ -73,6 +73,24 @@ test('editing project subtitles come from all visible timeline tracks', async ()
   assert.deepEqual((await subtitlesForExport(audio, { timelineOnly: true })).cues, []);
 });
 
+test('a missing first visible caption file cannot silently replace edited words with the recording transcript', async (t) => {
+  const audio = { clips: [{ src: 'speech.wav', time: [0, 3] }] };
+  const root = project([audio], { 'speech.wav': '', 'speech.vtt': VTT });
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  assert.ok((await subtitlesForExport(root)).cues.length, 'a project without a caption track still uses its transcript');
+
+  const tracks = [
+    { clips: [], hidden: true, captions: { src: 'hidden.vtt' } },
+    { clips: [], captions: { src: 'edited.vtt' } }, audio,
+  ];
+  const timeline = filmHtml({ stage: { w: 640, h: 360 }, tracks });
+  await assert.rejects(subtitlesForExport(root, { timeline }), {
+    detail: { source: 'edited.vtt', track: 2, reason: 'missing' },
+  });
+  writeFileSync(join(root, 'edited.vtt'), 'WEBVTT\n\n');
+  assert.deepEqual((await subtitlesForExport(root, { timeline })).cues, [], 'an intentionally empty track stays empty');
+});
+
 test('a declared visible subtitle source must be readable for NLE, while hidden and empty tracks remain valid', async () => {
   const caption = (src, hidden = false) => ({ clips: [], captions: { src }, hidden });
   const root = project([caption('empty.vtt'), caption('gone.vtt'), caption('hidden.vtt', true)], {

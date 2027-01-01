@@ -87,6 +87,59 @@ test('Export shows the film as saved: a caption track turned off just before is 
   });
 });
 
+test('Export names the file after the selected timeline unless a name is entered for this export', { timeout: 90_000 }, async () => {
+  await withExportFilm([], async ({ root, page, visit, dialog, open }) => {
+    const folder = join(root, 'timelines', 'Short');
+    await mkdir(folder, { recursive: true });
+    await writeFile(join(folder, 'film.html'), filmHtml({
+      stage: { w: 320, h: 180 }, tracks: [{ clips: [{ id: 'card', src: '../../assets/card.svg', time: [0, 2] }] }],
+    }));
+    const queued = [];
+    await page.route('**/api/plugins/film/projects/*/exports', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      queued.push(...route.request().postDataJSON().jobs);
+      await route.fulfill({ json: { exports: [] } });
+    });
+    const name = dialog.getByRole('textbox', { name: 'Name', exact: true });
+    const send = async () => {
+      await dialog.getByRole('button', { name: 'Export', exact: true }).click();
+      await dialog.waitFor({ state: 'detached' });
+      return queued.at(-1).name;
+    };
+    await visit();
+    const front = page.locator('[data-page-front]');
+    await front.getByRole('tab', { name: 'Short', exact: true }).click();
+    await front.getByRole('tab', { name: 'Short', selected: true }).dblclick();
+    const rename = front.getByRole('textbox', { name: 'Timeline name' });
+    await rename.fill('预告片');
+    await rename.press('Enter');
+    await front.getByRole('tab', { name: '预告片', selected: true }).waitFor();
+
+    await open();
+    assert.equal(await name.inputValue(), '预告片');
+    assert.equal(await send(), '预告片');
+    await open();
+    await name.fill('Final');
+    assert.equal(await send(), 'Final');
+    await open();
+    assert.equal(await name.inputValue(), '预告片');
+    await name.fill('');
+    assert.equal(await name.getAttribute('placeholder'), '预告片');
+    assert.equal(await send(), '预告片');
+
+    // Switch the selection in Export without changing the active tab.
+    await open();
+    const picker = dialog.getByRole('button', { name: /^Timelines: / });
+    await picker.click();
+    const list = page.locator('[data-export-timelines]');
+    await list.getByRole('checkbox', { name: 'Timeline 01' }).check();
+    await list.getByRole('checkbox', { name: '预告片' }).uncheck();
+    await picker.click();
+    assert.equal(await name.inputValue(), 'Timeline 01');
+    assert.equal(await send(), 'Timeline 01');
+  });
+});
+
 test('Export draws the still and strip with a missing soundtrack and can retry failed frames in place', { timeout: 120_000 }, async () => {
   const sound = { clips: [{ id: 'music', src: 'assets/song.mp3', time: [27, 39] }] };
   await withExportFilm([sound], async ({ page, visit, dialog, still, open }) => {
@@ -114,5 +167,38 @@ test('Export draws the still and strip with a missing soundtrack and can retry f
     await dialog.getByRole('button', { name: 'Retry', exact: true }).click();
     await pictures();
     await failed.waitFor({ state: 'detached' });
+  });
+});
+
+test('a missing caption source keeps the selected subtitle file and lets the editor opt out', { timeout: 60_000 }, async () => {
+  await withExportFilm([], async ({ root, page, visit, dialog, open }) => {
+    const queued = [];
+    await page.route('**/api/plugins/film/projects/*/exports', async route => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      queued.push(route.request().postDataJSON().jobs[0]);
+      await route.fulfill({ json: { exports: [] } });
+    });
+    await visit();
+    await open();
+    const advanced = dialog.getByRole('button', { name: /^Advanced/ });
+    await advanced.click();
+    const srt = dialog.getByRole('button', { name: 'SRT', exact: true });
+    await srt.click();
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'detached' });
+
+    await rm(join(root, 'captions.vtt'));
+    await open();
+    const warning = dialog.getByText(/Caption track 1 is missing .*captions\.vtt/);
+    await warning.waitFor();
+    if (await advanced.getAttribute('aria-expanded') === 'false') await advanced.click();
+    assert.equal(await srt.getAttribute('aria-pressed'), 'true');
+    await dialog.getByRole('button', { name: 'No file', exact: true }).click();
+    await warning.waitFor({ state: 'hidden' });
+    await srt.click();
+    await warning.waitFor();
+    await dialog.getByRole('button', { name: 'Export 2 files', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(queued.at(-1)?.sidecar, 'srt');
   });
 });

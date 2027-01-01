@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
+import { readStoreSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{ path: string, file: string }} PresetFile `path` its place in a project; `file` its name in the store
@@ -84,8 +85,17 @@ export function colorPresetsOf(raw) {
 }
 
 /** @returns {ColorPreset[]} */
-export function readColorPresets() {
-  try { return colorPresetsOf(JSON.parse(readFileSync(listFile(), 'utf8'))?.presets); } catch { return []; }
+export function readColorPresets(forWrite = false) {
+  const text = readStoreSync(listFile());
+  if (text === null) return [];
+  let raw;
+  try { raw = JSON.parse(text); } catch { /* the list can still be shown as empty */ }
+  const list = raw?.presets;
+  const presets = colorPresetsOf(list);
+  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) {
+    throw new Error('Cannot safely read the saved color presets. The file was left unchanged.');
+  }
+  return presets;
 }
 
 /** The list written, and the files no preset names any more taken away. @param {ColorPreset[]} presets */
@@ -125,7 +135,7 @@ export function saveColorPreset(body) {
   if (files.length > 4 || files.some((f) => !isLookPath(f?.path) || typeof f.text !== 'string' || !f.text || f.text.length > MAX_FILE)) throw new HttpError(400, 'after: up to 4 color files, each with its path under looks/ and its text');
   const finish = finishOf(input.finish);
   if (input.layer == null && !over && !files.length && !Object.keys(finish).length) throw new HttpError(400, 'Nothing to save: this clip has no color of its own.');
-  const before = readColorPresets();
+  const before = readColorPresets(true);
   if (before.length >= MAX_COLOR_PRESETS) throw new HttpError(409, `There are ${MAX_COLOR_PRESETS} color presets already. Delete one first.`);
   /** @type {ColorPreset} */
   const preset = {
@@ -145,7 +155,7 @@ export function saveColorPreset(body) {
 export function renameColorPreset(id, name) {
   const next = cleanName(name);
   if (!next) throw new HttpError(400, 'Name the preset.');
-  const list = readColorPresets();
+  const list = readColorPresets(true);
   const was = list.find((p) => p.id === id);
   if (!was) throw new HttpError(404, 'No such color preset.');
   const preset = { ...was, name: next };
@@ -155,7 +165,7 @@ export function renameColorPreset(id, name) {
 /** @param {string} id @returns {{ presets: ColorPreset[] }} */
 export function deleteColorPreset(id) {
   if (!PRESET_ID.test(id)) throw new HttpError(400, 'Invalid preset id.');
-  return { presets: writeColorPresets(readColorPresets().filter((p) => p.id !== id)) };
+  return { presets: writeColorPresets(readColorPresets(true).filter((p) => p.id !== id)) };
 }
 
 /** A kept file's text (a filter's, a LUT's). @param {string} file */

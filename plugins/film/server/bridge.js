@@ -18,8 +18,9 @@
  *            { type: 'pick', x, y, seq }          what is under this stage point
  *            { type: 'shown' }            this load is shown now, over the one it replaces: say when it is on screen
  *   film   → { source: 'openfilm-film', type: 'ready', duration, width, height, sounds, spans, origin }
- *            { type: 'seeked', t, seq, seekSeq, drawn, terminal, drew }  the seek's result, or progress while it is
+ *            { type: 'seeked', t, seq, seekSeq, drawn, partial, terminal, drew }  the seek's result, or progress while it is
  *                                         still pending (`drew`: the seq of the last update the frame drew, 0 none)
+ *                                         `partial`: a scrub missed a page, even if a poster could stand in for it
  *            { type: 'seek-ready', t, seq, seekSeq, drew }    the same frame finished drawing after that limit
  *            { type: 'clock', ping, now }         this page's clock (performance.now) when the ping came
  *            { type: 'played', frames, drawn, late, rendered, ms, spans }   while playing, about once a second over
@@ -201,7 +202,7 @@
   const isCurrent = (seek) => currentSeek === seek && !line;
   const playerCue = () => editor()?.needsPlayerCue?.() ? { playerCue: true } : {};
   const seekResult = (seek, ready, extra = {}) => post({ type: 'seeked', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drawn: ready, drew: seek.drew ?? 0, ...extra });
-  const seekReady = (seek) => post({ type: 'seek-ready', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0 });
+  const seekReady = (seek, partial = false) => post({ type: 'seek-ready', ...playerCue(), t: seek.t, seq: seek.seq, seekSeq: seek.seekSeq, drew: seek.drew ?? 0, ...(partial && { partial }) });
   const tryCachedSeek = (seek) => {
     if (!isCurrent(seek) || seek.behind || seek.liveDrawn) return null;
     if (seek.cache === undefined) {
@@ -313,7 +314,7 @@
           /* a drag's frame with a page left out is drawn, and is not the whole picture: a render of the moment may
              still take its place (tryCachedSeek), which a whole frame never lets it */
           if (completed === true) seek.liveDrawn = true;
-          if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, true);
+          if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, true, completed === partialFrame ? { partial: true } : {});
         } else if (completed === pendingFrame) {
           if (!seek.cached && (!seek.scrub || isCurrent(seek))) seekResult(seek, false);
           if (!behind) {
@@ -322,7 +323,7 @@
               if (!isCurrent(seek)) return;
               if (ready === false) { failSeek(seek); return; }
               if (ready !== 'partial') seek.liveDrawn = true;
-              if (!seek.cached) seekReady(seek);
+              if (!seek.cached) seekReady(seek, ready === 'partial');
             }, () => failSeek(seek));
           }
         } else if (completed === false) failSeek(seek);

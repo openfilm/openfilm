@@ -26,7 +26,7 @@
 import { createInterface } from 'node:readline';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { actionTable, externalAction, runAction, tellWritten } from './actions.mjs';
+import { actionTable, externalAction, offersNoStudio, runAction, tellWritten } from './actions.mjs';
 import { checkJson } from './json-schema.mjs';
 import { manual, OWN_TOOLS, picturesOf, Refused } from './mcp-tools.mjs';
 import { projectAround } from './project-folder.mjs';
@@ -77,12 +77,16 @@ const ownTool = (t) => ({
  * A tool's answer as the protocol gives it: its lines, then its pictures, then what the person changed in Studio
  * meanwhile, once (an action that says it itself has it in its lines: nothing is left to say here).
  * @param {{ ok: boolean, lines: string[], pictures?: string[] }} answer @param {string} base the folder worked in, which a picture's path is from
+ * @param {{ skipKeptNote?: boolean }} [options]
  */
-async function resultOf(answer, base) {
+async function resultOf(answer, base, { skipKeptNote = false } = {}) {
   const pictures = await picturesOf((answer.pictures ?? []).slice(0, PICTURES).map((file) => resolve(base, file)));
-  const { keptNote } = await import('../studio/client.mjs');
-  const note = await keptNote(base).catch(() => null);
-  await note?.said();
+  let note = null;
+  if (!skipKeptNote) {
+    const { keptNote } = await import('../studio/client.mjs');
+    note = await keptNote(base).catch(() => null);
+    await note?.said();
+  }
   return {
     content: [{ type: 'text', text: answer.lines.join('\n') || (answer.ok ? 'Done.' : 'It failed.') }, ...pictures, ...(note ? [{ type: 'text', text: note.line }] : [])],
     isError: !answer.ok,
@@ -165,7 +169,8 @@ export async function answerMcp(message, { cwd, home, run, say, enter = () => {}
           const { _confirmed, ...input } = given;
           const answer = await runAction(/** @type {import('./actions.mjs').Action} */ (action), input, { project, cwd, run, say: saying, confirmed: _confirmed === true, signal: stopped.signal });
           await tellWritten(answer, project);
-          return await resultOf(answer, cwd);
+          const skipKeptNote = input.noStudio === true && action != null && offersNoStudio(action);
+          return await resultOf(answer, cwd, { skipKeptNote });
         } catch (e) { return failed(e instanceof Refused ? e.message : `${name}: ${e instanceof Error ? e.message : String(e)}`); }
       };
       signal?.addEventListener('abort', mine.stop, { once: true });

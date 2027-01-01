@@ -17,6 +17,8 @@
  *                the film, which is fitted with bars (fill: 'contain', default) or fills it and is cropped (fill: 'cover')
  *       shortEdge the picture's short side in pixels (default: the film's own size)
  *       clip     only this clip of film.html (by id), from its start, at the stage's size × `scale` (default 1)
+ *       encoderMode  auto, software, or apple-only for hardware H.264/HEVC on Apple silicon.
+ *                In apple-only mode bitrate targets an average, with no peak or file-size guarantee.
  *       bitrate  the picture's average bits a second (BITRATE_RANGE), instead of a quality: a delivery's rate or
  *                size, for h264, hevc and vp9 (see targetEncoding)
  *       maxrate  with a bitrate, its peaks over a second, bitrate to twice it (default: a fifth over); a file size's
@@ -79,6 +81,7 @@
  * Time-based exports also accept `ranges: [[from, to], ...]` (1–100, seconds) to join the selections in their given
  * order, with the picture, sound and subtitles on the joined clock. Choose either `range` or `ranges`.
  */
+import { compositionName } from './composition-summary.mjs';
 import { execFile, spawn } from 'node:child_process';
 import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { createInterface } from 'node:readline';
@@ -102,7 +105,7 @@ import { externalDestination, requireDestination, observeStage, discardStage, qu
 import { isCompanion, nameRetries, publishFile, publishFolder, removePublishedFile, renameSafely } from './export-publish.mjs';
 export { renameSafely } from './export-publish.mjs';
 import { recoverMoviePairs } from './movie-pair.mjs';
-import { alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, h264ColorTags, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, nvencMain10, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
+import { appleHardwareDelivery, alphaCompositeFilter, appleSoftwareHevc10, usesAppleSoftwareHevc10, alternateWindowsEncoder, broken, BT709, H264_709, HEVC_709, mp4ChipDelivery, chipMaster, encoders, FRAMES_709, h264ColorTags, hardwareEncoder, hardwareOptions, holdsQuality, nvencBusy, nvencMain10, onTheChip, prores709, proresOptions, unheld, withNvencSlot } from 'openfilm/kernel/encoders';
 import { audioDirection, checkSound, COMMAND_ROOM, curvedSound, filmSound, filterScriptOption, kill as killProcess, mix, open, rangeArgument } from '../lib/shared.mjs';
 import { browserBacklog, minuteFramePace } from './picture-eta.mjs';
 import { draftMediaProgress, draftProgress } from './draft-progress.mjs';
@@ -175,7 +178,7 @@ export { diskFull, exportsRoot };
  * @typedef {'standard' | 'high' | 'master'} Quality
  * @typedef {{ frame?: FrameId, fill?: 'contain' | 'cover', burnSubtitles?: boolean }} Framing
  * @typedef {Framing & { kind: 'video', codec?: VideoCodec, shortEdge?: number, scale?: number,
- *   fps?: number, quality?: Quality, hdr?: 'hlg', bitrate?: number, maxrate?: number, audio?: boolean, clip?: string, preset?: string, sidecar?: 'srt' | 'vtt' | 'txt', timecodes?: boolean, sidecarTracks?: 'visible', hardware?: boolean, loudness?: number,
+ *   fps?: number, quality?: Quality, hdr?: 'hlg', bitrate?: number, maxrate?: number, audio?: boolean, clip?: string, preset?: string, sidecar?: 'srt' | 'vtt' | 'txt', timecodes?: boolean, sidecarTracks?: 'visible', hardware?: boolean, encoderMode?: 'auto' | 'apple-only' | 'software', loudness?: number,
  *   samples?: number, shutter?: number, cover?: string, captions?: boolean }} VideoAsk
  * @typedef {Framing & { kind: 'gif', width?: number, fps?: number }} GifAsk
  * @typedef {{ kind: 'audio', format?: 'wav' | 'm4a' | 'mp3', mix?: boolean, stems?: boolean, loudness?: number }} AudioAsk
@@ -202,7 +205,7 @@ export { diskFull, exportsRoot };
  * @typedef {{ id: string, project: string, name: string, label: string, kind: ExportSpec['kind'], ask: ExportAsk, timelineCaptured?: boolean,
  *   status: 'waiting' | 'running' | 'done' | 'failed' | 'cancelled', progress: number, phase: ExportPhase | null,
  *   phaseAt: number | null, progressAt?: number, phaseProgress: number | null, packageFile?: string, packageFolder?: string, openingFolder?: string, audioPhase: AudioPhase | null,
- *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, hevcMasterDepth?: number | null,
+ *   framesDone: number, framesTotal: number, rate: number, etaMs: number | null, encoder: string | null, encoderReason?: string, composition?: string, hevcMasterDepth?: number | null,
  *   out?: string, outputs: string[], bytes: number | null, alpha: { any: boolean } | null, error?: string, cancelling?: boolean,
  *   at: number, startedAt: number | null, finishedAt: number | null, inDrafts?: boolean, draftsRefused?: string, destinationAccess?: 'denied' | 'readOnly' | 'notDirectory', diskFull?: boolean, lowMemory?: boolean, graphicsStuck?: boolean, resumable?: boolean, againAs?: string, missingProjectFiles?: string[], captionSourceFailure?: CaptionSourceError['detail'], timelineFailure?: TimelineFailure, missingAudioTrack?: MissingAudioTrack, unavailableMedia?: UnavailableMedia, probeFailure?: { kind: 'spawn' | 'exit' | 'parse', stderr?: string, stdoutTail?: string }, pageReadyFailure?: ClipPageReadyError['detail'], rendererClipFailure?: { clip: string, source: string, renderTime?: number }, pageFrameFailure?: import('../lib/host.mjs').PageFrameFailure, software?: boolean,
  *   renderWorkers?: number, postWorkers?: number, mediaStats?: Record<string, unknown>[], draftPictures?: Record<string, string> }} ExportJob
@@ -220,7 +223,7 @@ export { diskFull, exportsRoot };
 /** The most the exports log (exportLog) keeps: past it, its older half goes. */
 const EXPORTS_LOG_MAX = 2 << 20;
 /** What of an ask the exports log says: how it was asked, nothing of the film's own. */
-const ASKED = ['format', 'codec', 'quality', 'fps', 'alpha', 'footage', 'audio', 'media', 'hardware', 'samples', 'shortEdge', 'scale', 'frame', 'bitrate', 'as'];
+const ASKED = ['format', 'codec', 'quality', 'fps', 'alpha', 'footage', 'audio', 'media', 'hardware', 'encoderMode', 'samples', 'shortEdge', 'scale', 'frame', 'bitrate', 'as'];
 
 /**
  * An export's line in the exports log (exports.log beside Studio's other logs, which the diagnostic file in Settings →
@@ -248,7 +251,7 @@ export function exportLog(job, phases, file = join(dirname(problemsFile()), 'exp
       ...(process.platform === 'darwin' || process.platform === 'win32' ? { jobId: job.id, queueMs: Math.max(0, (job.startedAt ?? end) - job.at) } : {}),
       ask: Object.fromEntries(ASKED.filter((k) => asked[k] != null).map((k) => [k, asked[k]])),
       phases: phases.map((p, i) => ({ phase: p.phase, seconds: Math.round(((phases[i + 1]?.at ?? end) - p.at) / 100) / 10 })),
-      frames: job.framesTotal, encoder: job.encoder, bytes: job.bytes, ...(job.status === 'done' && job.hevcMasterDepth !== undefined ? { hevcMasterDepth: job.hevcMasterDepth } : {}), ...(job.renderWorkers != null ? { browsers: job.renderWorkers, postWorkers: job.postWorkers } : {}),
+      frames: job.framesTotal, encoder: job.encoder, encoderReason: job.encoderReason, composition: job.composition, bytes: job.bytes, ...(job.status === 'done' && job.hevcMasterDepth !== undefined ? { hevcMasterDepth: job.hevcMasterDepth } : {}), ...(job.renderWorkers != null ? { browsers: job.renderWorkers, postWorkers: job.postWorkers } : {}),
       ...(job.software ? { software: true } : {}), ...(job.error ? { error: redact(job.error).slice(0, 500) } : {}),
       ...(job.probeFailure ? { probeFailure: {
         kind: job.probeFailure.kind,
@@ -398,6 +401,21 @@ export function captionsLeftOut(text) {
 
 /* ── what this machine can encode ───────────────────────────────────────── */
 
+// Avoid starting two hardware sessions every time a dialog refreshes.
+// Only the availability hint is shared. Submission probes the exact settings.
+/** @type {Map<'h264' | 'hevc', Promise<boolean>>} */
+const appleHints = new Map();
+/** @param {'h264'|'hevc'} codec @param {Set<string>} have */
+function appleHint(codec, have) {
+  if (!have.has(codec + '_videotoolbox') || process.platform !== 'darwin' || process.arch !== 'arm64') return false;
+  const pending = appleHints.get(codec);
+  if (pending) return pending;
+  const trial = appleHardwareDelivery(codec, have, { w: 640, h: 360 }).then(Boolean, () => false);
+  appleHints.set(codec, trial);
+  void trial.then(ok => { if (!ok) appleHints.delete(codec); });
+  return trial;
+}
+
 /** What the export dialog may offer: the encoders behind each choice that depends on this machine's ffmpeg. */
 export async function exportCapabilities() {
   const have = await encoders();
@@ -409,12 +427,16 @@ export async function exportCapabilities() {
     void hardwareEncoder('h264', have, process.platform, size)
       .then(encoder => encoder ? holdsQuality(encoder, size) : false).catch(() => {});
   }
-  const [h264, hevc, proresChip] = await Promise.all([
+  const [h264, hevc, proresChip, appleH264, appleHevc] = await Promise.all([
     have.has('libx264') || hardwareEncoder('h264', have),
     have.has('libx265') || hardwareEncoder('hevc', have),
     hardwareEncoder('prores', have),
+    appleHint('h264', have),
+    appleHint('hevc', have),
   ]);
   return {
+    appleHardwareOnly: Boolean(appleH264 || appleHevc),
+    appleH264: Boolean(appleH264), appleHevc: Boolean(appleHevc),
     h264: Boolean(h264),
     h264VideoToolbox: process.platform === 'darwin' && have.has('h264_videotoolbox'),
     // The desktop can offer software explicitly when both paths are available in this Mac runtime.
@@ -676,6 +698,10 @@ function mergedSidecarCues(cues) {
 const isNum = (/** @type {unknown} */ v) => typeof v === 'number' && Number.isFinite(v);
 const between = (/** @type {unknown} */ v, /** @type {number} */ lo, /** @type {number} */ hi) => v === undefined || (isNum(v) && /** @type {number} */ (v) >= lo && /** @type {number} */ (v) <= hi);
 
+// An explicit mode takes precedence over the legacy hardware checkbox.
+/** @param {VideoAsk} ask */
+const softwareOnly = (ask) => ask.encoderMode === 'software' || (ask.encoderMode === undefined && ask.hardware === false);
+
 /** Check what was asked: a kind Studio exports, each field what it takes. Throws an ExportError saying what is wrong. */
 function checked(/** @type {ExportAsk} */ ask) {
   const kinds = ['video', 'gif', 'audio', 'stills', 'poster', 'subtitles', 'slides', 'nle', 'project', 'media'];
@@ -709,8 +735,17 @@ function checked(/** @type {ExportAsk} */ ask) {
       break;
     case 'video':
       if (ask.codec !== undefined && !CODECS.includes(ask.codec)) throw new ExportError(`codec: ${CODECS.join(', ')}`);
+      if (ask.encoderMode === 'apple-only' && ask.hardware === false) throw new ExportError('apple-only conflicts with hardware=false.');
+      if (ask.encoderMode !== undefined && !['auto', 'apple-only', 'software'].includes(ask.encoderMode)) throw new ExportError('encoderMode: auto, apple-only or software');
+      if (ask.encoderMode === 'apple-only') {
+        if (!['h264', 'hevc'].includes(ask.codec ?? 'h264') || ask.hdr !== undefined) throw new ExportError('apple-only requires SDR H.264 or HEVC.');
+        if (ask.maxrate !== undefined) throw new ExportError('apple-only rejects maxrate. Bitrate targets an average without a peak or file-size guarantee.');
+        if (ask.cover !== undefined) throw new ExportError('apple-only cannot re-encode a cover in software.');
+        if (process.platform !== 'darwin' || process.arch !== 'arm64') throw new ExportError('apple-only requires Apple silicon and native arm64 macOS.');
+      }
+      if (ask.encoderMode === 'software' && ask.codec === 'hevc_alpha') throw new ExportError('Software mode does not support HEVC with alpha.');
       if (ask.hdr !== undefined && (ask.hdr !== 'hlg' || ask.codec !== 'hevc' || ask.bitrate != null || ask.quality === 'master'
-        || ask.hardware === false || ask.cover != null || (ask.samples ?? 1) !== 1)) {
+        || softwareOnly(ask) || ask.cover != null || (ask.samples ?? 1) !== 1)) {
         throw new ExportError('HLG requires hardware HEVC at standard or high quality without a cover or motion blur.');
       }
       if (!between(ask.fps, 1, 120)) throw new ExportError('fps: 1 to 120');
@@ -2018,6 +2053,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       backlogOf.delete(job);
     }
     let attempt = 0;
+    /** @type {Set<string>} */
+    const paths = new Set();
     /** @type {Map<string, ChunkObservation>} */
     const active = new Map();
     const start = job.startedAt ?? job.at;
@@ -2027,10 +2064,17 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     }, onMediaCopy: copyObserver(job), onChunkRoute: (/** @type {ChunkRouteEvent | null} */ event) => {
       if (!event) {
         if (++attempt > 1) backlogOf.delete(job);
+        paths.clear();
+        if (job.composition) update(job, { composition: undefined });
         active.clear();
         return;
       }
       backlogOf.get(job)?.observe(event);
+      const path = job.kind === 'video' && compositionName(event);
+      if (path && !paths.has(path)) {
+        paths.add(path);
+        update(job, { composition: [...paths].join(' + ') });
+      }
       const { from, to, route, reason, state, at } = event;
       const key = `${from}/${to}/${route}`;
       if (state === 'started' || state === 'reused') {
@@ -2088,6 +2132,13 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   const subtitlesOf = async (root, timelineOnly = false, /** @type {string | undefined} */ timeline = undefined) => {
     const { cues, style } = await captions(root, { timelineOnly, timeline });
     return { cues: filmSubtitleShown(cues, style).filter((c) => c.durMs > 0 && c.text.trim()), style };
+  };
+  /** Standalone files and movie sidecars read the same tracks.
+   * @param {string} root @param {VideoAsk | SubtitlesAsk} ask @param {string} [timeline] */
+  const fileCues = async (root, ask, timeline) => {
+    const merge = ask.sidecarTracks === 'visible';
+    const { cues } = await subtitlesOf(root, merge, timeline);
+    return merge ? mergedSidecarCues(cues) : cues;
   };
   /** The film with its subtitles burned in, or null (burn.mjs). @param {string} root @param {Framing} ask @param {boolean} [transparent] */
   const burnedOf = (root, ask, transparent = false, /** @type {string | undefined} */ timeline = undefined) =>
@@ -2194,6 +2245,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     if (job.phase === 'memory') phase(job, 'retrying');
     return attempt(...start);
   }, { signal, short, plenty, room: memoryBack, onRetry: async ({ error, ...why }) => {
+    if (job.ask.kind === 'video' && job.ask.encoderMode === 'apple-only') throw error;
     await requireDestination(destination);
     const drawing = drawnOf.get(job) ?? {};
     drawnOf.set(job, drawing);
@@ -2224,6 +2276,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         const memory = process.platform === 'win32' ? watchWindowsMemory() : null;
         if (memory) ({ short, plenty } = memory);
         let browsers = 0;
+        const required = opts.encoderMode === 'apple-only' ? job.encoder : null;
+        let switched = false;
         try {
           const result = await render([target, ...range], { ...opts, ...routes, ...(reuse ? { repeatScope: repeatSession + '/' + job.project } : {}),
             /* a look at a range, on the way to exporting it: one browser, beside the editor */
@@ -2234,11 +2288,23 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             onPrepare: (/** @type {number} */ k) => { if (!job.framesDone) update(job, { phase: 'preparing', phaseProgress: k, progress: Math.max(job.progress, Math.floor(PREPARED * k * 1000) / 1000) }); },
             onWorkerLimit: (/** @type {number} */ n) => { browsers = Math.max(browsers, n); onBrowsers(n); routes.onWorkerLimit?.(n); },
             onKept: (/** @type {number} */ kept, /** @type {string} */ where) => { folder = where; onKept(kept, where); },
-            onEncoder: (/** @type {string} */ encoder) => update(job, { encoder, rate: 0, etaMs: null }),
+            onEncoder: (/** @type {string} */ encoder) => {
+              if (required && encoder !== required) switched = true;
+              const changed = job.ask.kind === 'video' && encoder !== job.encoder;
+              update(job, { encoder, rate: 0, etaMs: null, ...(changed ? { encoderReason: required
+                ? 'Unexpected encoder change during hardware-only export.' : 'The renderer changed the encoder.' } : {}) });
+            },
             onPhase: (/** @type {ExportPhase} */ step) => phase(job, step),
             onAudioPhase: (/** @type {AudioPhase | null} */ audioPhase) => update(job, { audioPhase }),
             /* drawn without a graphics chip: said on the export while it runs, slowly */
             onSoftware: () => update(job, { software: true }) }, prepared);
+          if (required && (switched || result.encoder !== required)) {
+            throw new ExportError('The renderer did not confirm the required VideoToolbox hardware encoder.');
+          }
+          if (required && result.drawing?.browserVideoToolboxPlayers) {
+            update(job, { encoderReason: (job.encoderReason ?? 'Hardware encoding required.') + ' Browser reported VideoToolbox for ' +
+              result.drawing.browserVideoToolboxPlayers + ' players.' });
+          }
           noteDrawing(job, /** @type {any} */ (result));
           return result;
         } finally {
@@ -2294,14 +2360,21 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     const codec = ask.codec ?? 'h264';
     const have = await encoders();
     signal.throwIfAborted();
+    if (ask.encoderMode === 'apple-only') {
+      if (codec !== 'h264' && codec !== 'hevc') throw new ExportError('apple-only requires H.264 or HEVC.');
+      const apple = await appleHardwareDelivery(codec, have, { ...size, fps: ask.fps, quality: ask.quality, bitrate: ask.bitrate });
+      signal.throwIfAborted();
+      if (!apple) throw new ExportError(`Hardware ${codec}_videotoolbox unavailable for this export. Software fallback is disabled.`);
+      return { have, found: apple.encoder, held: !ask.bitrate, apple };
+    }
     // Use the bitrate probe for constrained VBR. Keep the software fallback available.
     const software = codec === 'h264' ? 'libx264' : 'libx265';
     const chipFor = ask.bitrate && (process.platform !== 'win32' || !have.has(software)) ? null : chipCodec(codec, ask.quality ?? 'high');
-    const candidate = ask.hardware !== false && chipFor ? await hardwareEncoder(chipFor, have, process.platform, ask.bitrate ? undefined : size) : null;
+    const candidate = !softwareOnly(ask) && chipFor ? await hardwareEncoder(chipFor, have, process.platform, ask.bitrate ? undefined : size) : null;
     signal.throwIfAborted();
     const found = ask.bitrate && candidate?.endsWith('_mf') ? null : candidate;
     const held = found && !ask.bitrate ? await holdsQuality(found, size) : false;
-    return { have, found, held };
+    return { have, found, held, apple: null };
   }
 
   // A validated film snapshot already specifies the exact encoder test size.
@@ -2310,7 +2383,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   function prepareWindowsVideo(job, signal, timeline) {
     const ask = job.ask;
     if (ask.kind !== 'video' || !timeline || signal.aborted || previews.has(job) || ask.clip || ask.burnSubtitles
-      || ask.sidecar || ask.hardware === false || ask.quality === 'master' || (ask.codec && ask.codec !== 'h264' && ask.codec !== 'hevc')) return;
+      || ask.sidecar || softwareOnly(ask) || ask.quality === 'master' || (ask.codec && ask.codec !== 'h264' && ask.codec !== 'hevc')) return;
     const { doc, problems } = readFilmFile(timeline);
     if (!doc || problems.length) return;
     const size = videoSize(ask, doc.stage);
@@ -2336,7 +2409,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     await clearReconnected(destination);
     // The sidecar reads the submitted cues. Only the picture hides its caption tracks.
     // Read every requested track before rendering so missing sources fail even on a long film.
-    const sidecarCues = ask.sidecarTracks === 'visible' ? mergedSidecarCues((await subtitlesOf(root, true, timeline)).cues) : null;
+    const cues = ask.sidecar && codec !== 'png' ? await fileCues(root, ask, timeline) : [];
     const pictureTimeline = ask.captions === false && timeline !== undefined ? captionsLeftOut(timeline) : timeline;
     const clip = ask.clip ? await clipFilm(root, ask.clip, { timeline }) : null;
     const burn = clip ? null : await burnedOf(root, ask, alpha, pictureTimeline);
@@ -2370,16 +2443,21 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const fps = ask.fps;
       const quality = ask.quality ?? 'high';
       if (early) prepared = early.worker;
-      else if (process.platform === 'win32' && !previews.has(job) && !clip && !burn && ask.hardware !== false
+      else if (process.platform === 'win32' && !previews.has(job) && !clip && !burn && !softwareOnly(ask)
         && (codec === 'h264' || codec === 'hevc')) prepared = prepareRenderWorker(signal, startVideoWorker);
-      const { have, found, held: qualityHeld } = await (early?.encoder ?? videoEncoder(ask, size, signal));
+      if (ask.encoderMode === 'apple-only') update(job, { encoderReason: 'Apple hardware encoding required. Native MovieReader requires hardware decoding. Browser and FFmpeg decoding unverified.' });
+      const probing = early?.encoder ?? videoEncoder(ask, size, signal);
+      // Load only the worker modules during the fresh VideoToolbox trial. The project
+      // is sent by render() after success. Cancellation and finally discard an idle worker.
+      if (ask.encoderMode === 'apple-only' && !prepared) prepared = prepareRenderWorker(signal, startVideoWorker);
+      const { have, found, held: qualityHeld, apple } = await probing;
       signal.throwIfAborted();
       let held = qualityHeld;
       /* master only on a chip whose master quality was measured, held to it (encoding's rule, here too: a master on
          the processor never falls back to a chip) */
       const hw = found && (quality !== 'master' || (held && chipMaster(found))) ? found : null;
       const masterHevc = process.platform === 'darwin' && codec === 'hevc' && quality === 'master' && !ask.bitrate;
-      let appleCpu = masterHevc && await softwareHevc10ForJob(have, signal);
+      let appleCpu = !apple && masterHevc && await softwareHevc10ForJob(have, signal);
       const softwareMaster = () => appleCpu
         ? { encoder: 'hevc_videotoolbox', format: { video: [...appleSoftwareHevc10, ...BT709], tag: ['-tag:v', 'hvc1', ...HEVC_709], pix: YUV_709('p010le') } }
         : encoding(codec, quality, size, fps ?? 30, have, null, false);
@@ -2387,32 +2465,43 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       const how = (chip) => {
         if (ask.hdr && chip !== 'hevc_nvenc') throw new ExportError('HEVC Main 10 HLG requires NVIDIA hardware encoding.');
         if (masterHevc && !held) chip = null;
-        if (masterHevc && ask.hardware === false && !appleCpu && !have.has('libx265')) {
+        if (masterHevc && softwareOnly(ask) && !appleCpu && !have.has('libx265')) {
           throw new ExportError('This computer has no usable software HEVC master encoder.');
         }
-        const { encoder, format } = ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have, chip, fps ?? 30)
+        if (ask.encoderMode === 'software' && !appleCpu && (codec === 'h264' || codec === 'hevc') && !have.has(codec === 'h264' ? 'libx264' : 'libx265')) {
+          throw new ExportError(`No software encoder available for ${codec}.`);
+        }
+        const { encoder, format } = apple ? { encoder: apple.encoder, format: { ...apple.format, ...(masterHevc ? { pix: YUV_709('p010le') } : {}) } }
+          : ask.bitrate ? targetEncoding(codec, ask.bitrate, ask.maxrate, have, chip, fps ?? 30)
           : masterHevc && !chip ? softwareMaster() : encoding(codec, quality, size, fps ?? 30, have, chip, ask.hdr ? true : held);
         const pixOf = (/** @type {Record<string, unknown> & { pix?: string }} */ f) => `${squareFrame},${f.pix ?? (codec === 'h264' || codec === 'hevc' ? YUV_709('yuv420p') : codec === 'vp9' ? YUV_709('yuva420p') : 'format=yuva444p10le')}`;
         /* master on the chip: x264's or x265's master beside it, for a film whose picture the chip would not keep (a
            grain or a dither changing by a level from frame to frame, which the chip's encoder holds still: render's
            `keepsChange` tells, and encodes with this one instead) */
-        const cpu = !ask.bitrate && quality === 'master' && chip && encoder === chip ? softwareMaster() : null;
+        const cpu = !apple && !ask.bitrate && quality === 'master' && chip && encoder === chip ? softwareMaster() : null;
         // Without x265 the usual HEVC fallback would pick the same stalled encoder again.
-        const hardwareStallFallback = encoder === chip && (chip === 'h264_videotoolbox' ||
+        // This flag propagates a repeated stall out of render. Strict jobs rethrow it below.
+        const hardwareStallFallback = !!apple || encoder === chip && (chip === 'h264_videotoolbox' ||
           (process.platform === 'win32' && /_(nvenc|amf|qsv)$/.test(encoder)) ||
           (chip === 'hevc_videotoolbox' && codec === 'hevc' && quality !== 'master' && have.has('libx265')));
         /* master: frames taken as PNG and footage read from copies near the file (`fine`), so nothing on the way bands */
         return { encoder, opts: { fps, verifyDolbyPicture, hardwareStallFallback, samples: ask.samples, shutter: ask.shutter, scale: place.scale, alpha, silent: ask.audio === false || codec === 'png', ...(ask.loudness != null ? { loudness: ask.loudness } : {}), format: { ...format, pix: pixOf(format) },
           skipMissingAudio: true,
+          ...(ask.encoderMode ? { encoderMode: ask.encoderMode } : {}),
+          ...(softwareOnly(ask) ? { hardware: false } : {}),
           ...(ask.hdr ? { hdr: ask.hdr, hardwareStallFallback: false } : {}),
           ...(desktopHighAac(ask, previews.has(job)) ? { desktopHighAac: true } : {}),
           ...(cpu ? { keepsChange: { ...cpu.format, pix: pixOf(cpu.format) } } : {}),
-          ...(quality === 'master' ? { fine: true } : {}), ...(ask.bitrate ? { partSeconds: PART_SECONDS } : {}),
+          ...(quality === 'master' ? { fine: true } : {}), ...(ask.bitrate ? (apple ? { browserPartSeconds: PART_SECONDS } : { partSeconds: PART_SECONDS }) : {}),
           ...(ask.bitrate && codec === 'h264' && place.vf === `scale=${size.w}:${size.h}:flags=lanczos` ? { nativeTargetSize: size } : {}),
           ...(clip || burn ? { root } : {}), ...(clip ? {} : { timeline: pictureTimeline }) } };
       };
       let { encoder, opts } = how(hw);
-      update(job, { encoder });
+      const encoderReason = apple ? (ask.bitrate ? 'Apple hardware required. Average bitrate target only. Native MovieReader requires hardware decoding. Browser and FFmpeg decoding unverified.' : 'Apple hardware encoding required. Native MovieReader requires hardware decoding. Browser and FFmpeg decoding unverified.')
+        : softwareOnly(ask) ? 'Software encoding requested.'
+        : process.platform === 'darwin' && ask.bitrate && /^libx26[45]$/.test(encoder) ? 'Automatic mode uses software for constrained bitrate on macOS.'
+        : hw ? 'Hardware encoder selected automatically.' : 'Automatic selection for the requested format.';
+      update(job, { encoder, encoderReason });
       const target = clip ? clip.dir : burn ? burn.dir : root;
       const out = freeFile(dir, baseName(job.name, ask), CODEC_EXT[codec]);
       if (codec !== 'png') {
@@ -2443,6 +2532,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             selectedRanges = rendered.ranges ?? null;
           }
         } catch (e) {
+          if (apple) {
+            if (!signal.aborted && failureOf(e) === 'encoder') throw new ExportError(`Hardware ${apple.encoder} failed. Software fallback disabled. ${e instanceof Error ? e.message : String(e)}`);
+            throw e;
+          }
           if (ask.hdr) throw e;
           /* the graphics chip's encoder gave up partway (a driver, a size it does not take, sessions or memory it ran out
              of): the rest of this launch encodes without it, starting with this export again. One held to a quality is
@@ -2454,7 +2547,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
           if ((!hw && !appleCpu) || !gaveUp(e)) throw e;
           const again = async (/** @type {string | null} */ chip) => {
             ({ encoder, opts } = how(chip));
-            update(job, { phase: 'retrying', encoder, framesDone: 0, progress: 0, rate: 0, etaMs: null });
+            update(job, { phase: 'retrying', encoder, encoderReason: 'Retry after an encoder failure.', framesDone: 0, progress: 0, rate: 0, etaMs: null });
             await requireDestination(destination);
             const rendered = await renderPart();
             selectedRanges = rendered.ranges ?? null;
@@ -2509,6 +2602,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         if (masterHevc) {
           update(job, { hevcMasterDepth: await hevcMasterDepth(part, signal) });
           signal.throwIfAborted();
+          if (apple && job.hevcMasterDepth !== 10) throw new ExportError('VideoToolbox HEVC master requires verified 10-bit output.');
         }
         if (alpha) {
           phase(job, 'checking');
@@ -2518,9 +2612,8 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
         /* the subtitles as a file beside it, timed to the part exported */
         if (ask.sidecar) {
           phase(job, 'subtitles');
-          const cues = sidecarCues ?? (await subtitlesOf(root, false, timeline)).cues;
           const selected = selectedRanges?.map(([from, to]) => /** @type {[number, number]} */ ([from * 1000, to * 1000]));
-          const visible = selected ? filmSubtitleCuesInRanges(cues, selected) : ask.range ? filmSubtitleCuesInRange(cues, ask.range[0] * 1000, ask.range[1] * 1000) : cues;
+          const visible = selected ? filmSubtitleCuesInRanges(cues, selected) : cues;
           const text = ask.sidecar === 'vtt' ? filmSubtitleVtt(visible) : ask.sidecar === 'txt' ? filmSubtitleTranscript(visible, ask.timecodes) : filmSubtitleSrt(visible);
           if (text) {
             const file = `${part.slice(0, -CODEC_EXT[codec].length)}.${ask.sidecar}`;
@@ -2800,9 +2893,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
   async function exportSubtitles(job, root, dir, signal, timeline) {
     phase(job, 'subtitles');
     const ask = /** @type {SubtitlesAsk & { range?: [number, number], ranges?: [number, number][] }} */ (job.ask);
-    const merge = ask.sidecarTracks === 'visible';
-    const { cues: raw } = await subtitlesOf(root, merge, timeline);
-    const all = merge ? mergedSidecarCues(raw) : raw;
+    const all = await fileCues(root, ask, timeline);
     const cues = ask.ranges ? filmSubtitleCuesInRanges(all, ask.ranges.map(([from, to]) => [from * 1000, to * 1000])) : ask.range ? filmSubtitleCuesInRange(all, ask.range[0] * 1000, ask.range[1] * 1000) : all;
     const format = ask.format ?? 'srt';
     const text = format === 'vtt' ? filmSubtitleVtt(cues) : format === 'txt' ? filmSubtitleTranscript(cues, ask.timecodes) : filmSubtitleSrt(cues);
@@ -3336,9 +3427,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
             const chain = [...(mix.chain ?? []), ...audioSteps(settings)], retuned = settings?.preservesPitch === false && (c.speed !== 1 || Boolean(row.speedCurve));
             if (f.hasAudio && heard && (chain.length || retuned) && c.to > c.from) {
               const joined = nestedSounds.find((s) => s.clip === row.id)?.joined;
-              const made = await changedSound({ file: audio, ...(stream > 1 ? { stream } : {}), from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { curve: row.speedCurve } : {}),
-                ...(row.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
-              sounds.push({ id: row.id, src: `${row.src}#sound=${row.id}`, path: made, at: c.at, from: 0, to: (c.to - c.from) / c.speed, speed: 1, volume,
+              const bakedFrom = { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { curve: row.speedCurve } : {}), ...(row.reverse ? { reverse: true } : {}) };
+              const made = await changedSound({ file: audio, ...(stream > 1 ? { stream } : {}), ...bakedFrom,
+                ...(retuned ? { preservesPitch: false } : {}), ...(chain.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+              sounds.push({ id: row.id, src: `${row.src}#sound=${row.id}`, path: made, at: c.at, from: 0, to: (c.to - c.from) / c.speed, speed: 1, bakedFrom, volume,
                 enabled: heard, role: mix.role ?? soundStem(row.src), track: ti, sourceRow: sourceRows.get(row.id), facts: await factsOf(made),
                 extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - ${row.id} sound`,
                 ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
@@ -3374,9 +3466,10 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
               }
               const { chain, joined } = sound, retuned = sound.preservesPitch === false && (sound.speed !== 1 || Boolean(sound.curve));
               if (heard && (chain?.length || retuned)) {
-                const made = await changedSound({ file: source, ...(stream > 1 ? { stream } : {}), from: sound.from, to: sound.to, speed: sound.speed,
-                  ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}), ...(retuned ? { preservesPitch: false } : {}), ...(chain?.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
-                sounds.push({ id: sound.clip, src: `${src}#sound=${sound.clip}`, path: made, at: sound.at, from: 0, to: (sound.to - sound.from) / sound.speed, speed: 1,
+                const bakedFrom = { from: sound.from, to: sound.to, speed: sound.speed, ...(sound.curve ? { curve: sound.curve } : {}), ...(sound.reverse ? { reverse: true } : {}) };
+                const made = await changedSound({ file: source, ...(stream > 1 ? { stream } : {}), ...bakedFrom,
+                  ...(retuned ? { preservesPitch: false } : {}), ...(chain?.length ? { chain } : {}), ...(joined ? { joined } : {}) }, join(scratch, 'sounds'), signal);
+                sounds.push({ id: sound.clip, src: `${src}#sound=${sound.clip}`, path: made, at: sound.at, from: 0, to: (sound.to - sound.from) / sound.speed, speed: 1, bakedFrom,
                   volume: sound.volume, enabled: heard, role: sound.role ?? soundStem(src), track: ti, facts: await factsOf(made),
                   extracted: `${basename(src).replace(/\.[^.]+$/, '')} - ${sound.clip.split('/').at(-1)} sound`,
                   ...(sound.fade ? { fade: sound.fade } : {}), ...(sound.levels?.length ? { levels: sound.levels } : {}), ...(within !== undefined ? { within } : {}) });
@@ -4186,7 +4279,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
            project each, the ones only played by others compound clips) */
         for (const t of timelines.filter((x) => x.chosen)) {
           const srt = filmSubtitleSrt(t.cues);
-          if (srt) await writeFile(join(staging, `${title} - ${safeName(t.name)}.srt`), srt, 'utf8');
+          if (srt) await writeFile(freeFile(staging, `${title} - ${safeName(t.name)}`, '.srt'), srt, 'utf8');
         }
         const xml = fcp ? fcpxmlDocument(timelines.map((t) => ({ timeline: t.plan, cues: t.cues, project: t.chosen })), { name: job.name, mediaBase: final })
           : xmemlDocument(timelines.map((t) => t.plan), { name: job.name });
@@ -4660,7 +4753,7 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
       // screen-size H.264 preview; ancillary deliveries and the final codec/bit budget are unrelated.
       const { range, fps, frame, fill, audio, captions: pictureCaptions, burnSubtitles, loudness, cover, samples, shutter } = request;
       const ask = checked({ kind: 'video', codec: 'h264', quality: 'high', shortEdge: Math.min(request.shortEdge ?? 640, 640),
-        range, fps, frame, fill, audio, ...(pictureCaptions === undefined ? {} : { captions: pictureCaptions }),
+        range, fps, frame, fill, audio, encoderMode: request.encoderMode, hardware: request.hardware, ...(pictureCaptions === undefined ? {} : { captions: pictureCaptions }),
         ...(burnSubtitles === undefined ? {} : { burnSubtitles }), ...(loudness === undefined ? {} : { loudness }),
         ...(cover === undefined ? {} : { cover }), ...(samples === undefined ? {} : { samples }), ...(shutter === undefined ? {} : { shutter }) });
       if (closing) throw new ExportError('Studio is closing', 503);
@@ -4733,9 +4826,15 @@ export function createExports({ onChange = () => {}, captions = subtitlesForExpo
     },
     /** The dialog reads the caption count and track type together. */
     async captionInfo(/** @type {string} */ root) {
-      const info = await captions(root).catch(() => null);
-      return { subtitles: info ? filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length : 0,
-        captionTracks: Boolean(info?.tracks) };
+      try {
+        const info = await captions(root);
+        return { subtitles: filmSubtitleShown(info.cues, info.style).filter((cue) => cue.durMs > 0 && cue.text.trim()).length,
+          captionTracks: Boolean(info.tracks) };
+      } catch (error) {
+        // An unavailable source still has a track. Its count is unknown, not zero.
+        if (error instanceof CaptionSourceError) return { subtitles: null, captionTracks: true, captionSourceFailure: error.detail };
+        return { subtitles: 0, captionTracks: false };
+      }
     },
     /** @param {string} project @param {string} id */
     seeking(project, id) {
@@ -4777,7 +4876,7 @@ function startVideoWorker() {
  * what breaks in its browsers or encoders ends that export, said in its error, and never Studio. Same arguments and
  * result as render; `signal` asks it to stop, and it is ended if it has not after a few seconds.
  * @param {string[]} args @param {Record<string, any>} opts @param {ReturnType<typeof prepareRenderWorker>} [prepared]
- * @returns {Promise<{ out: string, encoder: string, lines: string[], ranges?: [number, number][] }>}
+ * @returns {Promise<{ out: string, encoder: string, lines: string[], drawing?: Record<string, number>, ranges?: [number, number][] }>}
  */
 function render(args, opts, prepared) {
   const { signal, onProgress, onPrepare, onSoftware, onEncoder, onPhase, onAudioPhase, onChunkRoute, onMediaCopy, onWorkerLimit, onKept, onSeekHint, ...rest } = opts;

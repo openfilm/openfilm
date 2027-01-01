@@ -22,10 +22,11 @@
  *                 details put them back), by their ids (null: none)
  */
 import { VERSION as RULED_VERSION } from '../../src/plugin-rules.mjs';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { studioHome } from './projects.mjs';
 import { chooseFolder, chosenFolder } from '../../src/locations.mjs';
+import { readObjectStoreSync, readStoreSync } from '../../src/store-file.mjs';
 
 /** @typedef {{ scheme: string, custom: Record<string, { base: string, keys: Record<string, string[]> }> }} Keys */
 /** @typedef {{ order: string[], off: string[] }} LibraryCategories */
@@ -132,7 +133,10 @@ const file = () => join(studioHome(), 'prefs.json');
 /** @returns {Prefs} */
 export function readPrefs() {
   let own = null;
-  try { own = JSON.parse(readFileSync(file(), 'utf8')); } catch { /* none yet */ }
+  try {
+    const text = readStoreSync(file());
+    if (text !== null) own = JSON.parse(text);
+  } catch { /* none yet, or not readable for now */ }
   return { ...prefsOf(own), projectsFolder: chosenFolder('projectsFolder') };
 }
 
@@ -142,12 +146,12 @@ export function readPrefs() {
  * @param {unknown} patch @returns {Prefs}
  */
 export function writePrefs(patch) {
-  const now = readPrefs();
+  const at = file();
+  /* one strict read: a failure here must stop the change, never fall back to defaults and write them over the file */
+  const kept = readObjectStoreSync(at);
+  const now = { ...prefsOf(kept), projectsFolder: chosenFolder('projectsFolder') };
   const asked = /** @type {{ proxies?: object, seenVersion?: unknown, projectsFolder?: unknown, keys?: unknown, autoVersions?: unknown, showAutoVersions?: unknown, libraryCategories?: unknown, packNames?: unknown, hiddenItems?: unknown, filesStay?: unknown }} */ (patch && typeof patch === 'object' ? patch : {});
   const next = prefsOf({ ...now, ...asked, proxies: { ...now.proxies, ...(asked.proxies ?? {}) } });
-  const at = file();
-  let kept = {};
-  try { const raw = JSON.parse(readFileSync(at, 'utf8')); if (raw && typeof raw === 'object' && !Array.isArray(raw)) kept = raw; } catch { /* none yet */ }
   const { projectsFolder, ...own } = next;
   mkdirSync(studioHome(), { recursive: true });
   writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...own, proxies: { ...(/** @type {{ proxies?: object }} */ (kept).proxies ?? {}), ...next.proxies } }, null, 2)}\n`);

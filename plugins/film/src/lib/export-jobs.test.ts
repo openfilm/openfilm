@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { endedHeadline, exportAgain, formatBytes, formatFilmTime, startExports, type ExportJob, type ExportJobStatus } from './export-jobs.ts';
+import { appleEncoderIssue, type ExportCapabilities, endedHeadline, exportAgain, formatBytes, formatFilmTime, startExports, type ExportJob, type ExportJobStatus } from './export-jobs.ts';
 import { emptyView } from './keepsake-frame.ts';
 import { filmProgress, finishedJobs, listenForKeepsakes } from './keepsake-live.ts';
 import type { Evidence } from './keepsake-book.ts';
@@ -94,4 +94,18 @@ test('a successful retry counts its own queued revision once, within the origina
   await exportAgain(project, 'other');
   finishedJobs([result('d', 'done')]);
   assert.equal(facts('package').length, 1);
+});
+
+test('Apple-only needs supported hardware, allows an average and refuses peak-limited sizes or covers', () => {
+  const can = { appleHardwareOnly: true, h264: true, hevc: true, hevcBitrate: false } as ExportCapabilities;
+  for (const codec of ['h264', 'hevc'] as const) {
+    assert.equal(appleEncoderIssue(can, codec, null, false), null);
+    assert.equal(appleEncoderIssue(can, codec, 'bitrate', false), null);
+    assert.equal(appleEncoderIssue(can, codec, 'size', false), 'appleLimits');
+    assert.equal(appleEncoderIssue(can, codec, null, true), 'appleLimits');
+    assert.equal(appleEncoderIssue({ ...can, appleHardwareOnly: false }, codec, null, false), 'appleUnavailable');
+  }
+  assert.equal(appleEncoderIssue({ ...can, appleHevc: false }, 'hevc', null, false), 'appleUnavailable');
+  assert.equal(appleEncoderIssue(can, 'vp9', null, false), 'appleUnavailable');
+  assert.equal(appleEncoderIssue(null, 'h264', null, false), 'appleUnavailable');
 });
