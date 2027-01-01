@@ -47,7 +47,7 @@ A matching feature alone cannot establish which version was shipped.
 | Lucide, Feather and Inter in the editor | lucide-react 0.469.0, Feather MIT, Inter 5.3.0 OFL. The same Lucide and Inter versions are in the v0.1.3 and v0.6.0 lockfiles. |
 | Article editor and document import | BlockNote 0.57.0 (MPL-2.0, including the core emoji and CLDR notices), Mammoth 1.13.0 (BSD-2-Clause) and Hls.js 1.7.4 are in the v0.5.0 and v0.6.0 lockfiles. |
 | Formulae, diagrams and layout | See the versioned KaTeX, Mermaid, DOMPurify and elkjs texts and [source downloads](packages/openfilm/licenses/SOURCES.md). For KaTeX check the font terms independently of the code. |
-| Agent and provider marks | [LobeHub license](packages/openfilm/licenses/LobeHub-MIT.txt), [Remix Icon license](packages/openfilm/licenses/Remix-Apache.txt), [Simple Icons dedication](packages/openfilm/licenses/Simple-Icons-CC0.txt). These do not grant trademark rights. |
+| Agent and provider marks | [LobeHub license](packages/openfilm/licenses/LobeHub-MIT.txt), [AtomCode license](packages/openfilm/licenses/AtomCode-MIT.txt), [Remix Icon license](packages/openfilm/licenses/Remix-Apache.txt), [Simple Icons dedication](packages/openfilm/licenses/Simple-Icons-CC0.txt). These do not grant trademark rights. |
 | Electron 45.4.1 | For the original Chromium credit document, download the [official target archive](https://github.com/electron/electron/releases/tag/v45.4.1) and open `LICENSES.chromium.html`. For the Apple Silicon build select `electron-v45.4.1-darwin-arm64.zip`. The Electron license is in the supplement too. |
 
 The [v0.5.4](https://github.com/openfilm/openfilm/blob/v0.5.4/pnpm-lock.yaml) and

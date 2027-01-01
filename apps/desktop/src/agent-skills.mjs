@@ -16,7 +16,7 @@
  *   Copilot       `--disable-mcp-server` for the person's own servers; it has no way to hide a skill, so it keeps all of
  *                 the person's.
  *   Pi            none: it has no skills of its own.
- * CodeBuddy, Cursor, Kimi, MiniMax Code and DeepSeek Harness are not told anything: they have the person's skills and
+ * CodeBuddy, Cursor, Kimi, MiniMax Code, DeepSeek Harness and AtomCode are not told anything: they have the person's skills and
  * servers as in their own terminal. A system-defaults file the person set themselves is left as it is.
  *
  * OpenFilm's skills reach every agent one way, the app's own as any other: by name in its conversation (the catalogue,

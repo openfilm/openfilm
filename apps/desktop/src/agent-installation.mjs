@@ -72,6 +72,8 @@ export const AGENT_PROGRAMS = Object.freeze({
      %APPDATA%\npm. The bridge's bin name alone: `zcode` is the CLI itself, which the bridge starts (it is never
      taken for the bridge), and a bare `zcode-acp` opens the bridge's desktop app before its `server` subcommand */
   zcode: { names: ['zcode-acp-server'] },
+  /* AtomCode's installer: ~/.local/bin or /usr/local/bin, %LOCALAPPDATA%\AtomCode */
+  atomcode: { names: ['atomcode'], dirs: (home, win) => (win ? [join(localAppData(home), 'AtomCode')] : []) },
 });
 
 /* where the Devin CLI is inside Devin.app, Devin Desktop (macOS) */
@@ -765,6 +767,11 @@ export const AGENT_INSTALLERS = Object.freeze({
   doubao: {
     sh: 'npm install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/',
     ps: 'npm.cmd install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/',
+  },
+  /* github.com/atomgit-atomcode/atomcode#installation */
+  atomcode: {
+    sh: 'curl -fsSL https://raw.atomgit.com/atomgit_atomcode/atomcode/raw/main/scripts/install.sh | sh',
+    ps: 'irm https://raw.atomgit.com/atomgit_atomcode/atomcode/raw/main/scripts/install.ps1 | iex',
   },
 });
 

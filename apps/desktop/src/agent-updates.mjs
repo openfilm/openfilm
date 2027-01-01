@@ -9,7 +9,7 @@ export const UPDATE_PACKAGES = Object.freeze({
   opencode: '@opencode/cli', codebuddy: '@tencent-ai/codebuddy-code', qwen: '@qwen-code/qwen-code',
   kimi: '@moonshot-ai/kimi-code', minimax: '@minimax-ai/code',
   qoder: '@qoder-ai/qodercli', grok: '@xai-official/grok', mimo: '@mimo-ai/cli', doubao: '@bytedance/doubao-cli',
-  zcode: 'zcode-acp-server',
+  zcode: 'zcode-acp-server', atomcode: '@atomgit.com/atomcode',
 });
 const DAY = 24 * 60 * 60_000;
 const version = (text) => /\b(\d+\.\d+\.\d+(?:[-+][\w.-]+)?)\b/.exec(String(text ?? ''))?.[1] ?? null;
@@ -76,7 +76,7 @@ export function agentUpdatePlan(agent, { win = process.platform === 'win32', rea
   /* Antigravity's own `agy update`: its installer only installs, and one already there it leaves as it is (Windows,
      2026-11-30: every update of an installed agy "failed", the update terminal closed before completion) */
   const command = { codex: 'update', claude: 'update', cursor: 'update', opencode: 'upgrade', copilot: 'update stable', codebuddy: 'update', kimi: 'upgrade', minimax: 'update',
-    qoder: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update', antigravity: 'update' }[id];
+    qoder: 'update', grok: 'update', kiro: 'update', mimo: 'upgrade', devin: 'update', hermes: 'update', antigravity: 'update', atomcode: 'upgrade' }[id];
   if (command) return { kind: 'command', command: `${win ? '& ' : ''}${quote(agent.path, win)} ${command}` };
   if (id === 'qwen') return { kind: 'command', command: installCommand(id, { win }) };
   return { kind: 'link', url, managed: true };

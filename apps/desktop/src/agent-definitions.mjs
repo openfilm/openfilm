@@ -25,6 +25,8 @@ const definitions = {
   doubao: { name: 'Doubao', install: 'https://www.doubao.com/work/docs/zh-cn/doubao-cli', platforms: ['darwin-arm64', 'win32-x64', 'linux-x64'] },
   /* ZCode speaks ACP through the community bridge zcode-acp-server (Apache-2.0); signed in in ZCode itself */
   zcode: { name: 'ZCode', install: 'https://www.npmjs.com/package/zcode-acp-server' },
+  /* its maker has no build for Windows on ARM */
+  atomcode: { name: 'AtomCode', install: 'https://github.com/atomgit-atomcode/atomcode#installation', platforms: ['darwin-arm64', 'darwin-x64', 'win32-x64', 'linux-arm64', 'linux-x64'] },
   byok: { name: 'Own key', install: null },
 };
 

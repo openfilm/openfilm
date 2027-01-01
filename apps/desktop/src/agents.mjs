@@ -1,7 +1,7 @@
 /**
  * The chat's agents: the person's own Claude Code, Codex, GitHub Copilot, Cursor, OpenCode, CodeBuddy, Qwen Code,
  * Kimi, MiniMax Code, DeepSeek Harness, Google Antigravity, Qoder, Grok Build, Kiro, MiMo Code, Devin, Muse Code,
- * Hermes Agent or Doubao, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over
+ * Hermes Agent, Doubao or AtomCode, driven over the Agent Client Protocol (ACP): a child process speaking JSON-RPC over
  * stdin/stdout.
  * The app is the client: initialize, session/new (or session/resume for a conversation from before), session/prompt;
  * session/update draws the chat, and session/request_permission is handled by the host.
@@ -177,6 +177,9 @@ export const AGENTS = Object.freeze({
      asks. Its line at the end of each turn (how long, how many tokens) is no part of the answer */
   zcode: { label: AGENT_DEFINITIONS.zcode.name, args: ['server'], login: null,
     defaults: { ZCODE_ACP_MODE: 'yolo', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' } },
+  /* AtomCode on an AtomGit account or a model provider of the person's own. Its `status` knows the account alone, so a
+     session is asked: it refuses one with neither. `full` holds for a session it takes up again too */
+  atomcode: { label: AGENT_DEFINITIONS.atomcode.name, args: ['acp'], full: ['--dangerously-skip-permissions', 'acp'], login: ['login'], logout: ['logout'] },
 });
 
 /**
@@ -602,7 +605,8 @@ export function acpSignedIn(id, { fresh = false } = {}) {
   if (kept && (kept.pending || kept.signedIn || (!fresh && Date.now() - kept.at < (kept.keepFor ?? ASKED_FOR_MS)))) return kept.answer;
   const unsureBefore = kept?.unsure ?? 0;
   const answer = (async () => {
-    const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true });
+    // AtomCode accepts a plain ACP session for this check. Reserve its permission override for editing.
+    const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true, answerOnly: id === 'atomcode' });
     try {
       let timeout;
       try { await Promise.race([session.start(), new Promise((_, fail) => { timeout = setTimeout(() => fail(new Error('timed out')), 30_000); })]); }
