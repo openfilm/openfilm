@@ -260,8 +260,8 @@ export interface LocalTranscriptStore {
 }
 
 export interface LocalRunState {
-  /** The running session can accept and acknowledge both kinds of user input. */
-  liveInput?: false | Record<string, unknown>;
+  /** The desktop can queue a follow-up even when the agent cannot take a correction mid-reply. */
+  liveInput?: false | { prefs: Record<string, unknown>; steer: boolean };
   preparingInput?: boolean;
   thinking: boolean;
   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
@@ -286,6 +286,8 @@ export class LocalAgentTurn {
   /* ACP sends deltas. Give the shared reducer whole snapshots so even a repeated space survives. */
   private paragraph?: { id?: string; phase?: TranscriptItem['phase']; text: string };
   interrupted = false;
+  /** The UI also settles refusals and truncated replies as ready. Only end_turn permits another prompt. */
+  stopReason?: string;
 
   constructor(readonly turnId: string, readonly agent: LocalAgentId, readonly turnNo: number, saved: TranscriptItem[] = []) {
     this.items = saved;
@@ -316,8 +318,9 @@ export class LocalAgentTurn {
 
   /** The active model and effort stay fixed for the lifetime of a prompt, including across reloads. */
   enableInput(info?: LocalAgentSessionInfo): void {
-    this.patch({ liveInput: info?.steering && info.followUp && desktopBridge()?.localAgents?.steer
-      ? keptPrefs(info.configOptions ?? [], {}) : false });
+    // Steering alone can pre-empt the reply or start a detached prompt if the agent just finished.
+    this.patch({ liveInput: info && desktopBridge()?.localAgents?.steer
+      ? { prefs: keptPrefs(info.configOptions ?? [], {}), steer: Boolean(info.steering && info.followUp) } : false });
   }
 
   /** When its last update arrived (see drain). */
@@ -333,7 +336,7 @@ export class LocalAgentTurn {
     this.part += 1;
   }
 
-  /** Commit context changes only when Pi actually consumes the input, even if its RPC returns later. */
+  /** Commit context changes only on delivery, even if the RPC returns later. */
   readonly onDelivery = new Map<string, () => void>();
   /** Drafts stay off the saved transcript. Only undelivered follow-ups can be edited again. */
   readonly queuedDrafts = new Map<string, unknown>();
@@ -761,8 +764,8 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
   }
 }
 
-/** A turn that ended because the model could write no more, not because it was done, says so in its last row. */
-function sayCut(turn: LocalAgentTurn, stopReason: string | undefined): void {
+function recordStop(turn: LocalAgentTurn, stopReason: string | undefined): void {
+  turn.stopReason = stopReason;
   if (stopReason === 'max_tokens') turn.notice('agent.answerCut');
 }
 
@@ -806,7 +809,7 @@ function listen(): void {
       const waiter = doneWaiters.get(event.key);
       if (waiter) {
         doneWaiters.delete(event.key);
-        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' } : event);
+        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'unknown' } : event);
       }
       return;
     }
@@ -1034,7 +1037,7 @@ export async function runLocalAgentTurn({
     }
     if (!r.unsent) started(turn);
     turn.model = r.model ?? null;
-    sayCut(turn, r.stopReason);
+    recordStop(turn, r.stopReason);
     return { stopReason: r.stopReason, unsent: r.unsent };
   } finally {
     startedHooks.delete(turn);
@@ -1132,7 +1135,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
     }
     let finished: RecoveredLocalTurn['finished'];
     if (r.done) {
-      if (r.done.ok) sayCut(turn, r.done.stopReason);
+      if (r.done.ok) recordStop(turn, r.done.stopReason);
       turn.seal(undefined, r.done.ok ? undefined : r.done.stall);
       finished = Promise.resolve(r.done);
     } else {
@@ -1148,7 +1151,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
         }, () => {});
       }).then(async (result) => {
         if (!turn.interrupted) await drain(turn);
-        if (result.ok) sayCut(turn, result.stopReason);
+        if (result.ok) recordStop(turn, result.stopReason);
         turn.seal(undefined, result.ok ? undefined : result.stall);
         turnByKey.delete(r.key);
         if (current === turn) current = null;
@@ -1328,7 +1331,7 @@ export async function recoverLoggedTurns(projectId: string): Promise<number> {
       } else dispatch(turn, event);
     }
     const done = [...events].reverse().find((e) => e.kind === 'done') as ({ ok: true; stopReason?: string } | LocalAgentFailure) | undefined;
-    if (done?.ok) sayCut(turn, done.stopReason);
+    if (done?.ok) recordStop(turn, done.stopReason);
     turn.seal(done ? 'unsent' : 'unknown');
     const patch = !done ? { status: 'error' as const, error: INTERRUPTED }
       : done.ok === false ? { status: 'error' as const, error: String(done.error ?? INTERRUPTED), modelConnection: done.modelConnection }

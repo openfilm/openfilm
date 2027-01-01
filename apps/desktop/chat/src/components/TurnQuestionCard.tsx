@@ -85,7 +85,12 @@ export function TurnQuestionCard({
                 autoFocus={freeTextOnly}
                 value={other}
                 onChange={(event) => setOther(event.target.value)}
-                onKeyDown={(event) => { if (event.key === 'Escape' && !freeTextOnly) setOtherOpen(false); }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape') return;
+                  event.preventDefault(); // Close this field without stopping the running task.
+                  if (freeTextOnly) onSkip();
+                  else setOtherOpen(false);
+                }}
                 placeholder={t('turnAsk.otherPlaceholder')}
                 className="h-7 min-w-0 flex-1 rounded-lg bg-[var(--bg-field)] px-2.5 text-[13px] text-[var(--text)] outline-none placeholder:text-[var(--text-faint)] focus:ring-1 focus:ring-[var(--border-strong)]"
               />

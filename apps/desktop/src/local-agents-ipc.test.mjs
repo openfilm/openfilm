@@ -135,6 +135,65 @@ test('Codex video reads reach the window, replay and turn log as counts without 
   assert.equal(rawOutput.result.content[1].data, 'private-audio', 'the source object remains untouched');
 });
 
+async function workingAgent(t, info) {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-agent-input-'));
+  const handlers = new Map(), events = [], prompts = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => { ipc.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
+  const sender = { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) };
+  t.mock.method(AgentSession.prototype, 'start', async () => info);
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const cancel = t.mock.method(AgentSession.prototype, 'cancel', async () => {});
+  let reply, next = Promise.withResolvers();
+  t.mock.method(AgentSession.prototype, 'prompt', function (blocks, { turnId }) {
+    this.opts.onSend?.({ prompt: blocks });
+    prompts.push([turnId, blocks[0].text]);
+    reply = Promise.withResolvers();
+    next.resolve();
+    next = Promise.withResolvers();
+    return reply.promise;
+  });
+  const turnId = 'local:input';
+  const call = (name, opts) => handlers.get('desktop:local-agents:' + name)({ sender }, opts);
+  const { key } = await call('start', { agent: 'codex', cwd });
+  const done = call('prompt', { key, meta: { turnId }, text: 'Start' });
+  const request = (name, opts) => call(name, { key, turnId, ...opts });
+  // Let the current prompt end, then wait for the next prompt or the turn's final result.
+  const finish = (reason = 'end_turn') => { reply.resolve(reason); return Promise.race([done, next.promise]); };
+  return { request, turnId, prompts, events, finish, cancel };
+}
+
+test('a refused prompt never sends the queued follow-up to a steering-only adapter (#951)', async t => {
+  const { request, turnId, prompts, events, finish, cancel } = await workingAgent(t, { steering: true });
+  const input = { behavior: 'followUp', messageId: 'next', label: 'Shorter', text: 'Shorter' };
+  assert.equal((await request('steer', input)).outcome, 'queued');
+  assert.equal((await finish('refusal')).stopReason, 'refusal');
+  assert.equal((await request('steer', { ...input, messageId: 'late' })).outcome, 'failed');
+  assert.deepEqual(events.filter(e => e.kind === 'input').map(e => e.state), ['followUp']);
+  assert.deepEqual(prompts, [[turnId, 'Start']]);
+  assert.equal(cancel.mock.callCount(), 0);
+});
+
+test('without native queuing, follow-ups wait in order on one turn, can be recalled and stop with it (#951)', async t => {
+  const { request, turnId, prompts, events, finish, cancel } = await workingAgent(t, {});
+  for (const text of ['First', 'Withdraw', 'Second', 'Last']) {
+    const input = { behavior: 'followUp', messageId: text, label: text, text, draft: { text } };
+    assert.equal((await request('steer', input)).outcome, 'queued');
+  }
+  assert.equal((await request('recall', { messageId: 'Withdraw' })).ok, true);
+  const [turn] = await request('running');
+  assert.deepEqual(turn.events.flatMap(e => e.draft ? [e.draft.text] : []), ['First', 'Second', 'Last']);
+  assert.deepEqual(prompts, [[turnId, 'Start']]);
+  await finish();
+  assert.equal((await request('recall', { messageId: 'First' })).ok, false);
+  await finish();
+  assert.equal(cancel.mock.callCount(), 0);
+  await request('cancel');
+  assert.equal((await finish()).stopReason, 'cancelled');
+  assert.deepEqual(prompts, [[turnId, 'Start'], [turnId, 'First'], [turnId, 'Second']]);
+  assert.deepEqual(events.filter(e => e.kind === 'input' && !e.state).map(e => e.text), ['First', 'Second']);
+});
+
 test('the idle warning survives reload and only the owning window can extend its live request', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'of-agent-wait-'));
   const meta = { turnId: 'local:waiting', projectId: 'one' };

@@ -108,8 +108,22 @@ try {
         key, kind: 'update', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Late reply after stop.' } },
       });
       globalThis.reportAgentExit = () => event.sender.send('desktop:local-agents:event', { key, kind: 'exit', code: 1, stderr: '' });
-      if (/^Hold this task|^Break the connection/.test(text)) return new Promise((resolve) => { globalThis.finishConversationAgent = resolve; });
+      if (/^Hold this task|^Break the connection/.test(text)) return new Promise((resolve) => {
+        globalThis.heldTurn = meta.turnId;
+        globalThis.finishConversationAgent = result => { globalThis.heldTurn = null; resolve(result); };
+      });
       return { ok: true, stopReason: 'end_turn' };
+    });
+    handle('desktop:local-agents:steer', (event, { key, turnId, messageId, behavior, label, text, draft }) => {
+      if (globalThis.heldTurn !== turnId) return { outcome: 'promptRequired' };
+      const input = { key, kind: 'input', id: messageId, text: label };
+      event.sender.send('desktop:local-agents:event', { ...input, state: behavior, draft });
+      globalThis.deliverFollowUp = () => {
+        globalThis.conversationAgentMessages.push(text);
+        globalThis.conversationAgentTurnIds.push(turnId);
+        event.sender.send('desktop:local-agents:event', input);
+      };
+      return { outcome: 'queued' };
     });
     handle('desktop:local-agents:cancel', () => {
       globalThis.conversationAgentStops += 1;
@@ -195,7 +209,7 @@ try {
   const editor = page.locator('[data-prompt-editor]');
   const send = async (text) => { await editor.fill(text); await editor.press('Enter'); };
   const composerAction = page.locator('[data-composer-action]');
-  const sendButton = page.getByRole('button', { name: 'Send edit instruction', exact: true });
+  const sendButton = page.getByRole('button', { name: 'Queue', exact: true });
   const stop = page.getByRole('button', { name: 'Stop task', exact: true });
   const resume = page.getByRole('button', { name: 'Continue task', exact: true });
   const sent = () => app.evaluate(() => globalThis.conversationAgentMessages);
@@ -211,23 +225,21 @@ try {
   await waitForSent(2);
   await stop.waitFor();
   assert.equal(await savedTitle.locator('svg').count(), 0, 'the running conversation keeps a plain title');
-  /* a message sent while the conversation's turn runs stops it at once and goes on from there (River, 2026-12-09:
-     "随时打断，继续调整") */
+  // Steering without a native queue must not stop the reply in progress.
   await editor.fill('Send while another reply is running.');
   assert.equal(await composerAction.count(), 1);
-  assert.equal(await stop.count(), 0);
+  assert.equal(await stop.count(), 1);
   assert.equal(await sendButton.isEnabled(), true);
   const stopsBefore = await app.evaluate(() => globalThis.conversationAgentStops);
-  await app.evaluate(() => { globalThis.holdConversationStop = true; });
   await sendButton.click();
-  await page.getByText('Send while another reply is running.', { exact: true }).waitFor();
+  await page.locator('[data-queued-inputs]').getByText('Send while another reply is running.').waitFor();
   assert.equal((await sent()).length, 2);
-  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore + 1);
-  await app.evaluate(() => {
-    globalThis.holdConversationStop = false;
-    globalThis.finishConversationAgent({ ok: true, stopReason: 'cancelled' });
-  });
+  assert.equal(await app.evaluate(() => globalThis.conversationAgentStops), stopsBefore);
+  await app.evaluate(() => globalThis.deliverFollowUp());
   assert.match((await waitForSent(3)).at(-1), /^Send while another reply is running\./);
+  assert.equal(await app.evaluate(() => globalThis.conversationAgentTurnIds[1] === globalThis.conversationAgentTurnIds[2]), true);
+  await app.evaluate(() => globalThis.finishConversationAgent({ ok: true, stopReason: 'end_turn' }));
+  await page.locator('[data-voice-action="main"]').waitFor();
 
   await send('Hold this task for resume.');
   await waitForSent(4);

@@ -269,6 +269,8 @@ export const enUS = {
     openSettings: 'Open Settings',
     steerTask: 'Add to current task',
     workingPlaceholder: 'Add a detail · {key} to queue',
+    localSourcesWait: 'This older Codex chat needs to update before it can use local attachments. Your draft is here. Send it when this reply ends.',
+    queuePlaceholder: 'Send after this reply',
     queue: 'Queue',
     recall: 'Recall message',
     recallPlaceholder: '{key} to recall the last queued message',

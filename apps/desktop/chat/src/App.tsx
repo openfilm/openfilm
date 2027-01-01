@@ -77,7 +77,7 @@ import {
   type LocalTranscriptStore,
 } from '@/lib/local-agent-run';
 import { desktopBridge, type LocalAgentFailure, type LocalAgentId, type LocalAgentTurnMeta, type ModelConnectionFailure, type PromptImage } from '@/lib/desktop-bridge';
-import { videoHandoff, withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
+import { interruptedPrompt, videoHandoff, withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
 import { undoNotes } from '@/lib/undo-notes';
 import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
@@ -1378,10 +1378,14 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   // A model or effort picked mid-run applies to a new turn. Pi cannot change a request in flight.
   const liveOptions = sameRun?.state.liveInput;
   const picked = agentPrefs[agent] ?? {};
-  const live = sameRun && liveOptions && Object.entries(liveOptions).every(([id, value]) =>
+  const live = sameRun && liveOptions && Object.entries(liveOptions.prefs).every(([id, value]) =>
     !(id in picked) || picked[id] === value) ? sameRun.turn : null;
-  const starting = sameRun && (sameRun.state.preparingInput ||
-    (sameRun.state.liveInput === undefined && (agent === 'openfilm' || agent === 'byok')));
+  const queueOnly = live && liveOptions && !liveOptions.steer;
+  // An older Codex session must be replaced to understand local sources. Keep this draft intact
+  // until a normal send can open the replacement without stopping the current reply.
+  const needsSourceSession = live && agent === 'codex' && renewForLocalSources(shownSessionItem, agent,
+    localReferencesText(attachmentsInText(composerFiles.files, followUpRefs)));
+  const starting = sameRun && (sameRun.state.preparingInput || liveOptions === undefined);
   // Keep File objects here only until delivery. The shell keeps a serializable draft across page reloads.
   const queuedDrafts = React.useRef(new Map<string, { draft: ComposerDraft; files: DesktopAttachment[] }>());
   const hasQueue = React.useSyncExternalStore(liveStore.subscribe, () =>
@@ -1450,7 +1454,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       const { turn, behavior } = input;
       const quotes = message.chatQuotes?.map(q => [`“${q.quotedText}”`, q.comment].filter(Boolean).join(' ')) ?? [];
       const label = [instruction, ...quotes].filter(Boolean).join('\n');
-      // Preserve submission order while files and references resolve. Pi owns the queue after dispatch.
+      // Preserve submission order while files and references resolve. The shell owns the queue after dispatch.
       turn.patch({ preparingInput: true });
       const data = await prepared.catch(() => null);
       let outcome = 'failed';
@@ -1471,10 +1475,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       queuedDrafts.current.delete(id);
       if (outcome === 'promptRequired') {
         turn.onDelivery.delete(id);
-        // The previous prompt completed while preparing this one. Never interrupt a newer run.
+        // Only follow a successful reply. Never interrupt a newer run.
         await waitForRunningLocalTurn(turn.turnId);
-        if (!turn.interrupted && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)
-          && loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn.id === turn.turnId) {
+        const last = loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn;
+        if (!turn.interrupted && turn.stopReason === 'end_turn' && last?.id === turn.turnId && last.status === 'ready'
+          && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)) {
           return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, message }), prepared, message, files);
         }
       }
@@ -1502,7 +1507,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (!draft) return;
     turn.patch({ preparingInput: true });
     try {
-      // Pi may already have taken the message. Restore only after it confirms removal.
+      // Restore only after the queue confirms removal. The agent may already have taken the message.
       if (!await recallLocalAgentInput(turn, id)) return;
       queuedDrafts.current.delete(id);
       const files = composerFiles.restore(original?.files ?? saved?.attachments ?? []);
@@ -1528,7 +1533,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   /** False when the message could not enter the send queue and the comment must stay in the composer. */
   function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[], queue = false, freeOnly = false): boolean {
-    if (starting || live?.state.preparingInput) return false;
+    if (starting || live?.state.preparingInput || needsSourceSession) return false;
     const chatQuotes = toChatQuoteItems(quoteDraftItems);
     const draftText = latestDraft.current;
     if (queue && active) {
@@ -1589,8 +1594,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.rows].flatMap(([id, draft]) => id === sessionId ? [] : draft.references.map(pill => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
-    void sendMessage(message, files, live ? { input: queue
-      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText } }
+    void sendMessage(message, files, live ? { input: queue || queueOnly
+      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText, quotes: [...quoteDraftItems] } }
       : { turn: live, behavior: 'steer' } } : {});
     return true;
   }
@@ -1627,8 +1632,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     && !followUpFilled);
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : live ? 'composer.steerTask' : 'project.sendFollowUp');
-  const canSend = followUpFilled && chatRestored && online && !starting;
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask'
+    : queueOnly ? 'composer.queue' : live ? 'composer.steerTask' : 'project.sendFollowUp');
+  const canSend = followUpFilled && chatRestored && online && !starting && !needsSourceSession;
   /* spoken instead of typed: what was said, where one writes (lib/voice) */
   const voice = useSpoken(composerRef, followUp, submitFollowUp, sessionId);
   const speaking = isSpeaking(voice);
@@ -1680,10 +1686,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         });
         return;
       }
-      const partialReply = saved.items.filter((item) => item.kind === 'text').map((item) => item.text).join('\n\n').slice(-8_000);
       const handoff = agent !== stopped.localAgent?.id;
       const text = handoff ? withInterruptedTask(history.filter(({ turn }) => turn.id !== stopped.id), saved)
-        : nativeRecovery ? '' : JSON.stringify({ originalRequest: stopped.prompt, partialReply });
+        : nativeRecovery ? '' : interruptedPrompt(saved);
       void runTurn(openTurn(stopped.id, stopped.prompt, stopped.promptDisplay ?? null, stopped.attachments,
         { by: agent, recovery: stopped, handoff }), Promise.resolve({ text, images: [] }));
     };
@@ -1996,9 +2001,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const tall = studioStart || heldFiles.length > 0 || quoteDrafts.length > 0 || !oneLine || (speaking && Boolean(written.trim()));
   const specialHint = dropping ? t('project.dropReference') : voicePlaceholder(voice, t);
   const recalling = hasQueue && !followUpFilled;
-  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder') : live ? t('composer.workingPlaceholder')
+  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder')
+    : queueOnly ? t('composer.queuePlaceholder') : live ? t('composer.workingPlaceholder')
     : t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')).replace('{key}', QUEUE_KEY);
-  const compactHint = recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
+  const compactHint = queueOnly && !recalling ? t('composer.queue')
+    : recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
     : `@ ${t('project.assets')} · / ${t('project.tools')}`;
   const editComposerCard = (
     <div className="flex flex-col gap-1">
@@ -2023,7 +2030,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           onChange={setQuoteDrafts}
           onSend={(drafts) => {
             const sent = submitWithQuotes(drafts);
-            if (!sent) setFollowUpError((said) => said ?? t('chatQuote.sendBlocked'));
+            if (!sent && !needsSourceSession) setFollowUpError((said) => said ?? t('chatQuote.sendBlocked'));
             return sent;
           }}
           onFocusComposer={() => composerRef.current?.focus()}
@@ -2280,6 +2287,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   ) : null}
                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
                   {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
+                  {needsSourceSession && <Notice>{t('composer.localSourcesWait')}</Notice>}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {editComposerCard}
                   {studioStart && <ProjectStarters compact assetsOpen={assetsOpen} />}

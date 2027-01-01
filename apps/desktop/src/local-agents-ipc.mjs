@@ -16,7 +16,7 @@
  *                                    either way); `model` beside the stopReason: the model that answered, for an
  *                                    agent whose session names none (Copilot's, from its record)
  *   desktop:local-agents:steer       { key, turnId, messageId, behavior, label, text, images? } → { outcome }
- *                                    The agent queues the input. Its receipt and delivery share the original journal.
+ *                                    The agent or the desktop queues the input. Receipt and delivery share the original journal.
  *   desktop:local-agents:recall      { key, turnId, messageId } → { ok }  withdraw one pending follow-up
  *   desktop:local-agents:adopt       { key, turnId | null, meta? }   what the agent does with nobody having written (a
  *                                    background task of its own came back) is the page's turn `turnId`: written in its
@@ -257,7 +257,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
 
   // A composer draft is for this page and a reload of it. Keep it out of the agent and the disk journal.
   const withDraft = (turn, event) => {
-    const draft = event.kind === 'input' && event.state === 'followUp' ? turn?.inputs?.get(event.id)?.draft : undefined;
+    const draft = event.kind === 'input' && event.state === 'followUp' ? (turn?.queue ?? turn?.inputs)?.get(event.id)?.draft : undefined;
     return draft === undefined ? event : { ...event, draft };
   };
   const send = (entry, key, payload) => {
@@ -455,6 +455,11 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
         },
         onSend: (sent) => {
           entry.turn?.dispatch?.resolve(true);
+          // A queued prompt can still be stopped while the agent prepares its context.
+          if (entry.turn?.sending) {
+            send(entry, key, entry.turn.sending);
+            entry.turn.sending = null;
+          }
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
@@ -505,7 +510,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     entry.lastPrompt = attempt;
     if (turn) {
       // Context preparation may still be awaiting I/O. The first prompt must precede any input.
-      if (entry.info?.followUp) turn.dispatch = Promise.withResolvers();
+      if (entry.info?.steering && entry.info.followUp) turn.dispatch = Promise.withResolvers();
+      else turn.queue = new Map();
       entry.turn = turn;
       file.write(recovering ? 'resume' : 'prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
     }
@@ -520,7 +526,16 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     try {
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
       const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(meta?.offer ?? { submittedAt: meta?.startedAt });
-      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, freeOnly, isStopped: () => turn?.stopRequested });
+      const isStopped = () => turn?.stopRequested || entry.closing;
+      let stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, freeOnly, isStopped });
+      // An adapter without a follow-up queue can take another prompt once its reply finishes.
+      // Keep the same session, journal and Stop button. A refusal, error or stop ends the queue.
+      while (stopReason === 'end_turn' && !isStopped() && turn?.queue?.size && entry.turn === turn) {
+        const [id, input] = turn.queue.entries().next().value;
+        turn.queue.delete(id);
+        turn.sending = { kind: 'input', id, text: input.label };
+        stopReason = await entry.session.prompt(input.blocks, { turnId: meta.turnId, sources: input.sources, freeOnly, isStopped });
+      }
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
@@ -572,6 +587,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
       turn.file.end();
       turn.done = result;
       turn.inputs?.clear();
+      turn.queue?.clear();
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
@@ -622,10 +638,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(opts.offer);
     if (turn?.dispatch && !await turn.dispatch.promise) return { outcome: 'failed' };
     if (turn?.stopRequested || entry.turn !== turn) return { outcome: 'failed' };
+    if (turn?.queue && turn.done && turn.done.stopReason !== 'end_turn') return { outcome: 'failed' };
     if (!turn || turn.done || !(entry.running > 0)) return { outcome: 'promptRequired' };
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts.images) : [];
     const text = String(opts.text ?? '');
     const blocks = [{ type: 'text', text }, ...images];
+    if (turn.queue) {
+      if (behavior !== 'followUp') return { outcome: 'failed' };
+      turn.queue.set(id, { label, draft: opts.draft, blocks, sources: opts.sources });
+      send(entry, key, { kind: 'input', id, text: label, state: behavior });
+      return { outcome: 'queued' };
+    }
     /* Pi can consume an input before its RPC returns. Drop the draft as soon as it does. */
     const inputs = turn.inputs ??= new Map();
     inputs.set(id, { label, behavior, draft: behavior === 'followUp' ? opts.draft : undefined });
@@ -646,9 +669,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     const { key, turnId, messageId: id } = opts ?? {};
     const entry = ownedSession(event, key);
     const turn = entry?.turn;
-    if (!turn || turn.stopRequested || turn.done || turn.meta.turnId !== turnId
-      || turn.inputs?.get(id)?.behavior !== 'followUp' || !await entry.session.recall(id)) return { ok: false };
-    turn.inputs.delete(id);
+    if (!turn || turn.stopRequested || turn.done || turn.meta.turnId !== turnId) return { ok: false };
+    if (turn.queue) {
+      if (!turn.queue.delete(id)) return { ok: false };
+    } else {
+      if (turn.inputs?.get(id)?.behavior !== 'followUp' || !await entry.session.recall(id)) return { ok: false };
+      turn.inputs.delete(id);
+    }
     if (entry.turn === turn && !turn.done) send(entry, key, { kind: 'input-recalled', id });
     return { ok: true };
   });

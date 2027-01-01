@@ -269,6 +269,8 @@ export const es: Words = {
     openSettings: 'Abrir Configuración',
     steerTask: 'Añadir a la tarea actual',
     workingPlaceholder: 'Añade detalles · {key} para poner en cola',
+    localSourcesWait: 'Esta conversación antigua de Codex debe actualizarse para usar adjuntos locales. Tu borrador sigue aquí. Envíalo cuando termine la respuesta.',
+    queuePlaceholder: 'Enviar después de esta respuesta',
     queue: 'Poner en cola',
     recall: 'Recuperar mensaje',
     recallPlaceholder: '{key} para recuperar el último mensaje en cola',

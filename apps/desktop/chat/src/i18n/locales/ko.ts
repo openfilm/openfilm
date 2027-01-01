@@ -265,6 +265,8 @@ export const ko: Words = {
     openSettings: '설정 열기',
     steerTask: '현재 작업에 추가',
     workingPlaceholder: '지시 추가 · {key}로 대기열에 넣기',
+    localSourcesWait: '이전 Codex 대화에서 로컬 첨부 파일을 사용하려면 업데이트가 필요합니다. 초안은 그대로 남아 있습니다. 현재 답변이 끝나면 보내세요.',
+    queuePlaceholder: '현재 답변이 끝나면 보내기',
     queue: '대기열에 넣기',
     recall: '메시지 회수',
     recallPlaceholder: '{key}로 마지막 대기 메시지 회수',

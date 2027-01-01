@@ -723,6 +723,7 @@ test('resume the same form with earlier choices and the free-text draft intact',
     await page.evaluate(() => {
       const bridge = window.openfilmDesktop.localAgents;
       window.replies = [];
+      bridge.cancel = async () => { window.stopped = true; };
       bridge.prompt = (key) => new Promise(resolve => {
         bridge.answerQuestion = async (...args) => {
           window.replies.push(args);
@@ -744,6 +745,10 @@ test('resume the same form with earlier choices and the free-text draft intact',
     await card.getByText('Something else…').click();
     const draft = card.getByPlaceholder('Type your answer');
     await draft.fill('Warm');
+    await draft.dispatchEvent('keydown', { key: 'Escape' });
+    await draft.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => window.stopped), undefined);
+    await card.getByText('Something else…').click();
     await card.getByRole('button', { name: 'Close' }).click();
     await card.waitFor({ state: 'hidden' });
     assert.deepEqual(await page.evaluate(() => window.replies), []);
@@ -954,6 +959,47 @@ for (const mode of ['studio', 'chat']) test(`in ${mode}, updates, later user mes
     await checkSteps();
   }));
 
+test('Enter queues a detail for a connected agent without stopping its reply or dismissing its question (#951)', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.evaluate(() => {
+      window.hold = true;
+      window.inputs = [];
+      const agent = window.openfilmDesktop.localAgents;
+      agent.cancel = async () => { window.stopped = true; };
+      agent.answerQuestion = async (...args) => { window.answer = args; return { ok: true }; };
+      agent.steer = async (key, input) => {
+        window.inputs.push(input);
+        window.sendEvent({ key, kind: 'input', id: input.messageId, text: input.label, state: input.behavior, draft: input.draft });
+        return { outcome: 'queued' };
+      };
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    await editor.fill('Edit my film');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    await page.evaluate(() => window.sendEvent({ kind: 'question', key: 'k0', requestId: 'q', toolCallId: null,
+      questions: [{ id: 'style', question: 'Which style?', options: [] }] }));
+    const answer = page.getByPlaceholder('Type your answer');
+    await answer.fill('Warm');
+    await answer.press('Escape');
+    await page.getByRole('button', { name: 'Resume question' }).click();
+    await editor.fill('Use the second take');
+    await page.getByRole('button', { name: 'Stop task' }).waitFor();
+    await editor.press('Enter');
+    await page.locator('[data-queued-inputs]').getByText('Use the second take').waitFor();
+    await answer.press('Enter');
+    await page.waitForFunction(() => window.answer);
+    assert.deepEqual(await page.evaluate(() => window.answer), ['k0', 'q', { style: { text: 'Warm' } }]);
+    const { calls, inputs, stopped } = await page.evaluate(() => ({ calls: window.calls, inputs: window.inputs, stopped: window.stopped }));
+    assert.equal(stopped, undefined);
+    assert.equal(calls.length, 1);
+    assert.equal(inputs.length, 1);
+    assert.equal(inputs[0].behavior, 'followUp');
+    assert.equal(inputs[0].turnId, calls[0].id);
+    assert.equal(inputs[0].draft.text, 'Use the second take');
+  }));
+
 test('a running Pi task accepts Enter and Alt+Enter on one journal, keeps Stop available, and never resends an uncertain input', { timeout: 60_000 }, () =>
   withChat(async (page, mount) => {
     await page.evaluate(() => {
@@ -1105,6 +1151,87 @@ test('the queue numbers requests above the composer, recalls the last draft with
     assert.equal(await editor.locator('[data-pill-kind]').count(), 2);
     assert.equal(await queue.count(), 0);
     assert.deepEqual(await page.evaluate(() => [window.calls.length, window.inputs.length, window.stops]), [1, 4, 0]);
+  }));
+
+for (const reason of ['refusal', 'max_tokens', 'end_turn']) {
+  test(`a queued reference prepared after ${reason} is only sent after a normal reply`, { timeout: 60_000 }, () =>
+    withChat(async (page, mount) => {
+      await page.evaluate(reason => {
+        const app = window.openfilmDesktop;
+        app.completeInStudio = refs => new Promise(resolve => { window.finishRef = () => resolve(refs); });
+        app.localAgents.steer = async () => { window.steered = true; return { outcome: 'failed' }; };
+        app.localAgents.prompt = async (_, text) => {
+          window.calls.push(text);
+          if (window.calls.length === 1) await new Promise(resolve => { window.finishReply = resolve; });
+          return { ok: true, stopReason: window.calls.length === 1 ? reason : 'end_turn' };
+        };
+      }, reason);
+      await mount();
+      const editor = page.locator('[data-prompt-editor]').first();
+      await editor.fill('Inspect');
+      await editor.press('Enter');
+      await page.waitForFunction(() => window.finishReply);
+      await editor.fill('Use this ');
+      await page.evaluate(() => window.refer({ id: 'clip1', label: 'Clip', facts: 'Clip at 2s' }));
+      await editor.locator('[data-pill-kind="thing"]').waitFor();
+      await editor.press('Enter');
+      await page.waitForFunction(() => window.finishRef);
+      await page.evaluate(() => window.finishReply());
+      await page.waitForFunction(() => window.last === 'ready');
+      await page.evaluate(() => window.finishRef());
+      if (reason === 'end_turn') await page.waitForFunction(() => window.calls.length === 2);
+      else await page.locator('[data-input-state="unsent"]').getByText('Use this', { exact: false }).waitFor();
+      const { calls, steered } = await page.evaluate(() => ({ calls: window.calls, steered: window.steered }));
+      assert.equal(steered, undefined);
+      assert.equal(calls.length, reason === 'end_turn' ? 2 : 1);
+      if (reason === 'end_turn') assert.match(calls[1], /Clip at 2s/);
+    }));
+}
+
+test('a legacy Codex chat keeps a local attachment in the draft until a new session can take it', { timeout: 60_000 }, () =>
+  withChat(async (page, mount) => {
+    await page.route('**/files/bring', route => route.fulfill({ json: { landed: ['assets/shoot'] } }));
+    await page.evaluate(() => {
+      const app = window.openfilmDesktop;
+      const stamp = new Date().toISOString();
+      const session = { id: 'first', title: 'Old', turns: 1, createdAt: stamp, updatedAt: stamp, agent: 'codex', agentSessions: { codex: 'old' } };
+      app.chat.load = async () => ({ last: session.id, sessions: [session], turns: [{
+        turn: { id: 'local:old', sessionId: session.id, prompt: 'Old', status: 'ready', createdAt: stamp, updatedAt: stamp }, items: [],
+      }] });
+      app.pickFolder = async () => '/there/shoot';
+      app.chat.describePaths = async paths => paths.map(path => ({ path, folder: true, size: 1 }));
+      window.hold = true;
+      app.localAgents.start = async (_, cwd, resume) => ({
+        ok: true, key: resume || 'new', info: { sessionId: resume || 'new', resumed: !!resume, configOptions: [] },
+      });
+      app.localAgents.steer = async () => { window.steered = true; return { outcome: 'queued' }; };
+      app.localAgents.close = async () => {};
+    });
+    await mount();
+    const editor = page.locator('[data-prompt-editor]').first();
+    await editor.fill('Inspect');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.go);
+    await page.locator('[data-composer-add]').first().click();
+    await page.locator('.of-menu [role="menuitem"]').nth(1).click();
+    const file = page.locator('[data-held-file][data-state="ready"]');
+    await file.waitFor();
+    await editor.press('End');
+    await editor.pressSequentially(' Check this folder');
+    await page.getByText(enUS.composer.localSourcesWait).waitFor();
+    assert.ok(await page.locator('[data-composer-action]').isDisabled());
+    await editor.press('Enter');
+    assert.equal(await file.count(), 1);
+    assert.match(await editor.innerText(), /Check this folder/);
+    await page.evaluate(() => { window.hold = false; window.go(); });
+    await page.waitForFunction(() => window.last === 'ready');
+    await editor.press('Enter');
+    await page.waitForFunction(() => window.calls.length === 2);
+    const { calls, steered } = await page.evaluate(() => ({ calls: window.calls, steered: window.steered }));
+    assert.equal(steered, undefined);
+    assert.deepEqual(calls.map(c => c.key), ['old', 'new']);
+    assert.deepEqual(calls[1].sources, [{ kind: 'folder', path: '/there/shoot' }]);
+    assert.match(calls[1].text, /Check this folder/);
   }));
 
 test('a queued request that missed Pi starts a single new turn after the last one settles', { timeout: 60_000 }, () =>
