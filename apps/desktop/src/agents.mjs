@@ -605,7 +605,8 @@ export function acpSignedIn(id, { fresh = false } = {}) {
   if (kept && (kept.pending || kept.signedIn || (!fresh && Date.now() - kept.at < (kept.keepFor ?? ASKED_FOR_MS)))) return kept.answer;
   const unsureBefore = kept?.unsure ?? 0;
   const answer = (async () => {
-    const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true });
+    // AtomCode accepts a plain ACP session for this check. Reserve its permission override for editing.
+    const session = new AgentSession({ agent: id, cwd: probeFolder(), forget: true, answerOnly: id === 'atomcode' });
     try {
       let timeout;
       try { await Promise.race([session.start(), new Promise((_, fail) => { timeout = setTimeout(() => fail(new Error('timed out')), 30_000); })]); }

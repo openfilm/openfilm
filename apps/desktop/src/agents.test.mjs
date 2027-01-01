@@ -61,13 +61,31 @@ async function countingAgent(prefix, failWith = null) {
       const request = JSON.parse(line);
       if (request.method === 'initialize') send({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } });
       if (request.method === 'session/new') {
-        appendFileSync(${JSON.stringify(calls)}, 'session\\n');
+        appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + '\\n');
         send({ jsonrpc: '2.0', id: request.id, ...(${JSON.stringify(failWith)} ? { error: ${JSON.stringify(failWith)} } : { result: { sessionId: 'probe' } }) });
       }
     });
   `);
-  return { dir, program, sessions: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0) };
+  const args = () => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+  return { dir, program, args, sessions: () => args().length };
 }
+
+test('AtomCode checks sign-in without granting the permissions of an editing session', async (t) => {
+  const { rmSync } = await import('node:fs');
+  const { forgetAgentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-atomcode-');
+  const chat = new AgentSession({ agent: 'atomcode', cwd: agent.dir });
+  t.after(() => {
+    chat.close();
+    forgetAgentStatus('atomcode');
+    setChosenPaths({});
+    rmSync(agent.dir, { recursive: true, force: true });
+  });
+  setChosenPaths({ atomcode: agent.program });
+  assert.equal(await acpSignedIn('atomcode'), true);
+  await chat.start();
+  assert.deepEqual(agent.args(), [['acp'], ['--dangerously-skip-permissions', 'acp']]);
+});
 
 for (const forget of [false, true]) test(`CodeBuddy refusing a ${forget ? 'model picker' : 'chat'} session invalidates a previous successful probe (#886)`, async (t) => {
   const { rmSync } = await import('node:fs');
