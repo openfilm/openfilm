@@ -46,9 +46,10 @@ interface Native {
   /* the window's tabs (src/tabs.mjs) */
   conversations: Required<Pick<NonNullable<StudioHost['conversations']>, 'list' | 'listMany'>> & {
     /* `message`: a new conversation's first message, sent by its chat as it opens */
-    open(projectId: string, sessionId: string | null, message?: FirstMessage): Promise<unknown>;
+    open(projectId: string, sessionId: string | null, message?: FirstMessage, intent?: number): Promise<unknown>;
     switching(): void;
-    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: FirstMessage}>): Stop;
+    claim?(deliveryId: string, ok?: boolean): Promise<boolean>;
+    onSelect(listener: Listener<{projectId: string; sessionId: string | null; message?: FirstMessage; deliveryId?: string}>): Stop;
     edit(projectId: string, sessionId: string, edit: HostConversationEdit): Promise<boolean>;
     onEdit(listener: Listener<{projectId: string; sessionId: string; edit: HostConversationEdit}>): Stop;
     publish(projectId: string, list: HostConversationList | null): void;
@@ -267,20 +268,65 @@ const conversationList = signal<HostProjectConversations | null>(null);
 const titleSlot = signal<HTMLElement | null>(null);
 const managerSlot = signal<ConversationManagerSlot | null>(null);
 /* a conversation asked for (with a new one's first message) before the project's chat listens, given to it once it does */
-let pendingConversation: { projectId: string; sessionId: string | null; message?: FirstMessage } | null = null;
+type ConversationSelection = { projectId: string; sessionId: string | null; message?: FirstMessage; deliveryId?: string };
+let pendingConversation: ConversationSelection | null = null;
+let pendingErrorWatch: MutationObserver | null = null;
 let conversationAction: { projectId: string; select: (id: string | null, message?: FirstMessage) => void } | null = null;
+function stopPendingErrorWatch() {
+  pendingErrorWatch?.disconnect();
+  pendingErrorWatch = null;
+}
+function failPendingDeliveryIfError(): boolean {
+  if (!pendingConversation?.deliveryId || typeof document === 'undefined') return false;
+  if (!document.querySelector('[data-page-ready="error"], [data-chat-history-failed]')) return false;
+  const id = pendingConversation.deliveryId;
+  pendingConversation = null;
+  stopPendingErrorWatch();
+  void native.conversations.claim?.(id, false);
+  return true;
+}
+function deliverSelection(
+  projectId: string,
+  select: (id: string | null, message?: FirstMessage) => void,
+  request: ConversationSelection,
+) {
+  if (!request.deliveryId || !native.conversations.claim) {
+    select(request.sessionId, request.message);
+    return;
+  }
+  const { deliveryId, sessionId, message } = request;
+  void native.conversations.claim(deliveryId, true).then((claimed) => {
+    if (!claimed) return;
+    if (conversationAction?.projectId === projectId) conversationAction.select(sessionId, message);
+    else if (!pendingConversation) pendingConversation = { projectId, sessionId, ...(message ? { message } : {}) };
+  }, () => {});
+}
 /* the chat of the project shown changes its own conversations (the sidebar asks it; another window's sidebar too) */
 let conversationEditor: { projectId: string; edit: (id: string, edit: HostConversationEdit) => boolean } | null = null;
 native.conversations.onEdit(request => {
   if (request.projectId === chatProjectId() && conversationEditor?.projectId === request.projectId) conversationEditor.edit(request.sessionId, request.edit);
 });
 
-function selectConversation(request: {projectId: string; sessionId: string | null; message?: FirstMessage}) {
+function selectConversation(request: ConversationSelection) {
   if (request.projectId !== chatProjectId()) return;
   setChatOpen(true);
   if (assets.open && layout.libraryDock === 'chat') setAssetsOpen(false);
-  if (conversationAction?.projectId === request.projectId) conversationAction.select(request.sessionId, request.message);
-  else pendingConversation = request; // a cold project may still be reading its on-disk chat
+  if (conversationAction?.projectId === request.projectId) {
+    deliverSelection(request.projectId, conversationAction.select, request);
+    return;
+  }
+  if (pendingConversation?.projectId === request.projectId && pendingConversation.message && request.sessionId === null && !request.message) return;
+  if (pendingConversation?.deliveryId && pendingConversation.deliveryId !== request.deliveryId) {
+    void native.conversations.claim?.(pendingConversation.deliveryId, false);
+  }
+  stopPendingErrorWatch();
+  pendingConversation = request; // a cold project may still be reading its on-disk chat
+  if (request.deliveryId && !failPendingDeliveryIfError() && typeof MutationObserver !== 'undefined' && document.documentElement) {
+    pendingErrorWatch = new MutationObserver(() => { failPendingDeliveryIfError(); });
+    pendingErrorWatch.observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['data-page-ready', 'data-chat-history-failed'],
+    });
+  }
 }
 native.conversations.onSelect(selectConversation);
 /* the chat's conversations, for this page's sidebar, and told to the app for the other tabs' (only when they change) */
@@ -691,8 +737,8 @@ export const host: StudioHost = {
       return current?.projectId === id ? current : native.conversations.list(id);
     },
     listMany: native.conversations.listMany,
-    open: async (id, sessionId, message) => {
-      if (id !== chatProjectId()) return native.conversations.open(id, sessionId, message);
+    open: async (id, sessionId, message, intent) => {
+      if (id !== chatProjectId()) return native.conversations.open(id, sessionId, message, intent);
       selectConversation({ projectId: id, sessionId, ...(message ? { message } : {}) });
       return true;
     },
@@ -998,7 +1044,8 @@ export const ready = hello.then((h) => {
     if (pendingConversation?.projectId === projectId) {
       const request = pendingConversation;
       pendingConversation = null;
-      select(request.sessionId, request.message);
+      stopPendingErrorWatch();
+      deliverSelection(projectId, select, request);
     }
     return () => { if (conversationAction === action) conversationAction = null; };
   },

@@ -256,8 +256,11 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     list: (projectId) => ipcRenderer.invoke('desktop:conversations:list', { projectId }),
     listMany: (projectIds) => ipcRenderer.invoke('desktop:conversations:list-many', { projectIds }),
     /* `message`: a new conversation's first message, sent by its chat as it opens (one begun where no project was open) */
-    open: (projectId, sessionId, message) => ipcRenderer.invoke('desktop:conversations:open', { projectId, sessionId, ...(message ? { message } : {}) }),
+    open: (projectId, sessionId, message, intent) => ipcRenderer.invoke('desktop:conversations:open', {
+      projectId, sessionId, ...(message ? { message } : {}), ...(intent !== undefined ? { intent } : {}),
+    }),
     switching: () => ipcRenderer.send('desktop:conversations:switching'),
+    claim: (deliveryId, ok = true) => ipcRenderer.invoke('desktop:conversations:claim', { deliveryId, ok }),
     onSelect: on('desktop:conversations:select'),
     edit: (projectId, sessionId, edit) => ipcRenderer.invoke('desktop:conversations:edit', { projectId, sessionId, edit }),
     onEdit: on('desktop:conversations:edit'),
@@ -268,11 +271,12 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
   tabs: {
     list: () => ipcRenderer.invoke('desktop:tabs:list'),
     onChange: (listener) => on('desktop:tabs')(({ tabs, offSidebar }) => listener(tabs, offSidebar)),
+    beginOpen: (projectId) => ipcRenderer.invoke('desktop:tabs:begin-open', { projectId }),
     show: (id) => ipcRenderer.invoke('desktop:tabs:show', { id }),
     close: (id) => ipcRenderer.invoke('desktop:tabs:close', { id }),
     removeFromSidebar: (projectId) => ipcRenderer.invoke('desktop:tabs:remove-from-sidebar', { projectId }),
-    open: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId }),
-    openWithoutPreview: (projectId) => ipcRenderer.invoke('desktop:tabs:new', { projectId, withoutPreview: true }),
+    open: (projectId, intent) => ipcRenderer.invoke('desktop:tabs:new', { projectId, ...(intent !== undefined ? { intent } : {}) }),
+    openWithoutPreview: (projectId, intent) => ipcRenderer.invoke('desktop:tabs:new', { projectId, withoutPreview: true, ...(intent !== undefined ? { intent } : {}) }),
     move: (id, index) => ipcRenderer.invoke('desktop:tabs:move', { id, index }),
     report: (state) => ipcRenderer.invoke('desktop:tabs:report', state ?? {}),
     gone: (projectIds) => ipcRenderer.invoke('desktop:tabs:gone', { projectIds }),

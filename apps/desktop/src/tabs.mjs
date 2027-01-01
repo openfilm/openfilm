@@ -26,7 +26,8 @@ export function projectGone(projects, projectId) {
 
 /**
  * @typedef {{ id: string, projectId: string, title: string, working: boolean, asking: boolean,
- *   exporting: number | null, exportStage?: string, generating?: boolean, shown: number }} Tab
+ *   exporting: number | null, exportStage?: string, generating?: boolean, shown: number,
+ *   presented: boolean, wasOffSidebar?: boolean, reopenedFrom?: { projectId: string, title: string, at: number } }} Tab
  * @typedef {{ tabs: Array<{ projectId: string, title?: string }>, active: number, offSidebar?: string[] }} SavedTabs
  */
 
@@ -46,7 +47,11 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
      short history of tabs that can be reopened, including projects with no tab at all. */
   const offSidebar = new Set(saved?.offSidebar ?? []);
 
-  const make = (/** @type {string} */ projectId, title = '') => ({ id: newId(), projectId, title, working: false, asking: false, exporting: null, shown: now() });
+  const make = (
+    /** @type {string} */ projectId,
+    title = '',
+    /** @type {{ presented?: boolean, wasOffSidebar?: boolean, reopenedFrom?: { projectId: string, title: string, at: number } }} */ extra = {},
+  ) => ({ id: newId(), projectId, title, working: false, asking: false, exporting: null, shown: now(), presented: false, ...extra });
   const indexOf = (/** @type {string} */ id) => tabs.findIndex((t) => t.id === id);
 
   /* the tabs as last left; a project in two of them (an older save) once */
@@ -57,7 +62,7 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
       if (!projectId || seen.has(projectId)) continue;
       seen.add(projectId);
       offSidebar.delete(projectId);
-      tabs.push(make(projectId, typeof t?.title === 'string' ? t.title : ''));
+      tabs.push(make(projectId, typeof t?.title === 'string' ? t.title : '', { presented: true }));
     }
     active = saved.active === -1 ? null : tabs[Math.min(Math.max(0, Number(saved.active) || 0), tabs.length - 1)]?.id ?? null;
   }
@@ -83,11 +88,39 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
     open({ projectId, title = '' }) {
       const there = api.byProject(projectId);
       if (there) { api.activate(there.id); return there; }
-      const tab = make(projectId, title);
+      const wasOffSidebar = offSidebar.has(projectId);
+      const tab = make(projectId, title, { wasOffSidebar });
       const at = active ? indexOf(active) + 1 : tabs.length;
       tabs.splice(at, 0, tab);
       api.activate(tab.id);
       return tab;
+    },
+    /** @param {string} id Mark a tab whose page was shown at least once. */
+    markPresented(id) {
+      const tab = api.get(id);
+      if (!tab) return false;
+      tab.presented = true;
+      delete tab.wasOffSidebar;
+      delete tab.reopenedFrom;
+      return true;
+    },
+    /**
+     * Drop an idle tab whose initial open never succeeded, restoring prior sidebar and reopen state.
+     * @param {string} id
+     */
+    abandon(id) {
+      const i = indexOf(id);
+      if (i < 0) return false;
+      const tab = tabs[i];
+      if (tab.presented || tab.working || tab.asking || tab.generating || tab.exporting != null) return false;
+      tabs.splice(i, 1);
+      if (tab.wasOffSidebar) offSidebar.add(tab.projectId);
+      if (tab.reopenedFrom) {
+        closed.push(tab.reopenedFrom);
+        if (closed.length > REOPEN_KEPT) closed.shift();
+      }
+      if (active === id) active = null;
+      return true;
     },
     /** @param {string | null} id */
     activate(id) {
@@ -159,7 +192,8 @@ export function createTabs({ saved = null, now = Date.now, newId = randomUUID } 
         if (!last) break;
         const there = api.byProject(last.projectId);
         if (there) { api.activate(there.id); return there; }
-        const tab = make(last.projectId, last.title);
+        const wasOffSidebar = offSidebar.has(last.projectId);
+        const tab = make(last.projectId, last.title, { wasOffSidebar, reopenedFrom: last });
         tabs.splice(Math.min(last.at, tabs.length), 0, tab);
         api.activate(tab.id);
         return tab;

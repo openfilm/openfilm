@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPagePresentation, createPictureChecks, keepPainted, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
+import { readFileSync } from 'node:fs';
+import { createPagePresentation, createPictureChecks, createTabNavigation, keepPainted, keepPaintedOnce, paintPage, preparePage, projectReadySelector, resurface, revealPage, syncPagePointer, waitForPageFrame } from './page-presentation.mjs';
 import { createTabs } from './tabs.mjs';
 import { runInNewContext } from 'node:vm';
 
@@ -587,4 +588,465 @@ test('a view resurfaced is made a pixel shorter and given its size back, then in
   events.length = 0;
   resurface(view({ x: 0, y: 0, width: 1280, height: 800 }, true));
   assert.deepEqual(events, [], 'a closed page is left');
+});
+
+test('projectReadySelector accepts the tab project, sub-timeline/slow-read page markers and error screens (#1015)', async () => {
+  const selector = projectReadySelector('sub-1');
+  const check = async (attr, value) => {
+    let frame;
+    const promise = runInNewContext(`(${waitForPageFrame.toString()})(40, ${JSON.stringify(selector)})`, {
+      setTimeout, clearTimeout,
+      requestAnimationFrame: (fn) => { frame = fn; return 1; },
+      cancelAnimationFrame: () => {},
+      document: {
+        querySelector: (s) => {
+          for (const part of s.split(',').map((p) => p.trim())) {
+            const m = /^\[([\w-]+)="([^"]+)"\]$/.exec(part);
+            if (m && m[1] === attr && m[2] === value) return {};
+          }
+          return null;
+        },
+      },
+    });
+    frame(); frame();
+    return promise;
+  };
+  assert.equal(await check('data-project-navigation-ready', 'sub-1'), true);
+  assert.equal(await check('data-page-ready', 'sub-1'), true);
+  assert.equal(await check('data-page-ready', 'error'), true);
+  assert.equal(await check('data-page-ready', 'other-project'), false);
+});
+
+test('createTabNavigation bounds safe mode, preserves busy views across failed retries, orders conversations and drives real preload IPC (#1015)', async () => {
+  const preloadSource = readFileSync(new URL('./preload.cjs', import.meta.url), 'utf8');
+  const tick = () => new Promise((r) => setImmediate(r));
+  const prompt131 = 'Create a moody neon night street montage with rhythmic cuts, ambient rain sound design, and subtle anamorphic flares at 24fps now!!';
+
+  function harness({ canKeep } = {}) {
+    const tabs = createTabs(), paused = new Set(), dialogs = [], loads = new Map(), views = new Map();
+    const discarded = [], retiredProjects = [], selectedConversations = [], loadCallbacks = new Map();
+    let viewSeq = 0, pages, currentSenderTab = null, native;
+    const destroyView = (id, view = views.get(id)) => {
+      if (!view) return;
+      view.destroyed = true;
+      for (const fn of view.onDestroyed) fn();
+      discarded.push([id, view]);
+      if (views.get(id) === view) views.delete(id);
+    };
+    const dropView = (id) => { if (pages) pages.drop(id); else destroyView(id); };
+    const nav = createTabNavigation({
+      home: 'home', deliveryTimeoutMs: 40, getTabs: () => tabs, getPresentation: () => pages, ensurePresentation: () => pages,
+      getView: (id) => views.get(id),
+      makeView: (id) => {
+        const view = { id, instance: ++viewSeq, crashed: false, destroyed: false, loadedUp: false, onDestroyed: [], lastDeliveryId: null };
+        views.set(id, view);
+        return view;
+      },
+      isViewAlive: (v) => Boolean(v && !v.destroyed && !v.crashed),
+      isViewCrashed: (id) => Boolean(views.get(id)?.crashed && !views.get(id)?.destroyed),
+      destroyDeadView: (id) => destroyView(id),
+      isPreviewPaused: (tab) => paused.has(tab), pausePreview: (tab) => paused.add(tab), clearPreviewPaused: (tab) => paused.delete(tab),
+      dropView, onTabRetired: (projectId) => retiredProjects.push(projectId),
+      getWords: () => ({ title: 'OpenFilm', message: 'Failed', detail: 'Retry.', tryAgain: 'Try Again', dismiss: 'OK', safeLabel: 'Open without preview' }),
+      showDialog: (options) => new Promise((resolve) => {
+        options.signal.addEventListener('abort', () => resolve({ response: options.cancelId }), { once: true });
+        dialogs.push({ options, resolve });
+      }),
+    });
+    pages = nav.createPresentation({
+      canKeep: canKeep ?? ((v) => Boolean(v && !v.destroyed && !v.crashed)),
+      resume: (id) => new Promise((resolve, reject) => { loads.set(`resume:${id}`, { resolve, reject }); }),
+      prepareReady(id, view) {
+        let resolve, reject;
+        const ready = new Promise((yes, no) => { resolve = yes; reject = no; });
+        const finishLoad = () => {
+          view.loadedUp = true;
+          const cbs = loadCallbacks.get(view) ?? [];
+          loadCallbacks.delete(view);
+          for (const cb of cbs) cb();
+        };
+        const acceptChat = (ok = true) => Boolean(view.lastDeliveryId && nav.claimDelivery(view.lastDeliveryId, id, ok));
+        loads.set(id, { view, finishLoad, acceptChat, resolvePaint: () => resolve(), resolve: () => { finishLoad(); acceptChat(true); resolve(); }, reject });
+        return ready;
+      },
+      afterPresent: (_id, _view, markTabPresented) => markTabPresented(),
+      discard: (id, view) => destroyView(id, view),
+    });
+    const openConv = (opts, resolveProject = async (projectId) => ({ id: projectId, name: projectId })) => {
+      const said = opts.sessionId === null && opts.message?.text ? opts.message.text : null;
+      return nav.openConversation({ ...opts, hasMessage: Boolean(said) }, {
+        resolveProject,
+        onTarget: async (target, project, showTarget, isLatestConversation) => {
+          const delivery = said ? nav.beginDelivery(target.id) : null;
+          let tracked = null;
+          const watchView = (v) => {
+            if (!delivery || !v || tracked === v) return;
+            tracked = v;
+            v.lastDeliveryId = delivery.deliveryId;
+            v.onDestroyed.push(() => delivery.fail());
+          };
+          try {
+            const view = views.get(target.id);
+            const up = Boolean(view?.loadedUp && !view.crashed && !view.destroyed);
+            if (up) {
+              watchView(view);
+              if (!delivery || nav.claimDelivery(delivery.deliveryId, target.id, true)) {
+                selectedConversations.push([project.id, opts.sessionId, 'up', ...(said ? [said] : [])]);
+              }
+            }
+            let told = up;
+            const tell = () => {
+              const cur = views.get(target.id);
+              if (told || !isLatestConversation() || !cur || cur.destroyed) return;
+              told = true;
+              watchView(cur);
+              selectedConversations.push([project.id, opts.sessionId, 'cold', ...(said ? [said] : [])]);
+            };
+            const before = views.get(target.id), shown = showTarget(), made = !up ? views.get(target.id) : null;
+            if (made && (!before || !made.loadedUp)) loadCallbacks.set(made, [...(loadCallbacks.get(made) ?? []), tell]);
+            const ok = Boolean(await shown && tabs.activeId() === target.id);
+            if (ok && !up) tell();
+            if (!delivery) return ok;
+            if (delivery.isSettled()) return delivery.isAccepted();
+            const live = views.get(target.id);
+            if (!told || !live || live.destroyed) return delivery.fail();
+            return await delivery.wait();
+          } finally { delivery?.cleanup(); }
+        },
+      });
+    };
+    const handlers = new Map([
+      ['desktop:tabs:begin-open', (_ev, { projectId }) => nav.beginOpen(projectId)],
+      ['desktop:tabs:new', (_ev, { projectId, withoutPreview, intent }) => ({ ok: nav.newTab(projectId, withoutPreview === true, intent) })],
+      ['desktop:tabs:show', (_ev, { id }) => { void nav.showTab(String(id)); return { ok: true }; }],
+      ['desktop:tabs:report', (_ev, payload) => nav.reportTab(currentSenderTab, payload)],
+      ['desktop:conversations:open', (_ev, opts) => openConv(opts, opts._resolve)],
+      ['desktop:conversations:claim', (_ev, { deliveryId, ok = true }) => nav.claimDelivery(deliveryId, currentSenderTab, ok !== false)],
+    ]);
+    runInNewContext(preloadSource, {
+      process: { platform: process.platform, isMainFrame: true },
+      require: () => ({
+        contextBridge: { exposeInMainWorld: (_k, v) => { native = v; } },
+        ipcRenderer: { invoke: (ch, opts) => handlers.get(ch)?.({}, opts ?? {}), send: () => {}, on: () => () => {}, removeListener: () => {} },
+      }),
+    });
+    return { tabs, nav, paused, dialogs, loads, views, discarded, retiredProjects, selectedConversations, pages, openConv, native, setSenderTab: (id) => { currentSenderTab = id; } };
+  }
+
+  /* 1. Safe mode offered once (defaultId: 0); second failure offers only OK and rolls back unshown tab. */
+  {
+    const h = harness(), homeReady = h.nav.showPage('home');
+    h.loads.get('home').resolve();
+    await homeReady;
+    assert.equal(h.nav.newTab('slow-hang'), true);
+    const tabId = h.tabs.byProject('slow-hang').id;
+    h.loads.get(tabId).reject(new Error('Editor did not become ready'));
+    await tick();
+    assert.equal(h.dialogs.length, 1);
+    assert.equal(h.dialogs[0].options.defaultId, 0);
+    assert.deepEqual(h.dialogs[0].options.buttons, ['Open without preview', 'OK']);
+    assert.equal(h.tabs.activeId(), null);
+    h.dialogs[0].resolve({ response: 0 });
+    await tick();
+    assert.equal(h.paused.has(h.tabs.get(tabId)), true);
+    h.loads.get(tabId).reject(new Error('Editor did not become ready'));
+    await tick();
+    assert.equal(h.dialogs.length, 2);
+    assert.deepEqual(h.dialogs[1].options.buttons, ['OK']);
+    assert.equal(h.tabs.byProject('slow-hang'), null);
+    h.dialogs[1].resolve({ response: 0 });
+    await tick();
+    assert.equal(h.dialogs.length, 2);
+  }
+
+  /* 2. Busy owners survive failed/superseded Safe Mode retries & leaveToProjects; explicit retirement discards; crashed views replace. */
+  {
+    const h = harness();
+    h.nav.newTab('busy-proj');
+    const busyId = h.tabs.byProject('busy-proj').id, initialBusyView = h.views.get(busyId);
+    h.loads.get(busyId).resolve();
+    await tick();
+    h.tabs.setAgents(['busy-proj']);
+    h.nav.newTab('idle-proj');
+    const idleId = h.tabs.byProject('idle-proj').id, initialIdleView = h.views.get(idleId);
+    h.loads.get(idleId).resolve();
+    await tick();
+
+    const resumingBusy = h.nav.showTab(busyId);
+    await Promise.resolve();
+    h.loads.get(`resume:${busyId}`).reject(new Error('Editor did not become ready'));
+    await resumingBusy;
+    await tick();
+    const discardsBefore = h.discarded.length;
+    h.dialogs[0].resolve({ response: 0 });
+    await tick();
+    assert.equal(h.views.get(busyId), initialBusyView);
+    h.loads.get(busyId).reject(new Error('Page loading timed out'));
+    await tick();
+    assert.deepEqual(h.dialogs[1].options.buttons, ['OK']);
+    assert.equal(h.discarded.length, discardsBefore);
+    assert.equal(h.views.get(busyId), initialBusyView);
+    h.dialogs[1].resolve({ response: 0 });
+    await tick();
+
+    const retryBusyAgain = h.nav.showTab(busyId);
+    await Promise.resolve();
+    assert.equal(h.loads.get(busyId).view, initialBusyView);
+    h.nav.newTab('other-c');
+    h.loads.get(h.tabs.byProject('other-c').id).resolve();
+    await tick();
+    h.loads.get(busyId).reject(new Error('Page loading timed out'));
+    assert.equal(await retryBusyAgain, false);
+    assert.equal(h.discarded.length, discardsBefore);
+
+    const openBusyClean = h.nav.showTab(busyId);
+    h.loads.get(busyId).resolve();
+    assert.equal(await openBusyClean, true);
+    h.setSenderTab(busyId);
+    assert.deepEqual(await h.native.tabs.report({ toProjects: true }), { ok: true });
+    h.loads.get('home').resolve();
+    await tick();
+    assert.equal(h.pages.currentId(), 'home');
+    assert.equal(h.views.get(busyId), initialBusyView);
+    assert.ok(h.tabs.get(busyId));
+
+    h.pages.release(busyId);
+    const failBeforeClose = h.nav.showTab(busyId);
+    await Promise.resolve();
+    h.loads.get(busyId).reject(new Error('Page loading timed out'));
+    assert.equal(await failBeforeClose, false);
+    h.dialogs.at(-1).resolve({ response: 0 });
+    await tick();
+    assert.equal(h.discarded.length, discardsBefore);
+    h.tabs.setAgents([]);
+    h.tabs.close(busyId, { keepOnSidebar: true });
+    h.pages.retire(busyId);
+    assert.ok(h.discarded.some(([id, v]) => id === busyId && v === initialBusyView));
+
+    initialIdleView.crashed = true;
+    const reopenCrashed = h.nav.showTab(idleId);
+    await Promise.resolve();
+    assert.ok(h.discarded.some(([id, v]) => id === idleId && v === initialIdleView));
+    assert.notEqual(h.views.get(idleId), initialIdleView);
+    h.loads.get(idleId).resolve();
+    assert.equal(await reopenCrashed, true);
+
+    h.setSenderTab(idleId);
+    assert.deepEqual(await h.native.tabs.report({ toProjects: true }), { ok: true });
+    await tick();
+    assert.equal(h.tabs.get(idleId), null);
+    assert.deepEqual(h.tabs.offSidebar(), []);
+    assert.deepEqual(h.retiredProjects, ['idle-proj']);
+  }
+
+  /* 3. Intent forwarding, post-lookup dismissal, s1/s2 conversation ordering, and atomic first-message delivery claims. */
+  {
+    const h = harness(), homeReady = h.nav.showPage('home');
+    h.loads.get('home').resolve();
+    await homeReady;
+
+    const [intentA1, intentA2, intentA3] = await Promise.all(['A', 'A', 'A'].map((p) => h.native.tabs.beginOpen(p)));
+    const lookupA2Gate = Promise.withResolvers();
+    let entered = false;
+    const pendingA2 = h.openConv({ projectId: 'A', sessionId: 's1', intent: intentA2 }, async () => { entered = true; return lookupA2Gate.promise; });
+    await Promise.resolve();
+    assert.equal(entered, true);
+
+    const firstOpen = h.native.conversations.open('A', null, undefined, intentA1);
+    await tick();
+    h.loads.get(h.tabs.byProject('A').id).reject(new Error('Editor did not become ready'));
+    assert.equal(await firstOpen, false);
+    await tick();
+    h.dialogs[0].resolve({ response: 1 });
+    await tick();
+    assert.equal(h.tabs.byProject('A'), null);
+    lookupA2Gate.resolve({ id: 'A', name: 'Project A' });
+    assert.equal(await Promise.race([pendingA2, new Promise((_, rej) => setTimeout(() => rej(new Error('hung')), 250))]), false);
+    assert.deepEqual(await h.native.tabs.open('A', intentA3), { ok: false });
+    assert.equal(h.dialogs.length, 1);
+
+    h.selectedConversations.length = 0;
+    const tokS1 = await h.native.tabs.beginOpen('P'), tokS2 = await h.native.tabs.beginOpen('P');
+    const s1Lookup = Promise.withResolvers();
+    const openS1 = h.openConv({ projectId: 'P', sessionId: 's1', intent: tokS1 }, () => s1Lookup.promise);
+    const openS2 = h.openConv({ projectId: 'P', sessionId: 's2', intent: tokS2 });
+    await tick();
+    h.loads.get(h.tabs.byProject('P').id).resolve();
+    assert.equal(await openS2, true);
+    s1Lookup.resolve({ id: 'P', name: 'Project P' });
+    assert.equal(await openS1, false);
+    assert.deepEqual(h.selectedConversations, [['P', 's2', 'cold']]);
+
+    h.selectedConversations.length = 0;
+    const openQ1 = h.openConv({ projectId: 'Q', sessionId: 'q-old', intent: await h.native.tabs.beginOpen('Q') });
+    await tick();
+    const openQ2 = h.openConv({ projectId: 'Q', sessionId: 'q-new', intent: await h.native.tabs.beginOpen('Q') });
+    await tick();
+    h.loads.get(h.tabs.byProject('Q').id).resolve();
+    assert.deepEqual(await Promise.all([openQ1, openQ2]), [false, true]);
+    assert.deepEqual(h.selectedConversations, [['Q', 'q-new', 'cold']]);
+
+    /* Delayed lookup M1 while B is presented keeps B active/saved across both success and failure. */
+    h.selectedConversations.length = 0;
+    const m1Lookup = Promise.withResolvers();
+    const sendM1 = h.openConv({ projectId: 'M1', sessionId: null, message: { text: prompt131 } }, () => m1Lookup.promise);
+    const openBOther = h.native.conversations.open('B-other', 'sb', undefined, await h.native.tabs.beginOpen('B-other'));
+    await tick();
+    const tabBOther = h.tabs.byProject('B-other').id;
+    h.loads.get(tabBOther).resolve();
+    assert.equal(await openBOther, true);
+    m1Lookup.resolve({ id: 'M1', name: 'M1' });
+    await tick();
+    const tabM1 = h.tabs.byProject('M1').id;
+    assert.equal(h.tabs.activeId(), tabBOther);
+    h.loads.get(tabM1).resolve();
+    assert.equal(await sendM1, true);
+    assert.equal(h.pages.currentId(), tabBOther);
+    assert.equal(h.pages.wantedId(), tabBOther);
+    assert.equal(h.tabs.activeId(), tabBOther);
+    assert.equal(h.tabs.saved().tabs[h.tabs.saved().active]?.projectId, 'B-other');
+    assert.deepEqual(h.selectedConversations.filter((c) => c[0] === 'M1'), [['M1', null, 'cold', prompt131]]);
+    assert.equal(h.nav.abandonUnshownTab(tabM1), false);
+
+    const m1FailLookup = Promise.withResolvers();
+    const sendM1Fail = h.openConv({ projectId: 'M1-bg-fail', sessionId: null, message: { text: prompt131 } }, () => m1FailLookup.promise);
+    await h.native.conversations.open('B-other', 'sb', undefined, await h.native.tabs.beginOpen('B-other'));
+    m1FailLookup.resolve({ id: 'M1-bg-fail', name: 'M1 Fail' });
+    await tick();
+    const tabM1Fail = h.tabs.byProject('M1-bg-fail').id;
+    h.loads.get(tabM1Fail).finishLoad();
+    h.loads.get(tabM1Fail).reject(new Error('Editor did not become ready'));
+    assert.equal(await sendM1Fail, false);
+    assert.equal(h.tabs.byProject('M1-bg-fail'), null);
+    assert.equal(h.tabs.activeId(), tabBOther);
+    assert.equal(h.tabs.saved().tabs[h.tabs.saved().active]?.projectId, 'B-other');
+
+    /* Re-clicking M2 while loading delivers once without empty trailing selection. */
+    h.selectedConversations.length = 0;
+    const sendM2 = h.native.conversations.open('M2', null, { text: prompt131 });
+    await tick();
+    const reclickM2 = h.native.conversations.open('M2', null, undefined, await h.native.tabs.beginOpen('M2'));
+    await tick();
+    h.loads.get(h.tabs.byProject('M2').id).resolve();
+    assert.deepEqual(await Promise.all([sendM2, reclickM2]), [true, true]);
+    assert.deepEqual(h.selectedConversations.filter((c) => c[0] === 'M2'), [['M2', null, 'cold', prompt131]]);
+
+    /* Accepted delivery survives late paint timeout; unaccepted did-finish-load fails & rolls back; expiry & negative claim reject later claims. */
+    const sendM3 = h.native.conversations.open('M3', null, { text: prompt131 });
+    await tick();
+    const tabM3 = h.tabs.byProject('M3').id, viewM3 = h.views.get(tabM3);
+    h.loads.get(tabM3).finishLoad();
+    h.loads.get(tabM3).acceptChat(true);
+    h.loads.get(tabM3).reject(new Error('Editor did not become ready'));
+    assert.equal(await sendM3, true);
+    assert.equal(viewM3.destroyed, false);
+    h.dialogs.at(-1).resolve({ response: 1 });
+    await tick();
+    assert.ok(h.tabs.get(tabM3));
+
+    const dialogsBeforeM4 = h.dialogs.length;
+    const sendM4 = h.native.conversations.open('M4-script-blocked', null, { text: prompt131 });
+    await tick();
+    const tabM4 = h.tabs.byProject('M4-script-blocked').id;
+    h.loads.get(tabM4).finishLoad();
+    h.loads.get(tabM4).reject(new Error('Editor did not become ready'));
+    assert.equal(await sendM4, false);
+    assert.equal(h.dialogs.length, dialogsBeforeM4 + 1);
+    h.dialogs.at(-1).resolve({ response: 1 });
+    await tick();
+    assert.equal(h.tabs.byProject('M4-script-blocked'), null);
+
+    const sendM5 = h.native.conversations.open('M5-expired', null, { text: prompt131 });
+    await tick();
+    const tabM5 = h.tabs.byProject('M5-expired').id;
+    h.loads.get(tabM5).finishLoad();
+    const m5Id = h.views.get(tabM5).lastDeliveryId;
+    h.setSenderTab(tabBOther);
+    assert.equal(await h.native.conversations.claim(m5Id, true), false);
+    h.loads.get(tabM5).resolvePaint();
+    assert.equal(await sendM5, false);
+    h.setSenderTab(tabM5);
+    assert.equal(await h.native.conversations.claim(m5Id, true), false);
+
+    const sendM6 = h.native.conversations.open('M6-neg-claim', null, { text: prompt131 });
+    await tick();
+    const tabM6 = h.tabs.byProject('M6-neg-claim').id;
+    h.loads.get(tabM6).finishLoad();
+    const m6Id = h.views.get(tabM6).lastDeliveryId;
+    h.setSenderTab(tabM6);
+    assert.equal(await h.native.conversations.claim(m6Id, false), false);
+    h.loads.get(tabM6).resolvePaint();
+    assert.equal(await sendM6, false);
+    assert.equal(await h.native.conversations.claim(m6Id, true), false);
+  }
+
+  /* 4. onAbandoned cleanup, presented idle resume survival, stale Safe callback, and stale HOME retry freshness. */
+  {
+    const h = harness(), homeReady = h.nav.showPage('home');
+    h.loads.get('home').resolve();
+    await homeReady;
+
+    h.nav.newTab('cold-superseded');
+    const coldA = h.tabs.byProject('cold-superseded').id;
+    h.nav.newTab('healthy-b');
+    const tabHealthyB = h.tabs.byProject('healthy-b').id;
+    h.loads.get(tabHealthyB).resolve();
+    await tick();
+    h.loads.get(coldA).reject(new Error('Page loading timed out'));
+    await tick();
+    assert.equal(h.tabs.byProject('cold-superseded'), null);
+    assert.equal(h.dialogs.length, 0);
+
+    const backHome = h.nav.showPage('home');
+    await Promise.resolve();
+    h.loads.get('resume:home').resolve();
+    await backHome;
+    const resumeB = h.nav.showTab(tabHealthyB);
+    await Promise.resolve();
+    h.loads.get(`resume:${tabHealthyB}`).reject(new Error('Editor did not become ready'));
+    assert.equal(await resumeB, false);
+    await tick();
+    h.dialogs[0].resolve({ response: 1 });
+    await tick();
+    assert.ok(h.tabs.get(tabHealthyB));
+
+    h.nav.newTab('stale-safe-f');
+    h.loads.get(h.tabs.byProject('stale-safe-f').id).reject(new Error('Editor did not become ready'));
+    await tick();
+    const safeDialogF = h.dialogs.at(-1), tokG = await h.native.tabs.beginOpen('next-g'), gLookup = Promise.withResolvers();
+    const openG = h.openConv({ projectId: 'next-g', sessionId: null, intent: tokG }, () => gLookup.promise);
+    safeDialogF.resolve({ response: 0 });
+    await tick();
+    assert.equal(h.tabs.byProject('stale-safe-f'), null);
+    assert.equal(h.paused.size, 0);
+    gLookup.resolve({ id: 'next-g', name: 'Next G' });
+    await tick();
+    h.loads.get(h.tabs.byProject('next-g').id).resolve();
+    assert.equal(await openG, true);
+
+    const h2 = harness({ canKeep: () => false });
+    const home1 = h2.nav.showPage('home');
+    h2.loads.get('home').reject(new Error('Page loading timed out'));
+    await home1;
+    await tick();
+    h2.nav.newTab('B');
+    const tabB = h2.tabs.byProject('B').id;
+    h2.loads.get(tabB).resolve();
+    await tick();
+    h2.dialogs[0].resolve({ response: 0 });
+    await tick();
+    assert.equal(h2.pages.currentId(), tabB);
+
+    const home2 = h2.nav.showPage('home');
+    h2.loads.get('home').reject(new Error('Page loading timed out'));
+    await home2;
+    await tick();
+    h2.nav.beginOpen('later-click');
+    let homeReloaded = false;
+    const origShow = h2.pages.show;
+    h2.pages.show = (id) => { if (id === 'home') homeReloaded = true; return origShow(id); };
+    h2.dialogs.at(-1).resolve({ response: 0 });
+    await tick();
+    assert.equal(homeReloaded, false);
+  }
 });

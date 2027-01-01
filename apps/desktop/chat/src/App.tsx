@@ -283,7 +283,7 @@ export function App({ initialProject, initialSelection, initialFfmpeg }: {
               {/* the project's record could not be read: said, with a way to read it again, and no composer, as a
                   message sent now would be kept in a record that has none of its conversations (lib/chat-store) */}
               {chat.state === 'failed' ? (
-                <div role="alert" className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px] text-[var(--text-muted)]">
+                <div role="alert" data-chat-history-failed="" className="flex flex-1 flex-col items-center justify-center gap-2 px-6 text-center text-[12px] text-[var(--text-muted)]">
                   <span>{t('project.historyReadFailed')}</span>
                   {chat.error ? <span className="max-w-full break-words text-[11px] text-[var(--text-faint)]">{chat.error}</span> : null}
                   <button type="button" onClick={chat.retry} className="mt-1 underline underline-offset-2 hover:text-[var(--text)]">{t('project.retry')}</button>

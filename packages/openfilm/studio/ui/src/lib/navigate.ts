@@ -53,9 +53,9 @@ export function keepPages(ids: readonly string[]): void {
 }
 
 /** Show a project: here, or (with tabs) in its own tab. */
-export function openProject(projectId: string): void {
+export function openProject(projectId: string, intent?: number): void {
   const tabs = studioHost?.tabs ?? null;
-  if (tabs) tabs.open(projectId); else go(`/projects/${projectId}`);
+  if (tabs) tabs.open(projectId, intent); else go(`/projects/${projectId}`);
 }
 
 /**
@@ -145,8 +145,9 @@ export async function showProjectHere(projectId: string): Promise<void> {
   });
 }
 
-/** Leave a deleted project. In a browser the Projects list has its own address, while / resumes the last project. */
-export function leaveProject(to: '/' | '/projects' = '/'): void {
+/** Leave a deleted or unreadable project. In a browser the Projects list has its own address, while / resumes the last project. */
+export function leaveProject(to: '/' | '/projects' = '/', { gone = true }: { gone?: boolean } = {}): void {
+  if (!gone && studioHost?.windows?.self) { window.close(); return; }
   const tabs = studioHost?.tabs ?? null;
-  if (tabs) tabs.report({ gone: true, toProjects: to === '/projects' }); else go(to, true);
+  if (tabs) tabs.report({ ...(gone ? { gone: true } : {}), toProjects: to === '/projects' }); else go(to, true);
 }

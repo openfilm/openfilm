@@ -20,11 +20,14 @@ import { BrandLogo } from './BrandLogo';
 export function BrandLoadingScreen({
   labelKey,
   noteKey,
+  ready,
 }: {
   /** What is being done (an i18n key): both callers pass the same one and get the same sentence. */
   labelKey?: string;
   /** A line under it, once the wait is longer than usual (an i18n key): why, so the wait is not taken for a hang. */
   noteKey?: string;
+  /** The project whose slow-open screen is ready to replace the outgoing native view. */
+  ready?: string;
 }) {
   const t = useT();
   return (
@@ -32,6 +35,7 @@ export function BrandLoadingScreen({
       role="status"
       aria-live="polite"
       aria-busy
+      data-page-ready={ready}
       /* No entrance animation. This screen is mounted twice (App first, then ProjectView), and
          the second mount would replay the entrance, flashing the whole screen at the handoff,
          which is worse than having no loading screen. */

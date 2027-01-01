@@ -71,5 +71,6 @@ export async function beginFilm({ name, text, skills, files, refs: inline, templ
     ...(template ? [templateReference(template, said)] : []),
   ];
   const paths = files.flatMap((f) => (f.kind === 'file' && !f.mode && f.path ? [f.path] : []));
-  await open(made.project.id, null, { text, refs, ...(freeOnly ? { freeOnly } : {}), ...(skills?.length ? { skills } : {}), ...(paths.length ? { paths } : {}) });
+  const opened = await open(made.project.id, null, { text, refs, ...(freeOnly ? { freeOnly } : {}), ...(skills?.length ? { skills } : {}), ...(paths.length ? { paths } : {}) });
+  if (opened === false) throw new Error(lookup('projects.loadFailed'));
 }

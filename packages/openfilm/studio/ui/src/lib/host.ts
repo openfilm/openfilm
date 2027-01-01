@@ -302,7 +302,7 @@ export interface StudioHost {
     list: (projectId: string) => Promise<HostConversationList>;
     listMany?: (projectIds: string[]) => Promise<Record<string, HostConversationList>>;
     /** show a conversation of a project in its tab (null: a new one, `first` its first message, sent as it opens) */
-    open: (projectId: string, sessionId: string | null, first?: FirstMessage) => Promise<unknown>;
+    open: (projectId: string, sessionId: string | null, first?: FirstMessage, intent?: number) => Promise<unknown>;
     /** change a conversation of any project (false: it could not be, as one archived or deleted while it works) */
     edit?: (projectId: string, sessionId: string, edit: HostConversationEdit) => Promise<boolean>;
     setTitleSlot: (element: HTMLElement | null) => void;
@@ -645,9 +645,11 @@ export interface StudioHost {
     close: (id?: string) => void;
     /** Close the project if open and hide it from the sidebar until reopened. It stays in Projects. */
     removeFromSidebar: (projectId: string) => void;
+    /** reserve a monotonic open intent at the start of a click gesture before async prechecks */
+    beginOpen?: (projectId: string) => Promise<number>;
     /** a project's tab: shown, opened when it is not */
-    open: (projectId: string) => void;
-    openWithoutPreview?: (projectId: string) => void;
+    open: (projectId: string, intent?: number) => void;
+    openWithoutPreview?: (projectId: string, intent?: number) => void;
     move: (id: string, index: number) => void;
     report: (state: { title?: string; exporting?: number | null; exportStage?: string | null; generating?: boolean; gone?: boolean; toProjects?: boolean }) => void;
     /** projects this page deleted or took off the list: their tabs close together, none of them to be opened again */

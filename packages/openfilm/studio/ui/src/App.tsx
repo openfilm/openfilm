@@ -43,7 +43,7 @@ export function App() {
   /* the app's tabs, when Studio is a tab of an app's window */
   const tabs = studioHost?.tabs ?? null;
   const [ProjectPage] = useState(() => lazyPage(() => import('./components/ProjectPage').then((m) => m.ProjectPage),
-    (_, retry) => <PageLoadFailure retry={retry} />,
+    (_, retry) => <PageLoadFailure retry={retry} pageReady />,
     tabs && /^win/i.test(navigator.platform) ? () => <BrandLoadingScreen labelKey="projects.opening" /> : undefined));
   /* the address is told by `popstate`, the browser's own and lib/navigate's `go` */
   const [path, setPath] = useState(location.pathname);
@@ -79,7 +79,9 @@ export function App() {
       if (event.type === 'community') { heardFromStudio(event); return; }
       /* an editor's own window (lib/workbench-windows) stays on its project: the main window opens it */
       if (event.type !== 'open' || studioHost?.windows?.self) return;
-      if (tabs) tabs.openRequest(event.to); else go(event.to);
+      if (tabs) {
+        if (event.projectId !== '') tabs.openRequest(event.projectId ? `/projects/${encodeURIComponent(event.projectId)}` : event.to);
+      } else go(event.to);
     }, { watch: true });
     return () => { window.removeEventListener('popstate', onPop); stop(); };
   }, []);

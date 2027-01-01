@@ -842,6 +842,13 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       /* the last one still there as a project (src/project-folder.mjs): a folder that is no longer one is not made one again */
       const last = folder == null ? (await listProjects({ listedOnly: true })).find((p) => !p.missing && isProjectFolder(p.path)) : null;
       const project = folder != null ? await openProject(folder) : last ? await openProject(last.path) : null;
+      const outerPath = project ? outerProject(project.path) : null;
+      const nested = Boolean(project && outerPath && outerPath !== resolve(project.path));
+      const knownOuter = nested && project ? (await projectSnapshot(project.id).catch(() => null))?.parent ?? null : null;
+      const outer = nested && outerPath ? (knownOuter ?? await openProject(outerPath).catch((err) => {
+        console.warn(`[studio] could not register parent project ${outerPath}: ${err?.message ?? err}`);
+        return null;
+      })) : null;
       const to = project ? `/projects/${encodeURIComponent(project.id)}` : '/';
       /* an agent is given an address with its own key; a browser Studio opens itself, Studio's */
       const addressWith = (/** @type {string} */ k) => `${origin}/open?key=${k}&to=${encodeURIComponent(to)}`;
@@ -851,7 +858,7 @@ export async function startStudio({ port = 4747, key, openBrowser = systemBrowse
       }
       pageCame = () => {};
       const open = [...editorPages.values()].filter((page) => page.visible).length;
-      toPages({ type: 'open', to });
+      toPages({ type: 'open', to, ...(nested ? { projectId: outer?.id ?? '' } : {}) });
       if (!open) {
         const before = pagesConnected;
         if (now) openBrowser(address);

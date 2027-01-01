@@ -425,13 +425,15 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     try {
       const bridge = studioHost?.conversations;
       if (!bridge) { leave(); openProject(project); return; }
+      const intentPromise = studioHost?.tabs?.beginOpen?.(project);
       const target = session === undefined
         ? recentSession(await bridge.list(project), tabOf.has(project) || project === projectId)
         : session;
       /* its page comes with this conversation lit, not the one it was left at */
       const list = keptChats()[project];
       if (list) keepChats({ [project]: { ...list, current: target } });
-      const opened = await bridge.open(project, target);
+      const intent = await intentPromise;
+      const opened = await bridge.open(project, target, undefined, intent);
       if (opened === false) setError(t(openFailed));
       else leave();
     } catch {

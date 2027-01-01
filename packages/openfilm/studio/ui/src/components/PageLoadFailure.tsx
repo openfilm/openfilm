@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { useT } from '@/i18n';
 
 /** Keep a failed dialog over its editor, and a failed page inside its pane. */
-export function PageLoadFailure({ retry, onClose }: { retry: () => void; onClose?: () => void }) {
+export function PageLoadFailure({ retry, onClose, pageReady = false }: { retry: () => void; onClose?: () => void; pageReady?: boolean }) {
   const t = useT();
   const dialog = useRef<HTMLDialogElement>(null);
   useLayoutEffect(() => {
@@ -23,7 +23,7 @@ export function PageLoadFailure({ retry, onClose }: { retry: () => void; onClose
     </dialog>
   );
   return (
-    <div role="alert" className="flex h-full flex-1 flex-col items-center justify-center gap-4 px-6 text-center text-[var(--text-muted)]">
+    <div role="alert" data-page-ready={pageReady ? 'error' : undefined} className="flex h-full flex-1 flex-col items-center justify-center gap-4 px-6 text-center text-[var(--text-muted)]">
       <p>{title}</p>
       {again}
     </div>

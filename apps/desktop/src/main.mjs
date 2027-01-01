@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { problemsFile, recordProblem } from 'openfilm/problems';
 import { configureEngine } from './engine.mjs';
 import { libraryDefault } from 'openfilm/kernel/locations';
+import { outerProject } from 'openfilm/kernel/project-folder';
 import { FLAVOR, IDENTITY, PRODUCT_NAME } from './flavor.mjs';
 import { filesDialogOptions, folderDialogOptions, programDialogOptions } from './folder-dialog.mjs';
 import { childEnvironment, currentProxy, lastPathSource, loginShellEnvironment, loginShellVariables, proxyIn, regQuery } from './environment.mjs';
@@ -27,7 +28,7 @@ import { createNativePreview } from './hevc-native.mjs';
 import { studioSecrets } from './studio-secrets.mjs';
 import { createFirstWindow } from './first-window.mjs';
 import { CHAT_MIN, STUDIO_MIN, WINDOW_MIN, placeOnDisplays, readWindowState, writeWindowState } from './window-state.mjs';
-import { createPagePresentation, createPictureChecks, keepPaintedOnce, paintPage, preparePage, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
+import { createPictureChecks, createTabNavigation, keepPaintedOnce, paintPage, preparePage, projectReadySelector, resurface, revealPage, syncPagePointer } from './page-presentation.mjs';
 import { closeTabOrWindow, keepWindowOnClose, quitAfterStudio } from './window-lifecycle.mjs';
 import { appLanguage } from './i18n/language.mjs';
 import { PAGE_FAILURE_WORDS, RECOVERY_WORDS } from './i18n/page-failure.mjs';
@@ -633,7 +634,7 @@ function presentation() {
      project opened late, with nothing to show the click was taken (River, 2026-12-12: "why does opening a project take
      so long with nothing happening, shouldn't a double click open it at once", then "click and it goes at once; what
      has not loaded yet holds its place with a loading hint") */
-  const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : `[data-project-navigation-ready="${tabs?.get(id)?.projectId}"], [data-page-ready="error"]` });
+  const frameOptions = id => ({ readySelector: id === HOME ? '[data-titlebar]' : projectReadySelector(tabs?.get(id)?.projectId) });
   const stage = (id, v, paint) => {
     // Restoring a hidden NSView invalidates its old surface. Refresh it underneath the outgoing page first.
     win.contentView.addChildView(v, 0);
@@ -650,67 +651,29 @@ function presentation() {
     // the refreshed surface again. Obsolete/failed requests go back to sleep without ever being exposed.
     return paint().then(value => { settle(); return value; }, error => { settle(true); throw error; });
   };
-  return pagePresentation ??= createPagePresentation({
-    fallback: HOME,
-    prepare(id) {
-      const v = makeView(id);
+  return pagePresentation ??= tabNavigation.createPresentation({
+    prepareReady(id, v) {
       const url = pageAddress(id === HOME ? null : tabs?.get(id));
       // A covered Aura view (Windows, Linux) can stop drawing. Load its document and let it paint after it is raised.
-      const ready = mac
+      return mac
         ? stage(id, v, () => preparePage(v.webContents, url, frameOptions(id)))
         : preparePage(v.webContents, url, { waitForPaint: false });
-      return { view: v, ready };
     },
     resume: mac ? (id, v) => stage(id, v, () => paintPage(v.webContents, frameOptions(id))) : undefined,
     canKeep: v => !unresponsivePages.has(v) && !v.webContents.isDestroyed() && !v.webContents.isCrashed(),
-    present(id, v) {
-      if (!win) return;
+    afterPresent(id, v, markTabPresented) {
       fitFirstWindow(v.webContents);
       revealPage(win.contentView, v, views.values());
       /* raised, it shows a picture: one that gives none is drawn again, then loaded anew (page-presentation keepPainted) */
       void checkMainPage(v, id, (line) => timedLog(`raised: ${line}`));
       if (mac) v.webContents.setBackgroundThrottling(true);
-      tabs?.activate(id === HOME ? null : id);
-      tellTabs();
+      markTabPresented();
       /* the pages now behind it are told: one waiting to be covered (its projects window opening another tab) is done */
       for (const page of views.values()) if (page !== v && !page.webContents.isDestroyed() && !page.webContents.isCrashed()) page.webContents.send('desktop:tabs:covered');
       /* the page raised lies over everything: its project's browser goes back above it, the others' out of sight */
       placeBrowser(true);
     },
     discard: destroyView,
-    onError: reportPageFailure,
-  });
-}
-
-let pageFailureDialog = null;
-function reportPageFailure(error, id, retained) {
-  if (quitting || !win) return;
-  timedLog(`page: could not prepare replacement (${String(error.message).replace(/key=[^&\s)]+/g, 'key=…')})\n`);
-  if (retained) {
-    tabs?.activate(retained === HOME ? null : retained);
-    tellTabs();
-  }
-  // A native message is visible even if the editor has stopped processing events.
-  // If Projects also fails, expose a way to retry even when there is no usable page.
-  if (id === HOME && !retained) {
-    if (pageFailureDialog) pageFailureDialog.abort();
-  } else if (pageFailureDialog) return;
-  const controller = new AbortController();
-  pageFailureDialog = controller;
-  const retry = id === HOME && !retained;
-  const project = id !== HOME && tabs?.get(id)?.projectId;
-  const language = appLanguage(state.language, app.getPreferredSystemLanguages());
-  const [message, detail, tryAgain, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
-  // A window-owned sheet lets the main process continue preparing the fallback.
-  void dialog.showMessageBox(win, {
-    type: 'warning', title: PRODUCT_NAME, message, detail, signal: controller.signal,
-    buttons: project ? [(RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en).safe, dismiss] : retry ? [tryAgain, dismiss] : [dismiss],
-    cancelId: project || retry ? 1 : 0,
-  }).then(({ response }) => {
-    if (project && response === 0 && !quitting && tabs?.get(id)) newTab(project, true);
-    if (retry && response === 0 && !quitting && pagePresentation?.wantedId() === HOME && pagePresentation.currentId() !== HOME) void showPage(HOME);
-  }).catch(error => timedLog(`page: could not show recovery dialog (${error.message})\n`)).finally(() => {
-    if (pageFailureDialog === controller) pageFailureDialog = null;
   });
 }
 
@@ -720,29 +683,28 @@ function warmHome() {
   void presentation().warm(HOME);
 }
 
-/** A ready page replaces the old frame; a cold page is prepared before it covers it. */
-function showPage(id) {
-  if (!win || !studio) return Promise.resolve(false);
-  // A crash during a cached page's resume can leave it marked as loaded. Once it is
-  // neither current nor pending, discard the dead view before attempting another open.
-  const cached = views.get(id);
-  if (cached && !cached.webContents.isDestroyed() && cached.webContents.isCrashed()) dropView(id);
-  return presentation().show(id).then((shown) => { if (shown && id !== HOME) warmHome(); return shown; });
-}
-
-/** Bring a tab to the front. */
-function showTab(id) {
-  if (!tabs || !tabs.activate(id)) return;
-  const shown = showPage(id);
-  tellTabs();
-  return shown;
-}
-
-/** A project's tab (in front if it is open already). */
-function newTab(projectId, withoutPreview = false) {
-  if (!tabs || typeof projectId !== 'string' || !projectId) return;
-  const tab = tabs.open({ projectId });
-  if (withoutPreview) {
+const tabNavigation = createTabNavigation({
+  home: HOME,
+  canNavigate: () => Boolean(win && studio),
+  canShowDialog: () => Boolean(win),
+  isQuitting: () => quitting,
+  getTabs: () => tabs,
+  getPresentation: () => pagePresentation,
+  ensurePresentation: () => presentation(),
+  getView: (id) => views.get(id),
+  makeView,
+  isViewAlive: (v) => Boolean(v && !v.webContents.isDestroyed() && !v.webContents.isCrashed()),
+  isViewCrashed: (id) => {
+    const cached = views.get(id);
+    return Boolean(cached && !cached.webContents.isDestroyed() && cached.webContents.isCrashed());
+  },
+  destroyDeadView: destroyView,
+  deliveryTimeoutMs: FLAVOR === 'bench' && Number(process.env.OPENFILM_BENCH_DELIVERY_MS) > 0
+    ? Number(process.env.OPENFILM_BENCH_DELIVERY_MS)
+    : 60_000,
+  makeDeliveryId: () => randomBytes(8).toString('hex'),
+  isPreviewPaused: (tab) => pausedPreviews.has(tab),
+  pausePreview: (tab, projectId) => {
     // A cold document reads the flag in desktop:hello. Pause a live editor in place to keep edits.
     pausedPreviews.add(tab);
     for (const contents of pagesOfProject(projectId)) {
@@ -751,9 +713,27 @@ function newTab(projectId, withoutPreview = false) {
       if (bench) pausedPreviews.add(contents);
       if (!contents.isCrashed()) contents.send('desktop:pause-preview');
     }
-  }
-  showTab(tab.id);
-}
+  },
+  clearPreviewPaused: (tab) => pausedPreviews.delete(tab),
+  dropView,
+  onTabRetired: (projectId) => {
+    browser?.closeProject(projectId);
+    browserDoor?.forget(projectId);
+    closeBenchesOf([projectId]);
+  },
+  warmHome,
+  tellTabs,
+  getWords: () => {
+    const language = appLanguage(state.language, app.getPreferredSystemLanguages());
+    const [message, detail, tryAgain, dismiss] = PAGE_FAILURE_WORDS[language] ?? PAGE_FAILURE_WORDS.en;
+    const safeLabel = (RECOVERY_WORDS[language] ?? RECOVERY_WORDS.en).safe;
+    return { title: PRODUCT_NAME, message, detail, tryAgain, dismiss, safeLabel };
+  },
+  // A window-owned sheet lets the main process continue preparing the fallback.
+  showDialog: (options) => dialog.showMessageBox(win, options),
+  log: timedLog,
+});
+const { showPage, showTab, newTab } = tabNavigation;
 
 /** Let a tab's page go: closed, or behind too long (the tab stays). */
 function destroyView(id) {
@@ -1097,7 +1077,7 @@ async function openProjectFolder() {
   const folder = await pickFolder();
   if (!folder || !studio) return;
   try {
-    await studioApi('/api/open', 'POST', { path: folder, fallback: 0 });
+    await studioApi('/api/open', 'POST', { path: outerProject(folder), fallback: 0 });
     focusWindow();
   } catch (error) {
     void dialog.showMessageBox(win, { type: 'warning', message: 'This folder can’t be opened as a project.', detail: error.message });
@@ -1760,6 +1740,10 @@ async function start() {
   ipcMain.on('desktop:conversations:switching', (event) => {
     if (fromPage(event) && activeView()?.webContents === event.sender) pictureChecks.suspect([win], 'conversation changed');
   });
+  ipcMain.handle('desktop:conversations:claim', (event, { deliveryId, ok = true } = {}) => {
+    if (!fromPage(event)) return false;
+    return tabNavigation.claimDelivery(deliveryId, (tabId) => views.get(tabId)?.webContents === event.sender, ok !== false);
+  });
   ipcMain.on('desktop:conversations:publish', (event, { projectId, list } = {}) => {
     if (!fromPage(event) || typeof projectId !== 'string' || !projectId) return;
     const page = event.sender;
@@ -1853,45 +1837,77 @@ async function start() {
   });
   /* `message`: a new conversation's first message (one begun where its project was not yet: the chat at home, Chat's
      home), told to the project's page with the conversation, whose chat sends it as it opens */
-  tabHandle('desktop:conversations:open', async (_self, { projectId, sessionId, message }) => {
-    if (!tabs || (sessionId !== null && typeof sessionId !== 'string')) return false;
+  tabHandle('desktop:conversations:open', (_self, { projectId, sessionId, message, intent }) => {
     const said = sessionId === null ? firstMessageOf(message) : null;
-    const first = said ? { message: said } : {};
-    const project = await navigationProject(projectId);
-    const target = tabs.open({ projectId: project.id, title: project.name });
-    /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
-       a moment: told first to a page that is up (it changes while it is made ready under the page in front), and, for
-       one that is not, kept as the one shown last, which its chat opens on */
-    const page = views.get(target.id)?.webContents;
-    const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
-    if (up) page.send('desktop:conversations:select', { projectId, sessionId, ...first });
-    else if (sessionId) {
-      chatDrafts.select(project.id, sessionId);
-      try {
-        const kept = readSessions(project.path);
-        if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
-      } catch { /* told once it is shown, below */ }
-    }
-    let told = false;
-    const tell = () => {
-      const contents = views.get(target.id)?.webContents;
-      if (told || !contents || contents.isDestroyed()) return;
-      told = true;
-      contents.send('desktop:conversations:select', { projectId, sessionId, ...first });
-    };
-    const before = views.get(target.id);
-    const shown = showTab(target.id);
-    /* a page made for it now is told as soon as its document is there (its chat takes it once it has read its record,
-       shell/bridge pendingConversation), so the conversation its chat opens is that one, a new one too; told only once
-       in front, it drew the one before and then changed */
-    const made = !up && !before ? views.get(target.id)?.webContents : null;
-    if (made && !made.isDestroyed()) made.once('did-finish-load', () => { if (views.get(target.id)?.webContents === made) tell(); });
-    if (!await shown || tabs.activeId() !== target.id) return false;
-    if (!up) tell();
-    return true;
+    return tabNavigation.openConversation({ projectId, sessionId, intent, hasMessage: Boolean(said) }, {
+      resolveProject: navigationProject,
+      onTarget: async (target, project, showTarget, isLatestConversation) => {
+        const delivery = said ? tabNavigation.beginDelivery(target.id) : null;
+        const first = said && delivery ? { message: said, deliveryId: delivery.deliveryId } : {};
+        let trackedContents = null;
+        const watchDestroyed = (contents) => {
+          if (!delivery || !contents || trackedContents === contents) return;
+          trackedContents = contents;
+          if (contents.isDestroyed()) delivery.fail();
+          else contents.once('destroyed', () => delivery.fail());
+        };
+        try {
+          /* the conversation asked for is the one the page shows as it comes to the front, never the one it showed before for
+             a moment: told first to a page that is up (it changes while it is made ready under the page in front), and, for
+             one that is not, kept as the one shown last, which its chat opens on */
+          const page = views.get(target.id)?.webContents;
+          const up = Boolean(page && !page.isDestroyed() && !page.isLoading() && page.getURL().includes(`/projects/${project.id}`));
+          if (up) {
+            watchDestroyed(page);
+            page.send('desktop:conversations:select', { projectId, sessionId, ...first });
+          } else if (sessionId) {
+            chatDrafts.select(project.id, sessionId);
+            try {
+              const kept = readSessions(project.path);
+              if (kept.sessions.some(session => session.id === sessionId) && kept.last !== sessionId) saveSessions(project.path, { ...kept, last: sessionId });
+            } catch { /* told once it is shown, below */ }
+          }
+          let told = up;
+          const tell = () => {
+            const contents = views.get(target.id)?.webContents;
+            if (told || !isLatestConversation() || !contents || contents.isDestroyed()) return;
+            told = true;
+            watchDestroyed(contents);
+            contents.send('desktop:conversations:select', { projectId, sessionId, ...first });
+          };
+          const before = views.get(target.id);
+          const shown = showTarget();
+          /* a page made for it now is told as soon as its document is there (its chat takes it once it has read its record,
+             shell/bridge pendingConversation), so the conversation its chat opens is that one, a new one too; told only once
+             in front, it drew the one before and then changed */
+          const loading = !up ? views.get(target.id)?.webContents : null;
+          watchDestroyed(loading);
+          if (loading && !loading.isDestroyed() && (!before || loading.isLoading())) {
+            loading.once('did-finish-load', () => { if (views.get(target.id)?.webContents === loading) tell(); });
+          }
+          const ok = Boolean(await shown && tabs?.activeId() === target.id);
+          if (ok && !up) tell();
+          if (!delivery) return ok;
+          if (delivery.isSettled()) return delivery.isAccepted();
+          const live = views.get(target.id)?.webContents;
+          if (!told || !live || live.isDestroyed()) return delivery.fail();
+          const hasErrorDom = await live
+            .executeJavaScript('Boolean(document.querySelector(\'[data-page-ready="error"], [data-chat-history-failed]\'))')
+            .catch(() => true);
+          if (delivery.isSettled()) return delivery.isAccepted();
+          if (hasErrorDom) return delivery.fail();
+          return await delivery.wait();
+        } finally {
+          delivery?.cleanup();
+        }
+      },
+    });
   });
   tabHandle('desktop:tabs:list', (self) => ({ self, tabs: tabs?.list() ?? [], offSidebar: tabs?.offSidebar() ?? [] }));
-  tabHandle('desktop:tabs:new', (_self, { projectId, withoutPreview }) => { newTab(projectId, withoutPreview === true); return { ok: true }; });
+  tabHandle('desktop:tabs:begin-open', (_self, { projectId }) => tabNavigation.beginOpen(projectId));
+  tabHandle('desktop:tabs:new', (_self, { projectId, withoutPreview, intent }) => ({
+    ok: newTab(projectId, withoutPreview === true, intent),
+  }));
   tabHandle('desktop:tabs:show', (_self, { id }) => { showTab(String(id)); return { ok: true }; });
   tabHandle('desktop:tabs:close', (self, { id }) => { void closeTab(typeof id === 'string' ? id : self); return { ok: true }; });
   tabHandle('desktop:tabs:remove-from-sidebar', (_self, { projectId }) => {
@@ -1904,26 +1920,9 @@ async function start() {
   });
   tabHandle('desktop:tabs:move', (_self, { id, index }) => { if (tabs?.move(String(id), Number(index))) tellTabs(); return { ok: true }; });
   /* what a page shows now: its project's title, an export's progress; or its project gone */
-  tabHandle('desktop:tabs:report', (self, { title, exporting, exportStage, generating, gone }) => {
-    if (!tabs) return { ok: false };
-    /* its project gone (deleted, in this page or another; its folder gone): its tab closes, without asking. Asked of
-       Studio first: a tab closed stops its agent, and a project with a file gone is not gone (tabs.mjs projectGone) */
-    if (gone === true) {
-      const tab = tabs.get(self);
-      if (tab) {
-        void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
-      }
-      return { ok: true };
-    }
-    tabs.report(self, {
-      ...(typeof title === 'string' ? { title: title.slice(0, 200) } : {}),
-      ...(exporting !== undefined ? { exporting: Number.isFinite(exporting) ? exporting : null } : {}),
-      ...(exportStage !== undefined ? { exportStage: typeof exportStage === 'string' ? exportStage.slice(0, 120) : null } : {}),
-      ...(typeof generating === 'boolean' ? { generating } : {}),
-    });
-    tellTabs();
-    return { ok: true };
-  });
+  tabHandle('desktop:tabs:report', (self, payload) => tabNavigation.reportTab(self, payload, (tab) => {
+    void studioApi(ALL_PROJECTS).then(({ projects }) => { if (projectGone(projects, tab.projectId)) projectsGone([tab.projectId]); }, () => {});
+  }));
   /* projects this page deleted or took off the list: their tabs close together (projectsGone) */
   tabHandle('desktop:tabs:gone', (_self, { projectIds }) => {
     if (Array.isArray(projectIds)) projectsGone(projectIds.filter((id) => typeof id === 'string'));

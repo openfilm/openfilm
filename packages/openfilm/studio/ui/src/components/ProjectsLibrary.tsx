@@ -293,7 +293,7 @@ interface ProjectLibraryProps {
    * Go to this project. The popover shows "Opening project" until `currentProjectId` changes, then closes; picking
    * the project already open just closes it.
    */
-  onOpen: (projectId: string) => void;
+  onOpen: (projectId: string, intent?: number) => void;
   /** The project open in the editor was deleted: leave it (its API answers 404 from now on). */
   onCurrentRemoved: () => void;
   /** Missing: the window cannot be closed (there is no project behind it). */
@@ -354,10 +354,10 @@ function ProjectLibrary({ open, onPage, currentProjectId, onOpen, onCurrentRemov
   const [locating, setLocating] = React.useState<LibraryProject | null>(null);
   const close = React.useCallback(() => onClose?.(), [onClose]);
 
-  const go = (projectId: string, kind: 'creating' | 'opening', withoutPreview = false) => {
+  const go = (projectId: string, kind: 'creating' | 'opening', withoutPreview = false, intent?: number) => {
     /* the project already open: nowhere to go, and an "Opening" that would never end */
     if (projectId === currentProjectId) {
-      if (withoutPreview) studioHost?.tabs?.openWithoutPreview?.(projectId);
+      if (withoutPreview) studioHost?.tabs?.openWithoutPreview?.(projectId, intent);
       setBusy(null);
       close();
       return;
@@ -370,14 +370,14 @@ function ProjectLibrary({ open, onPage, currentProjectId, onOpen, onCurrentRemov
       const timer = setTimeout(() => done(), COVER_WAIT_MS);
       const done = () => { stop(); clearTimeout(timer); setBusy(null); close(); };
       stop = tabs.onCovered?.(done) ?? (() => {});
-      if (withoutPreview && tabs.openWithoutPreview) tabs.openWithoutPreview(projectId);
-      else onOpen(projectId);
+      if (withoutPreview && tabs.openWithoutPreview) tabs.openWithoutPreview(projectId, intent);
+      else onOpen(projectId, intent);
       return;
     }
     /* a Studio without tabs: it goes to the project in this page */
-    if (onPage) { setBusy(null); onOpen(projectId); return; }
+    if (onPage) { setBusy(null); onOpen(projectId, intent); return; }
     setBusy(kind);
-    onOpen(projectId);
+    onOpen(projectId, intent);
   };
 
   const imports = useProjectImports({ onOpen: id => go(id, 'opening'), onError: lib.flash, setBusy });
@@ -392,16 +392,20 @@ function ProjectLibrary({ open, onPage, currentProjectId, onOpen, onCurrentRemov
   /** The card may have gone since the last refresh: check before opening a tab or entering the editor. */
   async function openListed(project: LibraryProject, withoutPreview = false) {
     if (project.missing) { lib.flash(t('projects.missingOpen')); return; }
+    const intentPromise = studioHost?.tabs?.beginOpen?.(project.id);
     setBusy('opening');
     try {
-      const { project: current } = await within(api.opened(project.id), LIST_WAIT_MS);
+      const [{ project: current }, intent] = await Promise.all([
+        within(api.opened(project.id), LIST_WAIT_MS),
+        intentPromise,
+      ]);
       if (current.missing) {
         setBusy(null);
         lib.retryLoad();
         lib.flash(t('projects.missingOpen'));
         return;
       }
-      go(project.id, 'opening', withoutPreview);
+      go(project.id, 'opening', withoutPreview, intent);
     } catch (e) {
       setBusy(null);
       lib.retryLoad();

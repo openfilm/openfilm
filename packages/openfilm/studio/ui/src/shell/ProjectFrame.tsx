@@ -799,15 +799,15 @@ export function ProjectFrame({ projectId, front = true }: { projectId: string; f
     <div data-page-layer="" data-page-front={front ? '' : undefined} style={front ? FRONT_LAYER : BEHIND_LAYER} inert={!front} aria-hidden={front ? undefined : true}>
       {/* why it could not be read, and the way to read it again (Studio busy for long, or its answer) or to leave it */}
       {failure ? (
-        <div data-page-ready="error" className="workspace-shell flex flex-col items-center justify-center gap-4 bg-[var(--bg-app)] px-8 text-center text-[13px] text-[var(--text-muted)]">
+        <div data-page-ready={front ? 'error' : undefined} className="workspace-shell z-[9000] flex flex-col items-center justify-center gap-4 bg-[var(--bg-app)] px-8 text-center text-[13px] text-[var(--text-muted)]">
           <p className="max-w-[420px] leading-[20px]">{state.stuckRead ? t('projects.openStuck') : failure}</p>
           <div className="flex items-center gap-2">
             <button type="button" onClick={state.readAgain} className="rounded-lg bg-[var(--text)] px-3 py-1.5 font-medium text-[var(--bg-app)] hover:opacity-90">{t('projects.openAgain')}</button>
-            <button type="button" onClick={() => leaveProject('/projects')} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
+            <button type="button" onClick={() => leaveProject('/projects', { gone: false })} className="rounded-lg border border-[var(--border)] px-3 py-1.5 hover:bg-[var(--bg-hover)]">{t('nav.projects')}</button>
           </div>
         </div>
       ) : null}
-      {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" noteKey={state.slowRead ? 'projects.openingSlow' : undefined} /> : null}
+      {!loaded && !failure ? <BrandLoadingScreen labelKey="projects.opening" noteKey={state.slowRead ? 'projects.openingSlow' : undefined} ready={front && state.slowRead ? state.windowProjectId : undefined} /> : null}
       {/* `data-project-shown`: the project is laid out (lib/navigate showProjectHere waits for it) */}
       <div className="workspace-shell flex flex-col bg-[var(--bg-app)]" style={read ? undefined : { display: 'none' }} data-project-shown={read && told && slots ? projectId : undefined}>
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">

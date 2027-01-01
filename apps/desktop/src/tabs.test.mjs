@@ -190,3 +190,37 @@ test('a project is gone for its tab when it is off the list or its folder is; a 
   tabs.closeProjects(tabs.list().map((t) => t.projectId).filter((id) => projectGone(projects, id)));
   assert.deepEqual(tabs.list().map((t) => t.projectId).sort(), ['here', 'rewriting']);
 });
+
+test('abandoning a never-presented tab restores sidebar and reopen state while preserving presented or busy tabs (#1015)', () => {
+  const tabs = createTabs({ newId: ids() });
+  const a = tabs.open({ projectId: 'A', title: 'Alpha' });
+  assert.equal(tabs.markPresented(a.id), true);
+  assert.equal(tabs.abandon(a.id), false, 'a tab shown once stays until explicitly closed');
+
+  const b = tabs.open({ projectId: 'B', title: 'Beta' });
+  tabs.activate(a.id);
+  assert.equal(tabs.abandon(b.id), true);
+  assert.deepEqual(tabs.list().map((t) => t.projectId), ['A']);
+  assert.deepEqual(tabs.offSidebar(), [], 'abandoning a failed open does not hide the project from the sidebar');
+  assert.equal(tabs.reopen(), null, 'an unshown tab does not enter reopen history');
+
+  tabs.hideFromSidebar('C');
+  assert.deepEqual(tabs.offSidebar(), ['C']);
+  const c = tabs.open({ projectId: 'C' });
+  assert.deepEqual(tabs.offSidebar(), []);
+  assert.equal(tabs.abandon(c.id), true);
+  assert.equal(tabs.activeId(), null);
+  assert.deepEqual(tabs.offSidebar(), ['C'], 'prior off-sidebar choice is restored when initial open fails');
+
+  tabs.open({ projectId: 'D', title: 'Delta' });
+  tabs.markPresented(tabs.byProject('D').id);
+  tabs.close(tabs.byProject('D').id, { keepOnSidebar: true });
+  const reopened = tabs.reopen();
+  assert.equal(reopened?.projectId, 'D');
+  assert.equal(tabs.abandon(reopened.id), true);
+  assert.equal(tabs.reopen()?.projectId, 'D', 'a failed reopen remains available to try again');
+
+  const busy = tabs.open({ projectId: 'E' });
+  tabs.setAgents(['E']);
+  assert.equal(tabs.abandon(busy.id), false, 'an agent working in a tab prevents silent abandonment');
+});

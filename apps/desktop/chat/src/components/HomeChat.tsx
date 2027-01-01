@@ -8,6 +8,7 @@
 import React from 'react';
 import { ArrowUp, FolderPlus, Loader2 } from 'lucide-react';
 import { useT } from '@/i18n';
+import { lookup } from 'openfilm/studio-ui/i18n/index.ts';
 import { HOME_CHAT } from 'openfilm/studio-ui/lib/host.ts';
 import { projectNameFrom } from 'openfilm/studio-ui/lib/project-name.ts';
 import { app } from '../app-bridge';
@@ -39,7 +40,8 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
     setError(null);
     try {
       const project = await newProjectFor(projectNameFrom(said, t('home.untitled')));
-      await app.openConversation(project.id, null, { text: said });
+      const opened = await app.openConversation(project.id, null, { text: said });
+      if (opened === false) throw new Error(lookup('projects.loadFailed'));
       editor.current?.clear();
       setText('');
     } catch (e) {

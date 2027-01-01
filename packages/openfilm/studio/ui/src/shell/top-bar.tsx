@@ -306,7 +306,7 @@ function Bar({ frame, loaded }: { frame: ReturnType<typeof useProjectFrame>; loa
   }
   const desktopTabs = Boolean(studioHost?.tabs);
   return (<>
-    <div data-titlebar className="relative flex h-8 min-w-0 items-center gap-1 bg-[var(--bg-titlebar)] px-[6px]" style={{ gridArea: 'bar', gap: desktopTabs ? 0 : undefined }} onContextMenu={event => event.preventDefault()}>
+    <div data-titlebar data-page-ready={front ? frame.projectId : undefined} className="relative flex h-8 min-w-0 items-center gap-1 bg-[var(--bg-titlebar)] px-[6px]" style={{ gridArea: 'bar', gap: desktopTabs ? 0 : undefined }} onContextMenu={event => event.preventDefault()}>
       {bar?.menu}
       {!desktopTabs && <div className="pointer-events-none absolute inset-0 flex min-w-0 items-center justify-center">
         <div className="pointer-events-auto flex min-w-0 max-w-full items-center">{projectTitle}</div>
@@ -491,9 +491,9 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
     showPage(next);
   };
   /* Choosing the current project returns to its existing editor and conversation. */
-  const pickProject = (id: string) => {
+  const pickProject = (id: string, intent?: number) => {
     showPage(null);
-    if (id !== windowProject) openProject(id);
+    if (id !== windowProject) openProject(id, intent);
   };
   const showArchived = (projectId: string) => {
     setChatStart(null);
@@ -641,7 +641,7 @@ function FrontDesktopHeader({ frame, navigation, menu, home = false, children }:
   </div>;
   /* `data-project-navigation-ready`: the app waits for its tab's project here as it shows the tab again (main.mjs
      frameOptions), the project's, whichever of its timelines is shown */
-  const header = <header data-titlebar data-project-navigation-ready={windowProject} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
+  const header = <header data-titlebar data-project-navigation-ready={windowProject} data-page-ready={frame.projectId || undefined} data-chat-right={rightChat || undefined} data-editor-hidden={frame.editorHidden || undefined}
     data-nav-first={!chatOpen || rightChat || page !== null || undefined} data-sidebar-docked={docked || undefined} data-side-page={page ?? undefined} data-chat-start={chatStartShown || undefined}
     className={tabStyles.header} style={{ height: DESKTOP_TITLEBAR_HEIGHT, paddingLeft: workspaceLeft || undefined, ...(page && docked ? { width: workspaceLeft } : null) }}
     onContextMenu={event => event.preventDefault()}>
