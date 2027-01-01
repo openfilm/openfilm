@@ -46,35 +46,60 @@ export function vttTime(/** @type {number} */ seconds) {
   return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(ms % 1000, 3)}`;
 }
 
+/** The caller has found an arrow. Use the same clock for a cue and a possible missing separator. @param {string} line */
+function cueTiming(line) {
+  const [from, rest] = line.split('-->');
+  const [to, ...settings] = rest.trim().split(/[ \t]+/);
+  const start = vttSeconds(from), end = vttSeconds(to);
+  return Number.isFinite(start) && Number.isFinite(end) ? { start, end, settings: settings.join(' ') } : null;
+}
+
 /**
  * A WebVTT file read: its blocks as they are. Lenient as players are: a block that is not a cue, a note, a region or
  * a style is passed over; a cue without an id gets none (`''`).
- * @param {string} text @returns {Vtt}
+ * A format check can ask where a timing line would be skipped or shown as words. Reading stays lenient.
+ * @param {string} text
+ * @param {(line: number, issue: 'separator' | 'metadata' | 'timing' | 'duration') => void} [report]
+ * @returns {Vtt}
  */
-export function readVtt(text) {
+export function readVtt(text, report) {
   const lines = text.replace(/^﻿/, '').replace(/\r\n?/g, '\n').split('\n');
   let i = 0;
   /* the header ends at a blank line, or at the times of a cue written straight after it, as browsers read it */
-  if (lines[0].startsWith('WEBVTT')) while (i < lines.length && lines[i].trim() !== '' && !lines[i].includes('-->')) i++;
+  if (lines[0].startsWith('WEBVTT')) {
+    while (i < lines.length && lines[i].trim() !== '' && !lines[i].includes('-->')) {
+      if (report && /^(STYLE|REGION)\s*$/.test(lines[i])) report(i + 1, 'metadata');
+      i++;
+    }
+  }
   const header = lines.slice(0, i).join('\n') || 'WEBVTT';
   /** @type {Vtt} */
   const out = { header, notes: [], regions: [], styles: [], cues: [] };
   while (i < lines.length) {
     while (i < lines.length && lines[i].trim() === '') i++;
     if (i >= lines.length) break;
+    const line = i + 1;
     const block = [];
     while (i < lines.length && lines[i].trim() !== '') block.push(lines[i++]);
     const first = block[0];
-    if (/^NOTE(\s|$)/.test(first)) { out.notes.push(block.join('\n')); continue; }
-    if (first === 'STYLE' || /^STYLE\s/.test(first)) { out.styles.push(block.slice(1).join('\n')); continue; }
-    if (first === 'REGION' || /^REGION\s/.test(first)) { out.regions.push(block.slice(1).join('\n')); continue; }
-    const at = block.findIndex((l) => l.includes('-->'));
+    const meta = /^(NOTE|STYLE|REGION)(?:\s|$)/.exec(first)?.[1];
+    // Only a timing line at the start, optionally after an ID, can become a cue.
+    const at = meta ? -1 : block.findIndex(l => l.includes('-->'));
+    if (report) {
+      for (let j = at > 1 ? at : at + 1; j < block.length; j++) {
+        if (block[j].includes('-->') && cueTiming(block[j])) report(line + j, 'separator');
+        if (meta && j > 0 && /^(STYLE|REGION)\s*$/.test(block[j])) report(line + j, 'metadata');
+      }
+    }
+    if (meta === 'NOTE') { out.notes.push(block.join('\n')); continue; }
+    if (meta === 'STYLE') { out.styles.push(block.slice(1).join('\n')); continue; }
+    if (meta === 'REGION') { out.regions.push(block.slice(1).join('\n')); continue; }
+    if (at < 0) report?.(line, 'timing');
     if (at < 0 || at > 1) continue;
-    const [from, rest] = block[at].split('-->');
-    const [to, ...settings] = rest.trim().split(/[ \t]+/);
-    const start = vttSeconds(from), end = vttSeconds(to);
-    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
-    out.cues.push({ id: at === 1 ? block[0].trim() : '', start, end, settings: settings.join(' '), text: block.slice(at + 1).join('\n') });
+    const timing = cueTiming(block[at]);
+    if (!timing) { report?.(line + at, 'timing'); continue; }
+    if (timing.end <= timing.start) report?.(line + at, 'duration');
+    out.cues.push({ id: at === 1 ? block[0].trim() : '', ...timing, text: block.slice(at + 1).join('\n') });
   }
   return out;
 }
@@ -250,20 +275,35 @@ export function voiceTranscriptText(path, body) {
 
 /* ── its CSS ────────────────────────────────────────────────────────────── */
 
+/** Last index of a quoted string or escaped character. Punctuation inside is never CSS syntax.
+ * @param {string} text @param {number} i */
+function literalEnd(text, i) {
+  const quote = text[i];
+  if (quote === '\\') return i + 1;
+  if (quote !== '"' && quote !== "'") return i;
+  while (++i < text.length) {
+    if (text[i] === quote || /[\r\n\f]/.test(text[i])) break;
+    if (text[i] === '\\') i++;
+  }
+  return i;
+}
+
 /**
- * A style sheet without its comments, as `css.replace(/\/\*[\s\S]*?\*\//g, '')` has it, in one pass: one never closed
- * stays with what follows it (no other closes after it either).
+ * Drop comments in one pass, leaving strings and an unterminated comment intact.
  * @param {string} css
  */
 function withoutComments(css) {
-  let out = '', i = 0;
-  for (;;) {
-    const open = css.indexOf('/*', i);
-    const close = open < 0 ? -1 : css.indexOf('*/', open + 2);
-    if (close < 0) return out + css.slice(i);
-    out += css.slice(i, open);
-    i = close + 2;
+  if (!css.includes('/*')) return css;
+  let out = '', from = 0;
+  for (let i = 0; i < css.length; i++) {
+    if (!css.startsWith('/*', i)) { i = literalEnd(css, i); continue; }
+    const close = css.indexOf('*/', i + 2);
+    if (close < 0) break;
+    out += css.slice(from, i);
+    from = close + 2;
+    i = close + 1;
   }
+  return out + css.slice(from);
 }
 
 /**
@@ -276,16 +316,15 @@ export function cssRules(css) {
   const text = withoutComments(css);
   let i = 0;
   while (i < text.length) {
-    const open = text.indexOf('{', i);
-    if (open < 0) break;
+    let open = i;
+    while (open < text.length && text[open] !== '{') open = literalEnd(text, open) + 1;
+    if (open >= text.length) break;
     const prelude = text.slice(i, open).trim();
-    let depth = 1, j = open + 1, quote = '';
+    let depth = 1, j = open + 1;
     for (; j < text.length && depth; j++) {
-      const ch = text[j];
-      if (quote) { if (ch === quote && text[j - 1] !== '\\') quote = ''; continue; }
-      if (ch === '"' || ch === "'") quote = ch;
-      else if (ch === '{') depth++;
-      else if (ch === '}') depth--;
+      if (text[j] === '{') depth++;
+      else if (text[j] === '}') depth--;
+      else j = literalEnd(text, j);
     }
     out.push({ prelude, block: text.slice(open + 1, j - 1) });
     i = j;
@@ -301,16 +340,29 @@ function selectorList(/** @type {string} */ list) {
     if (list[i] === '(') depth++;
     else if (list[i] === ')') depth--;
     else if (list[i] === ',' && !depth) { out.push(list.slice(from, i).trim()); from = i + 1; }
+    else i = literalEnd(list, i);
   }
   out.push(list.slice(from).trim());
   return out.filter(Boolean);
 }
 
 /** A selector inside `::cue(…)`, for the elements the page draws: an id is the cue's, `:past`/`:future` classes. */
-const inner = (/** @type {string} */ sel) => sel
-  .replace(/#((?:\\.|[\w-])+)/g, (_, id) => `[data-cue-id="${id.replace(/\\(.)/g, '$1').replace(/[\\"]/g, '\\$&')}"]`)
-  .replace(/:past\b/g, '.past')
-  .replace(/:future\b/g, '.future');
+function inner(/** @type {string} */ sel) {
+  // CSS strings and identifiers share escape syntax. Keep it intact, including the optional space
+  // after up to six hex digits. The browser resolves it once, when matching the attribute.
+  const token = /#((?:[\w\P{ASCII}-]|\\(?:[\da-fA-F]{1,6}[ \t\r\n\f]?|[^\r\n\f]))+)|:(past|future)(?![\w\P{ASCII}\\-])/uy;
+  let out = '', from = 0;
+  for (let i = 0; i < sel.length; i++) {
+    if (sel[i] !== '#' && sel[i] !== ':') { i = literalEnd(sel, i); continue; }
+    token.lastIndex = i;
+    const match = token.exec(sel);
+    if (!match) continue;
+    out += sel.slice(from, i) + (match[1] ? '[data-cue-id="' + match[1] + '"]' : '.' + match[2]);
+    from = token.lastIndex;
+    i = from - 1;
+  }
+  return out + sel.slice(from);
+}
 
 /**
  * A caption track's STYLE (all its blocks' CSS) for the page that draws it, inside `scope` (a selector of the
@@ -324,7 +376,7 @@ export function cueCss(css, scope) {
     if (/^@media\b/i.test(prelude) || /^@supports\b/i.test(prelude)) { out.push(`${prelude} {\n${cueCss(block, scope)}\n}`); continue; }
     if (prelude.startsWith('@')) { out.push(`${prelude} {${block}}`); continue; }
     const selectors = selectorList(prelude).flatMap((sel) => {
-      const m = /^(.*?)::cue(?:\((.*)\))?(.*)$/.exec(sel);
+      const m = /^(.*?)::cue(?:\((.*)\))?(.*)$/s.exec(sel);
       if (!m) return [];
       const [, before, arg, after] = m;
       const lead = `${scope} ${before.trim()}`.trim();

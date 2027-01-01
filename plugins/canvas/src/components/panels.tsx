@@ -4,7 +4,7 @@
  * it, numbered in its wires' order; its words; with which model; its shape, length and how pictures are used; Make),
  * and a cut its own (onto the timeline). Floating, they keep their size however far the board is zoomed.
  */
-import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
+import { GENERATION_PANEL, GENERATION_PROMPT, GENERATION_SEND as SEND, ModelMark, ModelMenu, Popover, ProviderMark, Tooltip } from 'openfilm/studio/ui';
 import { useLanguage, useLibraryVoices, useT } from 'openfilm/studio/react';
 import { connectService, voiceLook, WRITING_ATTACHMENT_ACCEPT, WRITING_ATTACHMENT_LIMIT, writingAttachmentKind, writingModel, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import React from 'react';
@@ -946,14 +946,18 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
   const issue = modelIssue(board.providers ?? null, data.make, data.via, data.model);
   const blocked = data.preset !== 'cutout' && issue;
   const openFilmPending = issue === 'loading' || issue === 'unavailable';
-  const modelLabel = issue === 'connect' ? t('plugin.canvas.canvas.panel.connect') : issue ? t(modelIssueHint(issue)) : (picked ?? fallback)?.name;
+  const shownModel = picked ?? fallback;
+  const modelLabel = issue === 'connect' ? t('plugin.canvas.canvas.panel.connect') : issue ? t(modelIssueHint(issue)) : shownModel?.name;
   /* what the model it makes with makes: only that is offered */
-  const model = (picked ?? fallback)?.spec;
+  const model = shownModel?.spec;
   /* a voice-over's voice: the library's voices of the service its model is at, or one named by its id */
   const library = useLibraryVoices();
   const language = useLanguage();
-  const voices = data.make === 'tts' ? voicesOf(library, serviceOf(picked ?? fallback)) : [];
-  const voice = data.make === 'tts' ? (data.opts?.voice ? [...voices, ...(library?.legacy ?? [])].find((v) => v.id === data.opts?.voice) ?? null : defaultVoice(voices, language)) : null;
+  const voices = data.make === 'tts' ? voicesOf(library, serviceOf(shownModel)) : [];
+  const spoken = [...voices, ...(library?.legacy ?? [])];
+  const kept = spoken.find((v) => v.id === data.opts?.voice) ?? null;
+  /* one whose model was taken down is the voice that speaks for it now */
+  const voice = data.make === 'tts' ? (data.opts?.voice ? spoken.find((v) => v.id === kept?.now) ?? kept : defaultVoice(voices, language)) : null;
   const run = board.run(id);
   const error = board.error(id);
   const unused = board.unused.get(id) ?? 0;
@@ -1319,8 +1323,7 @@ export function MakePanel({ id, data }: { id: string; data: MakeData }) {
             <Popover open={open === 'model'} onOpenChange={(v) => setOpen(v ? 'model' : null)} placement="top"
               trigger={(
                 <button type="button" data-model-tag={data.make} className={`${PICK} ${choices.length ? '' : 'text-amber-500 hover:text-amber-400'}`} onClick={() => setOpen(open === 'model' ? null : 'model')}>
-                  {/* the mark of the service that runs it: the node's own pick, else the default's */}
-                  {openFilmPending ? <ProviderMark id="openfilm" size={16} /> : picked ?? fallback ? <ProviderMark id={data.via ?? fallback!.via} size={16} /> : <Sparkles size={15} />}
+                  {openFilmPending ? <ProviderMark id="openfilm" size={16} /> : !issue && shownModel ? <ModelMark modelKey={shownModel.key} size={16} /> : <Sparkles size={15} />}
                   <span className="max-w-[200px] truncate">{modelLabel}</span>
                   <ChevronDown size={14} className="shrink-0 text-[var(--cv-ink-2)]" />
                 </button>

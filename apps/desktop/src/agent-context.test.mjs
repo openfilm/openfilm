@@ -47,6 +47,17 @@ test('every skill given is listed in full, however many: what is on is what the 
   assert.doesNotMatch(note.text, /skill-299/);
 });
 
+test('an agent with a skill tool of its own is told, with the skills, that they are not in it; the app\'s own agent is not', async () => {
+  const outside = await catalogueLib({ outside: true });
+  const { text, told } = wholeContext(now(), outside);
+  assert.match(text, /- `openfilm\/cut`[^\n]*\nThese are not in any skill tool of your own[^\n]*`openfilm skill <name>…` in your shell\.\n\n/, 'right after the last of them');
+  assert.doesNotMatch(wholeContext(now({ skills: [] }), outside).text, /skill tool of your own/, 'no skills: nothing to say of them');
+  const later = now({ skills: [film, cut, brand] });
+  assert.match(contextNote(told, later, outside).text, /- `project\/brand`[^\n]*\nThese are not in any skill tool of your own/, 'said again with those given since');
+  assert.equal(contextNote(told, now(), outside).text, '', 'nothing changed: nothing said');
+  for (const own of [wholeContext(now(), lib).text, contextNote(told, later, lib).text]) assert.doesNotMatch(own, /skill tool of your own/);
+});
+
 test('a note says only what changed, and nothing when nothing did', () => {
   const first = wholeContext(now(), lib);
   assert.deepEqual(contextNote(first.told, now(), lib).text, '', 'the same: nothing');

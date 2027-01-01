@@ -1,0 +1,18 @@
+.surface { position:absolute; inset:0; display:block; user-select:none; pointer-events:none; overflow:hidden; }
+.surface img { display:block; height:100%; width:100%; object-fit:cover; object-position:50% 40%; }
+.surface:not([data-compact]) {
+  mask-image:linear-gradient(90deg,transparent,rgba(0,0,0,.08) 14%,rgba(0,0,0,.87) 55%,black 82%);
+}
+.surface:not([data-compact])::after {
+  content:''; position:absolute; inset:0;
+  background:linear-gradient(0deg,#160e0aa1,transparent 52%),linear-gradient(90deg,#211409cc,transparent 68%);
+}
+.surface[data-compact] img { object-position:50% 43%; }
+@container makers (max-width:600px) {
+  .surface:not([data-compact]) { mask-image:linear-gradient(0deg,transparent,#000 46%); }
+  .surface:not([data-compact])::after { display:none; }
+}
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  .surface[data-compact] img { transition:transform .45s ease; }
+  :is(button,a):hover .surface[data-compact] img { transform:scale(1.035); }
+}

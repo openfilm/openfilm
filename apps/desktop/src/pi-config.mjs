@@ -271,6 +271,22 @@ export function isModelConnectionError(said) {
   return CONNECTION_LOST.test(String(said ?? '').trim());
 }
 
+/** Whether the line itself may be at fault, a dropped connection or nothing in time, not an answer the service gave. */
+export function isLineFailure(said) {
+  return isModelConnectionError(said) || TIMED_OUT.test(String(said ?? ''));
+}
+
+/**
+ * How Pi tries again after the connection was lost, as its retry settings, or null when `said` is anything else: after
+ * 1, 2, 4, 8, 16 and then 20 s, about two minutes of waiting in all. A line that changes its node, a computer that changes
+ * its network or wakes up needs longer than the two tries within 6 s other failures get, and a long turn ended there.
+ */
+export function connectionRetry(said) {
+  return isModelConnectionError(said) ? { maxRetries: 9, baseDelayMs: 1000, maxAgentDelayMs: 20_000 } : null;
+}
+/** From this try on the chat says that the line is poor: the first ones pass unnoticed. */
+const SAID_FROM_TRY = 3;
+
 /* asked too often for now (HTTP 429), as Pi's clients say it */
 const RATE_LIMITED = /^(?:API Error:\s*)?429(?:[\s:]|$)|^\S+ API error \(429\):/i;
 /* OpenFilm's own limit, which says it in its framework's words */
@@ -325,10 +341,14 @@ export function failureText(said) {
  * Pi trying a model service again after it failed (its `auto_retry_start`), as the notice the chat shows, or null. A
  * plain retry (the connection dropped, nothing came in time, the service failed) says nothing: it is the app's own
  * business, and when every try fails the turn ends on that failure, which the chat shows (the model log keeps each
- * try). A request refused as too large is said, as the next one carries fewer pictures.
+ * try). A connection lost again and again is said once, as the person waits by then and may mend it. A request refused
+ * as too large is said, as the next one carries fewer pictures.
  */
 export function retryNotice(event) {
   const said = String(event?.errorMessage ?? '').trim();
+  if (isModelConnectionError(said) && event?.attempt === SAID_FROM_TRY) {
+    return { sessionUpdate: 'notice', severity: 'warning', title: 'The connection is unstable; reconnecting.', _meta: { openfilm: { noticeKey: 'composer.modelConnectionRetry' } } };
+  }
   if (!TOO_LARGE.test(said)) return null;
   return { sessionUpdate: 'notice', severity: 'warning', title: `The request was too large for the model service; trying again (${event?.attempt ?? 1} of ${event?.maxAttempts ?? 1}) with half of the older pictures left out.` };
 }

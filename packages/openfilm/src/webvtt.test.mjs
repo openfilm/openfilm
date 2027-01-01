@@ -1,6 +1,34 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cueLayout, cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
+import { cueCss, cueLayout, cueNodes, cuePlain, readVtt, voiceTranscriptText, vttSeconds, vttTime, writeVtt } from './webvtt.mjs';
+
+test('caption diagnostics locate merged cues without changing playback or mistaking words for timings', () => {
+  const text = [
+    '\uFEFFWEBVTT', '', 'NOTE example --> text', '', 'REGION', 'id:main', '', 'STYLE', '::cue { color: yellow; }', '',
+    'c1', '00:00.920 --> 00:02.060 region:main align:center', 'First <00:01.300>word', 'left --> right',
+    'c2', '00:02.060 --> 00:05.440 region:main', 'Second', '00:05.440 --> 00:06.000', 'Third',
+  ].join('\r\n');
+  const issues = [];
+  const read = readVtt(text, (...args) => issues.push(args));
+  assert.deepEqual(read, readVtt(text));
+  assert.equal(read.cues.length, 1);
+  assert.deepEqual(issues, [[16, 'separator'], [18, 'separator']]);
+});
+
+test('caption diagnostics include skipped and empty time ranges with source lines', () => {
+  const issues = [];
+  readVtt('WEBVTT\n\nSTYLE\n::cue { color: yellow; }\n00:00.0 --> 00:01.0\nOne\n\n' +
+    'id\n00:01.0 --> bad\nTwo\n\n00:04.0 --> 00:03.0\nThree', (...args) => issues.push(args));
+  assert.deepEqual(issues, [[5, 'separator'], [9, 'timing'], [12, 'duration']]);
+});
+
+test('a missing blank line can hide an entire style block or a caption after a note', () => {
+  const issues = [];
+  const { cues } = readVtt('WEBVTT\n\nREGION\nid:main\nSTYLE\n::cue { color: yellow; }\n\n' +
+    'NOTE generated\nc1\n00:00.0 --> 00:01.0\nOne\n\n00:01.0 --> 00:02.0\nTwo', (...args) => issues.push(args));
+  assert.deepEqual(issues, [[5, 'metadata'], [10, 'separator']]);
+  assert.deepEqual(cues.map(c => c.text), ['Two']);
+});
 
 test('decimal cue boundaries align with the frame at that time', () => {
   const { cues } = readVtt('WEBVTT\n\n00:00:03.280 --> 00:00:04.560\nOne cue.\n');
@@ -18,6 +46,35 @@ test('a WebVTT file read and written again is the same file, laid out one way', 
   assert.equal(cuePlain('Hello <b>there</b> &amp; <00:01.500>you'), 'Hello there & you');
   assert.deepEqual(cueNodes('a<00:01.500>b').filter((n) => n.type === 'text').map((n) => n.t ?? null), [null, 1.5]);
   assert.deepEqual([vttSeconds('1:01:02.500'), vttTime(62.5)], [3662.5, '00:01:02.500']);
+});
+
+test('a cue style matches the whole id, including non-ASCII characters', () => {
+  for (const id of ['c1', '开场', 'title-第2段', 'café']) {
+    const css = cueCss(`::cue(#${id}) { color: gold; }`, '#track');
+    assert.ok(css.includes(`.cue-text:is([data-cue-id="${id}"])`), css);
+  }
+});
+
+test('a hash in a voice name or escaped in a class is not a cue id', () => {
+  for (const selector of ['v[voice="#中文"]', "v[voice='#中文']", '.\\#中文']) {
+    assert.ok(cueCss(`::cue(${selector}) { color: gold; }`, '#track').includes(selector));
+  }
+});
+
+test('a CSS escape belongs to the whole cue ID, even when it spells a time pseudo-class', () => {
+  for (const id of ['\\31 章', '\\000031章', '\\82b1', '片\\:past', '分\\)\\,段', '边\\{界', 'a\\\\b', 'a\\"b']) {
+    const css = cueCss('::cue(#' + id + '), ::cue(#next) { color: gold; }', '#track');
+    assert.ok(css.includes('[data-cue-id="' + id + '"]'), css);
+    assert.ok(css.includes('[data-cue-id="next"]'), css);
+  }
+});
+
+test('only real time pseudo-classes change in a selector list', () => {
+  const voice = 'v[voice="#旁白:past),{/*name*/"]';
+  const css = cueCss('::cue(' + voice + ':future), ::cue(#片\\:past:past), ::cue(.\\#x\\:future) { opacity: .5; }', '#track');
+  assert.ok(css.includes(voice + '.future'), css);
+  assert.ok(css.includes('[data-cue-id="片\\:past"].past'), css);
+  assert.ok(css.includes('.\\#x\\:future'), css);
 });
 
 test('editing a cue keeps the WebVTT header and its timestamp map', () => {

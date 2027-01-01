@@ -19,6 +19,7 @@ import type { Plugin } from '@/lib/plugins';
 import { connectorIdOf } from '@/lib/project-plugins';
 import { sentencesOf } from '@/lib/sentences';
 import { PageButton } from './Store';
+import { connectorFailure, ConnectorWebsite } from './ConnectorFailure';
 import { Card, CardActions, CardButton } from '../Card';
 import { SettingsField } from '../settings/ui';
 
@@ -122,9 +123,7 @@ export function ConnectorBody({ plugin, title, state }: { plugin: Plugin; title:
     <div data-connector-body={plugin.id}>
       {state?.error ? (
         <div role="alert" className="mb-8 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[12px] bg-[var(--bg-field)] px-4 py-3 text-[13.5px] text-[var(--warn)]">
-          <span>{state.turnedAway || state.away
-            ? t(state.away ? 'assetDrawer.connectorAway' : 'assetDrawer.connectorTurnedAway').replaceAll('{name}', title)
-            : t('assetDrawer.connectorFailed').replace('{why}', state.error)}</span>
+          <span>{connectorFailure(t, title, state)}<ConnectorWebsite id={state.id} failure={state} /></span>
           {state.download ? (
             <a href={state.download} target="_blank" rel="noreferrer" data-connector-download=""
               className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"><Download size={13} aria-hidden />{t('assetDrawer.connectorDownload')}</a>

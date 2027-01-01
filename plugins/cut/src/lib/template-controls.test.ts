@@ -1,7 +1,7 @@
 import { test as it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { FilmOverride } from '@openfilm/film/page';
-import { changedImage, changedText, changedVar, cssUrl, fieldOf, isFontVar, labelOf, pathIsAt, pictureStyle, relativeTo, urlOf, valueOf, withImage, withText, withVar } from './template-controls.ts';
+import { changedImage, changedText, changedVar, cssUrl, fieldOf, isFontVar, labelOf, pathIsAt, pictureProjectPath, pictureStyle, relativeTo, urlOf, valueOf, withImage, withText, withVar } from './template-controls.ts';
 
 it('a custom property is changed as a color, a number with its unit, words, or as typed', () => {
   assert.deepEqual(fieldOf('#ff5746'), { kind: 'color', value: '#ff5746' });
@@ -74,6 +74,21 @@ it('a picture put in a page is named from the page\'s folder, as CSS writes a ur
   assert.equal(urlOf(`url("${'\\!'.repeat(40)}`), null);
   assert.equal(urlOf(`url('${'\\&'.repeat(40)}`), null);
   assert.ok(Date.now() - open < 100, 'a quote left open fails at once');
+});
+
+it('a picture points to its current file, including shared files and names with URL punctuation', () => {
+  const folder = 'http://localhost:4758/p/film/';
+  const part = folder + 'parts/intro/';
+  const src = folder + 'assets/trip/%E5%90%88%E5%BD%B1%20%231%3F%2520.JPG?v=42#crop';
+  const path = 'assets/trip/合影 #1?%20.JPG';
+  assert.equal(pictureProjectPath(src, folder), path);
+  assert.equal(pictureProjectPath(src, part, '../../assets'), '../../' + path);
+  assert.equal(pictureProjectPath(part + 'pages/a.png', part, '../../assets'), 'pages/a.png');
+  assert.equal(pictureProjectPath(folder + 'photos/a.png', part, '../../assets'), '../../photos/a.png');
+  for (const other of ['data:image/png;base64,AA==', 'blob:' + src, 'https://example.org/p/film/a.png',
+    folder + '../film2/a.png', folder + 'a%FF.png', folder + '%2e%2e%2Fsecret.png', folder, '']) {
+    assert.equal(pictureProjectPath(other, part, '../../assets'), null, other);
+  }
 });
 
 it('a picture is replaced with the CSS that draws another file in its place: content for an <img>, a background for a box', () => {

@@ -3307,6 +3307,39 @@ c2
   }
 });
 
+test('cue ID escapes and literal voice names select the intended text in the player', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-caption-ids-'));
+  writeFileSync(join(dir, 'bg.html'), page('bg', 6));
+  writeFileSync(join(dir, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+    { clips: [], captions: { src: 'text.vtt' } }, { clips: [{ id: 'bg', src: 'bg.html' }] },
+  ] }));
+  writeFileSync(join(dir, 'text.vtt'), [
+    'WEBVTT', '', 'STYLE', '::cue { color: white; }',
+    '::cue(#\\31 章), ::cue(#片\\:past), ::cue(#\\82b1), ::cue(v[voice="#旁白:future"]) { color: gold; }',
+    '', '1章', '00:00.000 --> 00:01.000', 'one',
+    '', '片:past', '00:01.000 --> 00:02.000', 'two',
+    '', '花', '00:02.000 --> 00:03.000', 'three',
+    '', 'other', '00:03.000 --> 00:04.000', '<v #旁白:future>four</v>',
+    '', '片.past', '00:04.000 --> 00:05.000', 'five',
+    '', '82b1', '00:05.000 --> 00:06.000', '<v #旁白.future>six</v>', '',
+  ].join('\n'));
+  const s = await open(dir);
+  try {
+    const gold = 'rgb(255, 215, 0)', white = 'rgb(255, 255, 255)';
+    for (const [index, id] of ['1章', '片:past', '花', 'other', '片.past', '82b1'].entries()) {
+      await s.film.seek(index + .5);
+      const result = await s.film.page.evaluate(() => {
+        const el = document.querySelector('[data-film-captions] .cue-text');
+        return [el.dataset.cueId, getComputedStyle(el.querySelector('v') ?? el).color, getComputedStyle(el).color];
+      });
+      assert.deepEqual(result, [id, index < 4 ? gold : white, index < 3 ? gold : white]);
+    }
+  } finally {
+    await s.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('a caption background covers every wrapped line and stays narrow for short text', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-caption-wrap-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

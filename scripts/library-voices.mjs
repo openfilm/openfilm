@@ -19,7 +19,7 @@
  *   Cartesia    all its public voices; a voice it gives no sample of has one made with `--make-samples` (Sonic 3.6
  *               says LINES in its language, a few cents for them all), else none
  *   Doubao      TTS 3.0's voice list, without credentials, with its official recordings. With `--make-samples`, a voice
- *               without one speaks one sentence. TTS 2.0's voices stay as they were, `legacy`: no list of voices offers
+ *               without one speaks one sentence. TTS 2.0's voices stay, `legacy`: the model is taken down, no list offers
  *               them, but the podcast model speaks them in a dialogue (it does not speak TTS 3.0's) and films made with
  *               them name them.
  *
@@ -34,6 +34,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { doubaoVoices } from '../plugins/doubao/scripts/doubao-voices.mjs';
 import { doubaoTts, isTts3Voice } from '../plugins/doubao/doubao-tts.mjs';
+import { tts3VoiceFor } from '../plugins/doubao/doubao-voices-2.mjs';
 import { tempPath, writeAtomic } from '../packages/openfilm/studio/server/atomic.mjs';
 
 const LIBRARY = fileURLToPath(new URL('../packages/openfilm/library/', import.meta.url));
@@ -44,7 +45,7 @@ const SAMPLE_SECONDS = 15;
 /**
  * @typedef {{ provider: string, id: string, name: string, description: string | null, gender: 'm' | 'f' | 'n' | null,
  *   age: 'young' | 'middle' | 'old' | null, language: string | null, accent: string | null, tags: string[], sample: string | null,
- *   featured: boolean, uses: number | null, sampleSource?: string | null, dialogue?: false, legacy?: true }} Voice
+ *   featured: boolean, uses: number | null, sampleSource?: string | null, dialogue?: false, legacy?: true, now?: string }} Voice
  * @typedef {{ voice: Voice, fetch: () => Promise<Uint8Array | null> }} Found
  */
 
@@ -241,7 +242,16 @@ async function doubao(previous) {
   const voices = await doubaoVoices();
   /* its podcast model lists none of them: they take no part in a dialogue (a pair of two voices) */
   for (const voice of voices) voice.dialogue = false;
-  const older = previous.filter((v) => !isTts3Voice(v.id)).map((v) => ({ ...v, legacy: /** @type {const} */ (true) }));
+  const older = previous.filter((v) => !isTts3Voice(v.id)).map(({ now: _, ...v }) => ({ ...v, name: v.name.replace(/ 2\.0$/, ''), legacy: /** @type {const} */ (true) }));
+  /* alone, TTS 3.0 speaks for each: `now` is that voice of its list; for one it has beside its list, the 2.0 voice of the same person */
+  const listed = new Set(voices.map((v) => v.id));
+  const persons = new Map(older.flatMap((v) => { const { id, same } = tts3VoiceFor(v.id); return same ? [[id, v.id]] : []; }));
+  for (const voice of /** @type {Voice[]} */ (older)) {
+    const { id } = tts3VoiceFor(voice.id);
+    const now = listed.has(id) ? id : persons.get(id);
+    if (!now) throw new Error(`${voice.id}: no voice of the library speaks for it (${id}).`);
+    if (now !== voice.id) voice.now = now;
+  }
   const key = MAKE_SAMPLES ? process.env.DOUBAO_SPEECH_API_KEY : undefined;
   const kept = new Map(previous.map((v) => [v.id, v.sample]));
   const official = voices.filter((v) => v.sampleSource).length;

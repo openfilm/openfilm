@@ -39,6 +39,8 @@ import { boxOf, parseLink, timeOf } from '@/lib/links';
 
 /** The version of this interface: a change that breaks a plugin written for it comes with a new one. */
 export const version = 1;
+export { keepsakeScope, offerKeepsakes, watchKeepsakeScope } from '@/lib/keepsakes';
+export { keepsakeFields, type KeepsakeEvidence } from '../../../server/keepsake-facts.mjs';
 
 /**
  * A link read, as every workbench's `show` is given one (lib/links): `parse` its file and what after `#` (null: it

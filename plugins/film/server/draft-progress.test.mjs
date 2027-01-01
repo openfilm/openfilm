@@ -1,6 +1,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { draftProgress } from './draft-progress.mjs';
+import { draftMediaProgress, draftProgress } from './draft-progress.mjs';
+
+test('a whole recording earns progress throughout its conversion, even alongside many copies', () => {
+  const recording = { job: { kind: 'transcode' }, video: {}, durationFrames: 72_000 };
+  const copy = { job: { kind: 'copy' }, video: {}, durationFrames: 72_000 };
+  const single = draftMediaProgress(0, [recording]);
+  assert.deepEqual([0, 0.5, 1].map(single.media), [0.03, 0.505, 0.98]);
+  const mixed = draftMediaProgress(600, [copy, recording, ...Array(98).fill(copy)]);
+  const steps = [mixed.drawing(0.03), mixed.drawing(0.88), ...[0, 1, 1.5, 1.999, 2, 99, 100].map(mixed.media)];
+  assert.ok(steps.every((n, i) => !i || n > steps[i - 1]));
+  assert.ok(mixed.media(1.5) > 0.45 && mixed.media(1.5) < 0.5);
+  assert.equal(mixed.media(100), 0.98);
+  const plain = draftMediaProgress(600, [copy]);
+  assert.equal(plain.drawing(0.88), 0.88);
+  assert.equal(plain.media(0.5), 0.94);
+  assert.equal(draftMediaProgress(0, []).media(0), 0.9);
+});
 
 function fixture(total) {
   let now = 0;

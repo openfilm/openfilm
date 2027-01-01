@@ -94,3 +94,53 @@ test('a clip whose sound is changed is a file of its own in an editing project, 
   const talking = items.find((x) => x.includes('<name>talk</name>'));
   assert.match(talking, /<parameterid>level<\/parameterid>[\s\S]*?<value>0?\.5\d*<\/value>/, 'its volume is the editor\'s');
 });
+
+test('OTIO markers follow the original recording through pitch, channel, curve and reverse processing', ffmpeg, async () => {
+  const root = join(scratch, 'Markers');
+  mkdirSync(join(root, '.openfilm'), { recursive: true });
+  // A short pulse at three seconds. A video supplies the detached sound that can play in reverse.
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i',
+    `aevalsrc='if(between(t,2.94,3.06),0.8*sin(2*PI*440*t),0)':s=${RATE}:d=6`, '-ac', '2', join(root, 'pulse.wav')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=size=160x90:rate=60000/1001:duration=6',
+    '-i', join(root, 'pulse.wav'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', join(root, 'pulse.mov')]);
+  const speedCurve = [[1, 1], [2, 1], [5, 5]];
+  const pitch = { audio: { preservesPitch: false } };
+  const clips = [
+    { id: 'pitch', overrides: [pitch] },
+    { id: 'channel', overrides: [{ audio: { channels: 'left' } }] },
+    { id: 'fade', overrides: [{ ...pitch, fade: [0.1, 0.1] }] },
+    { id: 'curve', speedCurve, overrides: [pitch] },
+    { id: 'back', src: 'pulse.mov', sound: true, reverse: true, speedCurve, overrides: [pitch] },
+  ];
+  const tracks = clips.map(c => ({ clips: [{ src: 'pulse.wav', speed: 2, time: [1, 5], ...c }] }));
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks }));
+  const markers = clips.flatMap(({ id }) => [.98, 1.5, 3, 5.02].map(t => ({ id: `${id}-${t}`, clip: id, t, color: 'blue' })));
+  writeFileSync(join(root, '.openfilm', 'markers.json'), JSON.stringify(markers));
+  const exports = createExports({ drafts: () => null });
+  const job = exports.start({ id: 'm', name: 'Markers', path: root }, { kind: 'nle', format: 'otio', fps: 30, audio: 'clips', footage: 'render' });
+  let done;
+  for (;;) {
+    done = exports.list('m').find(j => j.id === job.id);
+    if (['done', 'failed', 'cancelled'].includes(done.status)) break;
+    await new Promise(r => setTimeout(r, 50));
+  }
+  assert.equal(done.status, 'done', done.error);
+  const doc = JSON.parse(readFileSync(done.out, 'utf8'));
+  const audio = doc.tracks.children.flatMap(track => track.children);
+  const expected = { pitch: [8, 30], channel: [8, 30], fade: [8, 30], curve: [15, 46], back: [45, 14] };
+  for (const { id } of clips) {
+    const clip = audio.find(c => c.name === id);
+    assert.deepEqual(clip.markers.map(m => m.marked_range.start_time.value), expected[id], id);
+    const wav = join(dirname(done.out), clip.media_references.MAIN.target_url);
+    const raw = execFileSync('ffmpeg', ['-v', 'error', '-i', wav, '-ac', '1', '-ar', String(RATE), '-f', 'f32le', '-']);
+    const samples = new Float32Array(raw.buffer, raw.byteOffset, raw.byteLength / 4);
+    let power = 0, center = 0;
+    for (let i = 0; i < samples.length; i++) {
+      const energy = samples[i] ** 2;
+      power += energy;
+      center += i * energy;
+    }
+    const pulseFrame = center / power / RATE * 30;
+    assert.ok(Math.abs(pulseFrame - expected[id][1]) < 1, `${id} pulse at frame ${pulseFrame}`);
+  }
+});

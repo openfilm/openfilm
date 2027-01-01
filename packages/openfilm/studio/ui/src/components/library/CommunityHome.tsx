@@ -11,6 +11,7 @@ import { sideHistory } from '@/lib/side-history';
 import { ArticlePage } from './ArticlePage';
 import { ShareButton } from '../ShareButton';
 import { ArticlesPage, ArticleTile, PostColumn } from './ArticlesPage';
+import { CreatorBadges } from './CreatorBadges';
 import { ProfileSettings } from './ProfileSettings';
 import { makerName, byOpenFilm } from '@/lib/library';
 import { askPublishKind, nameTyped, shareApi, type CommunityPerson, type CommunityProfile, type CommunityProfileWords } from '@/lib/community-share';
@@ -444,6 +445,7 @@ export function CreatorPage({ name, resources: given, liked = [], profile, accou
               {likes ? <span data-creator-stat="likes"><b>{compact(likes, language)}</b> {t('studio.statLikes')}</span> : null}
             </p>
           ) : null}
+          {signedIn && profile ? <CreatorBadges name={profile.name} own={own} /> : null}
         </header>
         {resources.length || (own && profile) ? (
           <div className={styles.profileTabs}>

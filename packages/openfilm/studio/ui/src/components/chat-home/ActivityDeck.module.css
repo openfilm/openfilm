@@ -31,13 +31,10 @@
               radial-gradient(92% 96% at 0 100%, rgb(3 8 12 / .62), rgb(3 8 12 / .36) 44%, transparent),
               linear-gradient(0deg, rgb(3 8 12 / .3), transparent 30%);
 }
-.tag, .copy { position: absolute; z-index: 1; left: 5.4%; }
-/* whose it is and what it is: OpenFilm's mark and name, a hairline, and the words in the events' own lettering */
-.tag { top: 7.8%; display: flex; align-items: center; font-size: clamp(11px, 3.7cqw, 14px); line-height: 1.2; white-space: nowrap; }
-.tag > b { display: flex; align-items: center; gap: .3em; font-size: .93em; font-weight: 600; letter-spacing: -.01em; }
-.tag > b::after { content: ''; width: 1px; height: .85em; margin-inline: .45em .65em; background: rgb(255 255 255 / .42); }
+.tag { position: absolute; left: 5.6%; z-index: 1; display: flex; align-items: center; gap: .46em; top: 8%; font-size: 3.5cqw; font-weight: 500; color: white; }
+.tag svg { width: 1.06em; height: 1.06em; }
 /* its name, and what is won under it, quieter by far */
-.copy { bottom: 6.8%; display: grid; gap: 4px; right: 5.4%; font-size: clamp(11px, 3.4cqw, 13px); line-height: 1.45; }
+.copy { position: absolute; z-index: 1; left: 5.4%; bottom: 6.8%; display: grid; gap: 4px; right: 5.4%; font-size: clamp(11px, 3.4cqw, 13px); line-height: 1.45; }
 .copy > strong { max-width: 86%; margin-inline-start: -.05em; font-size: clamp(18px, 6.1cqw, 25px); font-weight: 400; line-height: 1.27; }
 .copy > strong:has([data-long]) { font-size: clamp(15px, 4.9cqw, 20px); }
 /* clear of the arrows, which stand on its line */

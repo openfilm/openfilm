@@ -1,12 +1,13 @@
 /** Pictures of the library chosen for a mood board: pressed one after the other, ⇧ up to one, and put on it together. */
 import * as React from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronDown, Folder, Heart, Play, Search, X } from 'lucide-react';
+import { Check, Folder, Heart, Play, Search, X } from 'lucide-react';
 import { useFileSpaces } from '@/lib/file-spaces';
 import { useStarredSaved } from '@/lib/saved';
 import { useWholeWall, type OwnFile } from '@/lib/library-wall';
 import { isPicture } from './board-put';
 import { useBoardText } from '@/i18n/library-boards';
+import { MenuSelect } from '../MenuSelect';
 import css from './boards.module.css';
 import { Small } from './FileCell';
 import { useSpaceText } from '@/i18n/library-files';
@@ -65,10 +66,12 @@ export function BoardPick({ onPick, onClose }: { onPick: (files: readonly OwnFil
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
           event.stopPropagation();
+          /* Esc that closed the folders' menu */
+          if (event.defaultPrevented) return;
           if (event.key === 'Escape') { event.preventDefault(); onClose(); }
           if (event.key === 'Enter' && (event.metaKey || event.ctrlKey || (event.target as Element).matches('input'))) { event.preventDefault(); done(); }
           if (event.key === 'Tab') {
-            const own = [...box.current!.querySelectorAll<HTMLElement>('input, select:not(:disabled), button:not(:disabled)')];
+            const own = [...box.current!.querySelectorAll<HTMLElement>('input, button:not(:disabled)')];
             const end = event.shiftKey ? own[0] : own.at(-1);
             if (document.activeElement === end) { event.preventDefault(); (event.shiftKey ? own.at(-1) : own[0])?.focus(); }
           }
@@ -80,13 +83,9 @@ export function BoardPick({ onPick, onClose }: { onPick: (files: readonly OwnFil
         <div className={css.sources}>
           <button type="button" aria-pressed={!source} onClick={() => filter('')}>{space('all')}</button>
           <button type="button" aria-pressed={source === 'liked'} onClick={() => filter('liked')}><Heart size={14} aria-hidden />{space('starred')}</button>
-          {folders.length > 0 && <label className={css.folder} data-active={folder ? '' : undefined}>
-            <Folder size={14} aria-hidden /><span>{folder?.name ?? space('inFolder')}</span><ChevronDown size={12} aria-hidden />
-            <select aria-label={space('inFolder')} value={folder ? source : ''} onChange={event => filter(event.target.value)}>
-              <option value="">{space('all')}</option>
-              {folders.map(one => <option key={one.dir} value={'dir:' + one.dir}>{one.name}</option>)}
-            </select>
-          </label>}
+          {folders.length > 0 && <MenuSelect label={space('inFolder')} className={css.folder} block={false} menuWidth="content" data-active={folder ? '' : undefined}
+            prefix={<Folder size={14} aria-hidden />} value={folder ? source : ''} onPick={filter}
+            groups={[{ choices: [{ value: '', label: space('all'), shown: space('inFolder') }, ...folders.map(one => ({ value: 'dir:' + one.dir, label: one.name }))] }]} />}
           <label className={css.search}><Search size={14} aria-hidden /><input type="search" value={typed} placeholder={space('find')} aria-label={space('find')} spellCheck={false} onChange={(event) => { setTyped(event.target.value); reset(); }} /></label>
         </div>
         <div ref={tiles} className={css.tiles} onScroll={(event) => { const { scrollTop, clientHeight, scrollHeight } = event.currentTarget; if (most < shown.length && scrollTop + clientHeight * 2 > scrollHeight) setMost(most + SOME); }}><div>

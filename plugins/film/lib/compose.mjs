@@ -1269,8 +1269,8 @@ function laidPicture(l, scale) {
  * Its box's picture is moved as the browser draws it, each frame mapped from where its box is with no transform to
  * where its motion puts it (straight, upright: each axis a scale and a shift) by ffmpeg's perspective, which resamples
  * each output pixel's center from the picture's own, as a graphics chip draws a quad: from its file's own pixels, its
- * element's corner on a whole pixel each frame and its picture laid in it on whole pixels, as the browser draws a
- * layer held still by its clock (measured: its edges land within a 20th of a pixel of the browser's). A margin of 2
+ * picture laid in its box on whole pixels before the transform. The browser snaps the transformed origin of a video
+ * surface, but samples a photo at the fractional position set by its animation. A margin of 2
  * clear pixels around it keeps perspective from drawing its edge pixels on past it. Its frames' corners are
  * expressions of the frame (linesOf, a 512th of a pixel at most off), one value throughout when it does not move.
  * @param {Piece} p @param {number} scale @param {{ w: number, h: number }} size @param {number} fps @param {number} tag
@@ -1301,10 +1301,10 @@ export function movedPiece(p, scale, size, fps, tag) {
   if (pk.cw <= 0 || pk.ch <= 0) return null;
   /* the picture in its element at rest (output px from the element's corner), on whole pixels as layout lays it */
   const L = laidPicture(l, scale);
-  /* each frame: its element's corner on a whole output pixel (the browser's compositor snaps the place of a layer
-     that is not moving on its own clock, keeping its size) and its scale; where the cropped picture's edges land */
+  /** @param {number} v */
+  const origin = v => l.kind === 'still' ? v * scale : snapped(v * scale);
   const lands = at.map((m) => {
-    const sx = m.w / l.box.w, sy = m.h / l.box.h, ox = snapped(m.x * scale), oy = snapped(m.y * scale);
+    const sx = m.w / l.box.w, sy = m.h / l.box.h, ox = origin(m.x), oy = origin(m.y);
     const ex = (/** @type {number} */ u) => ox + sx * (L.x + u * L.w / pk.w), ey = (/** @type {number} */ v) => oy + sy * (L.y + v * L.h / pk.h);
     return { ox, oy, sx, sy, x0: ex(pk.cx), x1: ex(pk.cx + pk.cw), y0: ey(pk.cy), y1: ey(pk.cy + pk.ch) };
   });
@@ -1890,7 +1890,9 @@ function motionKey(l) {
   const m = l.motion;
   if (!m) return null;
   const g0 = m.runs[0][0];
-  return [m.runs.map((r) => [r[0] - g0, r[1] - g0, ...r.slice(2).map((v) => Math.round(v * 1000) / 1000)]), m.fade, m.length];
+  const key = [m.runs.map((r) => [r[0] - g0, r[1] - g0, ...r.slice(2).map((v) => Math.round(v * 1000) / 1000)]), m.fade, m.length];
+  // Recheck just the motion whose sampling changed. Keep the camera and static picture calibrations.
+  return l.kind === 'still' ? ['fractional', ...key] : key;
 }
 
 /**
@@ -2019,7 +2021,7 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
     /** @type {Map<number, Promise<string>>} */
     const made = new Map();
     let warm = false;
-    const picture = (/** @type {number} */ f, /** @type {number} */ state) => {
+    const picture = (/** @type {number} */ f, /** @type {number} */ state, crop = true) => {
       if (!made.has(state)) {
         if (!alone) throw new Error('cannot capture an overlay from a film with no overlay layers');
         folder ??= mkdtempSync(join(outDir(dir, 'render'), `.pages-${process.pid}-`));
@@ -2035,8 +2037,8 @@ export async function composeFilm({ browser, site, entry, root, dir, renderer, t
           return file;
         });
         queue = taken.then(() => {}, () => {});
-        /* where it paints, read while the next picture is drawn */
-        made.set(state, taken.then(async (done) => {
+        /* Only the FFmpeg graph crops an overlay. The native compositor reads the full RGBA image. */
+        made.set(state, !crop ? taken : taken.then(async (done) => {
           await paintedBox(done);
           if (closed) painted.delete(done);
           return done;

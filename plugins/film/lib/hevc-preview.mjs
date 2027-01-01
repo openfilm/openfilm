@@ -7,6 +7,7 @@ import {
   feedPackets,
   playback,
   playbackPlan,
+  PLAYBACK_WINDOW,
   seekPage,
   seekScheduler,
 } from "./hevc-preview-playback.mjs";
@@ -24,6 +25,7 @@ import {
   unlinger,
 } from "./hevc-preview-surfaces.mjs";
 import { followVideo } from "./video-effects.mjs";
+import { alignedAvc, avcReader, avcStats } from "./avc-preview.mjs";
 
 export { commonSamples, linger, lingers, passed, pending, unlinger };
 
@@ -32,6 +34,14 @@ let candidates = 0;
 const live = new Set();
 const busy = new Set();
 export const seekingNative = () => busy.size > 0;
+// A cut can still be showing the outgoing cameras when Play arrives.
+// Only the incoming seek can supply the first frame. Let it finish under
+// its existing deadline. Recheck the visible group before actual playback.
+export function prioritizePlayback() {
+  const pending = [...live].filter(lane => lane.busy);
+  if (alignedAvc(pending)) return;
+  for (const lane of pending) if (lane.avc) lane.busy?.abort();
+}
 const {
   beginMotion,
   captureReference,
@@ -104,6 +114,7 @@ const transferStats = {
   swaps: 0,
 };
 export const previewStats = () => ({
+  ...avcStats,
   ...surfaceStats(),
   ...transferStats,
   ...textures.stats,
@@ -140,7 +151,7 @@ export function references(index, i) {
 // before. Chromium opens a file at that key frame all the same, and a player
 // sought to such a picture shows the key frame in its place.
 export function leading(index, i) {
-  if (i < 0) return false;
+  if (i < 0 || index.avc) return false;
   for (let j = i - 1, from = references(index, i)[0]; j > from; j--)
     if (index.packets[j].key) return true;
   return false;
@@ -149,7 +160,7 @@ export function leading(index, i) {
 /** The reading of a clip's index, as long as playerMisses cannot tell. */
 export function indexing(c) {
   const lane = lanes.get(c);
-  return lane && !lane.index && !lane.failed ? lane.ready : undefined;
+  return lane && !lane.avc && !lane.index && !lane.failed ? lane.ready : undefined;
 }
 
 /** Whether a clip's own player is what shows, on a picture it cannot show. */
@@ -182,13 +193,16 @@ export function indexPreview(c, signal) {
   const url = new URL(src);
   if (url.origin !== location.origin || !/\.(mov|mp4|m4v)$/i.test(url.pathname))
     return;
+  let avc = false;
   try {
     const frame = new VideoFrame(c.el);
     try {
-      if (
+      avc = !!window.filmHost?.reuseWakeFrame && !!window.filmHost?.studioPreview &&
+        /\.mp4$/i.test(url.pathname) && validAvc(frame) && !c.el.__filmFrom;
+      if (!avc && (
         frame.colorSpace.primaries !== "bt2020" ||
         frame.colorSpace.transfer !== "hlg"
-      )
+      ))
         return;
     } finally {
       frame.close();
@@ -196,16 +210,16 @@ export function indexPreview(c, signal) {
   } catch {
     return;
   }
-  const path = new URL("__film/hevc-index", location.href);
+  const path = new URL(avc ? "__film/avc-index" : "__film/hevc-index", location.href);
   path.searchParams.set("of", url.pathname);
-  const lane = { c, src, signal, path };
+  const lane = { c, src, signal, path, avc };
   lanes.set(c, lane);
   // Probe only the device while indexing the third UHD HLG source.
   // The host allocates no shared slots and reads no packets here. Every
   // track still needs its verified index and live identity before decode.
-  const candidate =
+  const candidate = !avc && (
     (c.el.videoWidth === 3840 && c.el.videoHeight === 2160) ||
-    (c.el.videoWidth === 2160 && c.el.videoHeight === 3840);
+    (c.el.videoWidth === 2160 && c.el.videoHeight === 3840));
   if (candidate) {
     candidates++;
     if (candidates >= 3 && !document.hidden) textures.connect();
@@ -233,7 +247,8 @@ export function indexPreview(c, signal) {
     ),
   ])
     .then(([index, identity]) => {
-      if (!index || signal.aborted || identity !== index.identity) return false;
+      if (!index || signal.aborted || identity !== index.identity || avc !== !!index.avc) return false;
+      if (avc && (index.width !== c.el.videoWidth || index.height !== c.el.videoHeight)) return false;
       if (!style) {
         style = document.head.appendChild(document.createElement("style"));
         style.textContent =
@@ -241,7 +256,7 @@ export function indexPreview(c, signal) {
           // Mac uses the same SDR presentation as the ordinary player and export.
           (window.filmHost?.macScrub ? "" : "@media (dynamic-range:high){video[data-film-hlg]{dynamic-range-limit:no-limit}}");
       }
-      c.el.setAttribute("data-film-hlg", "");
+      if (!avc) c.el.setAttribute("data-film-hlg", "");
       lane.index = index;
       noteIndex(index.engine);
       return true;
@@ -265,12 +280,34 @@ export function previewSurface(c) {
 /** Whether the file of a clip's own element is away. */
 export const parked = (c) => Boolean(lanes.get(c)?.parked);
 
+// Restoring a parked player briefly clears readyState and currentSrc.
+// Its index still belongs to this load. The range and final HEAD requests
+// must verify the same media revision even during that interval.
+export function indexedAvc(c) {
+  const lane = lanes.get(c);
+  return !!(lane?.avc && lane.index && !lane.failed && !lane.signal.aborted &&
+    !c.el.error && c.el.paused && c.el.muted && lane.src === c.el.src &&
+    (!c.el.currentSrc || lane.src === c.el.currentSrc));
+}
+
+// At a cut an already loaded player can usually seek a few samples
+// faster than starting and presenting through another decoder. Only take
+// this route for a complete incoming set. The ordinary seek still has
+// to land at the exact requested time before the outgoing shot is lifted.
+export function shortAvcCue(c, want, nudge) {
+  const lane = lanes.get(c);
+  if (c.seen || !indexedAvc(c) || lane.reader || c.el.seeking || c.el.readyState < 2) return false;
+  const index = lane.index;
+  const id = packetFor(index, Math.round((want + nudge) * 1e6));
+  return id >= 0 && id - index.packets[id].start < 2 * PLAYBACK_WINDOW;
+}
+
 /** Whether a clip's picture is one the preview is made for, wherever it is. */
 export function previewable(c) {
   const lane = lanes.get(c);
   // An element without its file has no size.
   const { videoWidth: w, videoHeight: h } =
-    lane?.parked && !lane.visible
+    !lane?.visible && (lane?.parked || indexedAvc(c))
       ? { videoWidth: lane.index.width, videoHeight: lane.index.height }
       : previewSurface(c);
   return w * h >= 3840 * 2160;
@@ -451,6 +488,8 @@ function sameCue(lane, cue, want) {
 }
 
 function stopDecoder(lane) {
+  lane.reader?.close();
+  lane.reader = null;
   composition.stopPlanar(lane);
   clearReference(lane);
   clearTimeout(lane.idle);
@@ -470,10 +509,33 @@ function stopDecoder(lane) {
   lane.interrupted = false;
 }
 
+// The pointer can leave a shot during any drag seek. The last visible
+// picture belongs to the front track, independently of the unfinished
+// read. Keep only that group's readers, never its pending presentation.
+const interruptedReaders = new Map();
+const AVC_IDLE_MS = 900;
+function expireReader(lane) {
+  const entry = interruptedReaders.get(lane);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  interruptedReaders.delete(lane);
+  entry.reader.close();
+}
+function suspendReader(lane) {
+  if (lane.playing || lane.failed || lane.signal.aborted || !lane.reader?.usable()) return;
+  expireReader(lane);
+  interruptedReaders.set(lane, {
+    reader: lane.reader, timer: setTimeout(() => expireReader(lane), AVC_IDLE_MS),
+  });
+  lane.reader = null;
+  avcStats.avcSuspended++;
+}
+
 // `ready`: the players have the picture, those of the clips that are `on`. A
 // camera of the group that has gone off has none: its place shows what it did
 // until the next shot is there, and its file stays away.
 function release(lane, ready = false, on = shown) {
+  if (lane.signal.aborted) expireReader(lane);
   lane.previousPage = undefined;
   if (lane.stage) {
     const gone = lane.stage.members.filter((l) => !on(l.c));
@@ -537,7 +599,7 @@ export function holdPreview(c) {
   const lane = lanes.get(c);
   if (!lane?.visible || lane.resuming) return;
   if (lane.busy) giveUp(lane);
-  if (lane.playing) stopDecoder(lane);
+  if (lane.playing || lane.avc) stopDecoder(lane);
 }
 
 // On the first playback tick position the original player behind the held
@@ -601,10 +663,18 @@ export function resumePlayer(c, want, on = shown) {
     stopDecoder(lane);
     lane.resuming = true;
     restore(lane);
-    if (lane.cue == null || Math.abs(lane.cue - want) > 0.08)
+    if (lane.cue == null || (lane.avc ? lane.cue !== want : Math.abs(lane.cue - want) > 0.08))
       v.currentTime = want;
   }
   if (!v.error && (v.seeking || v.readyState < 2)) return false;
+  if (lane.avc) {
+    // If streaming stopped, keep the last complete shot while the original
+    // players reopen. Never reveal just the fastest camera of a failed group.
+    const together = [...live].filter(l => l.avc && l.visible && on(l.c) && (l.playing || l.resuming));
+    if (together.some(l => !l.resuming ||
+        (!l.c.el.error && (l.c.el.seeking || l.c.el.readyState < 2)))) return false;
+    for (const member of together) if (member !== lane) release(member, true);
+  }
   release(lane, true);
   return true;
 }
@@ -673,7 +743,7 @@ function openTrack(lane, owner = lane, reserve = true) {
   lane.track = track;
   video.muted = true;
   video.playsInline = true;
-  video.setAttribute("data-film-hlg", "");
+  if (!owner.avc) video.setAttribute("data-film-hlg", "");
   video.style.pointerEvents = "none";
   video.style.visibility = "hidden";
   lane.loaded = new Promise((resolve) =>
@@ -889,7 +959,15 @@ async function feedSeek(
   );
 }
 
+function validAvc(f) {
+  return !f.rotation && !f.flip && f.colorSpace.primaries === "bt709" &&
+    f.colorSpace.transfer === "bt709" && f.colorSpace.matrix === "bt709" &&
+    f.colorSpace.fullRange === false;
+}
+
 function validPicture(f, index, pts) {
+  if (index.avc) return !!f && f.timestamp === pts && validAvc(f) &&
+    f.displayWidth === index.width && f.displayHeight === index.height;
   return (
     f &&
     f.timestamp === pts &&
@@ -914,7 +992,7 @@ export function showPreview(c, park = false) {
   followVideo(c, lane.video);
   // Avoid retaining two complete 4K decode pools per camera. Keep only
   // the stream after handoff. Playback restores the original behind it.
-  if (park || live.size >= 3) parkSource(lane);
+  if (park || (live.size >= 3 && (!lane.avc || lane.c.el.muted))) parkSource(lane);
   return true;
 }
 
@@ -928,9 +1006,12 @@ export const needsPlayerCue = () =>
 // forward-playing sources. A normal pause still returns the HTML players.
 async function continueGroup() {
   const plans = new Map();
+  const avc = alignedAvc([...live]);
   for (const lane of live) {
     const c = lane.c;
     if (
+      !!lane.avc !== avc ||
+      (avc && !shown(c)) ||
       !lane.visible ||
       !lane.parked ||
       lane.busy ||
@@ -941,18 +1022,23 @@ async function continueGroup() {
       c.span.speed !== 1 ||
       c.span.clock ||
       !Number.isFinite(c.lastWant) ||
-      (!lane.native && lane.decoder?.state !== "configured")
+      (!avc && !lane.native && lane.decoder?.state !== "configured")
     )
       return false;
-    const plan = playbackPlan(
-      lane.index,
-      lane.shown,
-      Math.round(c.span.to * 1e6)
-    );
-    if (!plan) return false;
+    const end = Math.round(c.span.to * 1e6);
+    const plan = avc ? lane.reader.continuation(lane.shown, end) : playbackPlan(lane.index, lane.shown, end);
+    if (!plan) {
+      if (avc) avcStats.avcNoPlan++;
+      return false;
+    }
+    if (avc && plans.size) {
+      const first = plans.values().next().value.visible;
+      if (plan.visible.length !== first.length || plan.visible.some((pts, i) => Math.abs(pts - first[i]) > 2))
+        return false;
+    }
     plans.set(lane, plan);
   }
-  if (textures.available() && plans.size >= 3) {
+  if (!avc && textures.available() && plans.size >= 3) {
     const members = [...plans.keys()];
     for (const l of members) {
       clearTimeout(l.idle);
@@ -985,7 +1071,15 @@ async function continueGroup() {
     clearReference(lane);
     clearTimeout(lane.idle);
     lane.playing ??= playback(lane, plan, validPicture, 2);
+    if (avc) lane.reader.consume();
     sessions.set(lane, lane.playing);
+  }
+  if (avc) {
+    // No peer may submit another frame after a stream fails or is detached.
+    const signals = [...sessions.values()].map(s => s.signal);
+    const stop = () => { for (const session of sessions.values()) session.close(); };
+    if (signals.some(s => s.aborted)) stop();
+    else AbortSignal.any(signals).addEventListener("abort", stop, { once: true });
   }
   let timer;
   const ok = await Promise.race([
@@ -1008,14 +1102,21 @@ async function continueGroup() {
     return true;
   }
   if (!ok || [...sessions.values()].some((s) => s.signal.aborted)) {
+    if (avc) avcStats.avcCueError++;
     for (const lane of sessions.keys()) stopDecoder(lane);
     return false;
   }
   // A play cue may be cancelled before the first clock tick.
+  if (avc) avcStats.avcRolls++;
   for (const lane of sessions.keys())
     lane.idle = setTimeout(() => cuePlayer(lane, lane.c.lastWant), 1600);
   return true;
 }
+
+// Browser players advance on their own clocks. Only a group driven by
+// the project clock can use a spare refresh to submit an intervening frame.
+export const rollingAvc = () => live.size >= 3 &&
+  [...live].every(l => l.avc && l.visible && l.playing && !l.playing.signal.aborted);
 
 // Submit the ready video textures together, before per-layer style work.
 export function rollPreviews(choose, nudge, on) {
@@ -1073,6 +1174,7 @@ export async function cuePreviews() {
   for (const lane of [...live]) {
     if (
       !lane.visible ||
+      (lane.avc && !shown(lane.c)) ||
       lane.busy ||
       lane.resuming ||
       !Number.isFinite(lane.c.lastWant)
@@ -1118,13 +1220,16 @@ function besideKey(lane) {
 // Consecutive jumps cancel the cue before any extra decoding starts. A shot
 // that goes off meanwhile is asked for no time, and opens no file.
 function cueLater(lane) {
-  lane.idle = setTimeout(() => cuePlayer(lane, lane.c.lastWant), 180);
+  // An AVC cue decodes the entire prefix again on the hidden player. Keep
+  // the reference pool through short pauses in a drag. Play cues immediately.
+  lane.idle = setTimeout(() => cuePlayer(lane, lane.c.lastWant), lane.avc ? AVC_IDLE_MS : 180);
 }
 
 function cuePlayer(lane, want) {
   // A clip that has gone off is wanted nowhere.
   if (
     !lane.visible ||
+    (lane.avc && !shown(lane.c)) ||
     lane.busy ||
     lane.resuming ||
     lane.signal.aborted ||
@@ -1156,9 +1261,10 @@ function cuePlayer(lane, want) {
       try {
         if (
           Math.abs(f.timestamp - lane.shown) > 2 ||
-          f.rotation !== lane.index.rotation ||
-          f.colorSpace.primaries !== "bt2020" ||
-          f.colorSpace.transfer !== "hlg"
+          (lane.avc ? !validPicture(f, lane.index, f.timestamp) :
+            f.rotation !== lane.index.rotation ||
+            f.colorSpace.primaries !== "bt2020" ||
+            f.colorSpace.transfer !== "hlg")
         ) {
           // Nothing more will come of this cue: Play need not wait for it.
           if (besideKey(lane)) controller.abort();
@@ -1194,7 +1300,8 @@ function cuePlayer(lane, want) {
 // Only one set of reference pools may be in flight. A user can commit a
 // point while a drag is decoding. Drain the in-flight work, skip stale
 // presentation and use the same six decoders for only the newest request.
-let flight, preempt;
+let flight, preempt, redirect;
+export const redirectPreview = sourceAt => redirect?.(sourceAt);
 export async function seekPreviews(
   targets,
   current,
@@ -1221,6 +1328,14 @@ export async function seekPreviews(
 async function runBatch(targets, current, nudge, moving, share, on) {
   const batch = [];
   const group = composition.active;
+  // Keep AVC drag decoding separate from native HLG composition and playback.
+  // A release can finish on the same surfaces. A standalone seek stays on HTML.
+  const avc = !group && targets.size <= 3 && [...targets.keys()].every(c => {
+    const lane = lanes.get(c);
+    return lane?.avc && lane.index && !lane.failed && (moving || lane.reader) &&
+      (lane.parked ? lane.visible && !c.el.hasAttribute("src") : indexedAvc(c)) &&
+      (!c.el.seeking || lane.visible) && c.el.paused;
+  });
   const rejoin =
     moving &&
     share &&
@@ -1228,6 +1343,7 @@ async function runBatch(targets, current, nudge, moving, share, on) {
   for (const [c, want] of targets) {
     const lane = lanes.get(c);
     if (!lane || lane.failed || lane.signal.aborted) continue;
+    if (lane.avc && !avc) continue;
     // One that has just come on is left to its player until its file is
     // read. The group of the others need not wait for it, nor break up.
     if (group && !lane.index) continue;
@@ -1248,6 +1364,7 @@ async function runBatch(targets, current, nudge, moving, share, on) {
     if (missed && !c.el.paused) c.el.pause();
     if (!c.el.paused || (!lane.visible && c.el.seeking)) continue;
     if (
+      !avc &&
       !missed &&
       !rejoin &&
       !lane.visible &&
@@ -1260,6 +1377,21 @@ async function runBatch(targets, current, nudge, moving, share, on) {
   }
   if (!batch.length) return null;
   const whole = batch.length === targets.size;
+  for (const [l, entry] of interruptedReaders) {
+    if (!avc || !moving || !batch.some(([member]) => member === l) || l.reader || !entry.reader.usable()) {
+      expireReader(l);
+      continue;
+    }
+    clearTimeout(entry.timer);
+    interruptedReaders.delete(l);
+    l.reader = entry.reader;
+    avcStats.avcResumed++;
+  }
+  // The old shot needs its last front surface until the cut, but not its
+  // decoder, back surface or byte windows while the new cameras start.
+  if (avc && on) for (const l of live) {
+    if (l.avc && l.reader && !l.busy && !on.has(l.c.el)) holdPreview(l.c);
+  }
   composition.stopPlanar();
   const stop = new AbortController();
   busy.add(stop);
@@ -1269,7 +1401,10 @@ async function runBatch(targets, current, nudge, moving, share, on) {
   const work = new AbortController();
   const { signal } = work;
   const submit = seekScheduler(signal);
-  const deadline = setTimeout(() => stop.abort(), 1200);
+  const deadline = setTimeout(() => {
+    if (avc) avcStats.avcFallbacks++;
+    stop.abort();
+  }, 1200);
   const valid = () =>
     !stop.signal.aborted &&
     batch.every(([l]) => l.busy === stop && !l.signal.aborted);
@@ -1299,9 +1434,9 @@ async function runBatch(targets, current, nudge, moving, share, on) {
     clearTimeout(lane.idle);
     lane.cueAbort?.abort();
   }
-  let motion;
+  let motion, cutAway = false;
   try {
-    if (batch.length >= 3) {
+    if (!avc && batch.length >= 3) {
       textures.connect();
       if (moving && !batch.some(([l]) => l.visible)) {
         // Indexes live as long as their sources. Superseding the first
@@ -1340,7 +1475,7 @@ async function runBatch(targets, current, nudge, moving, share, on) {
     // A fresh gesture has no velocity yet. The compositor can still draw
     // its exact target and defer prediction until the next pointer sample.
     if (
-      batch.length >= 3 &&
+      !avc && batch.length >= 3 &&
       (composition.active ||
         (whole &&
           moving &&
@@ -1396,16 +1531,16 @@ async function runBatch(targets, current, nudge, moving, share, on) {
     // Keep using the same decoder pool after a native cancellation.
     // Only an interrupted WebCodecs group stays on WebCodecs until idle.
     const interrupted = batch.some(([l]) => l.interrupted);
-    const useNative = textures.available() && !interrupted;
+    const useNative = !avc && textures.available() && !interrupted;
     if (interrupted && batch.length >= 3) transferStats.interruptibleGroups++;
     motion = beginMotion(
       batch,
       nudge,
-      moving && whole && !grouped && share,
+      !avc && moving && whole && !grouped && share,
       () => valid() && current(),
       useNative
     );
-    if (moving && batch.every(([l]) => l.parked)) {
+    if (!avc && moving && batch.every(([l]) => l.parked)) {
       preempt = (next) => {
         if (
           current() ||
@@ -1430,12 +1565,51 @@ async function runBatch(targets, current, nudge, moving, share, on) {
     // refresh. Chromium may acknowledge the new PTS while Viz still
     // paints the previous surface for a subset of the cameras. Stage
     // this group on separate tracks, then flip them in one JS task.
-    const swap =
+    if (avc) {
+      for (const [lane] of batch) openTrack(lane);
+      const packet = (lane, t) => packetFor(lane.index, Math.round((t + nudge) * 1e6));
+      if (moving) {
+        redirect = sourceAt => {
+          if (!valid() || signal.aborted || !current()) return false;
+          // The old shot must never arrive over the new cut. Keep only
+          // what was on screen before the pointer crossed it.
+          const times = batch.map(([l]) => sourceAt(l.c));
+          if (times.includes(null)) {
+            cutAway = true;
+            stop.abort();
+            return true;
+          }
+          if (!batch.every(([l], i) => l.reader?.approaching(packet(l, times[i])))) return false;
+          avcStats.avcRedirects++;
+          work.abort();
+          return true;
+        };
+        preempt = next => {
+          if (current() || !valid()) return;
+          if (batch.some(([l]) => !next.has(l.c))) stop.abort();
+          else work.abort();
+        };
+      }
+      await Promise.race([cancelled, Promise.all(batch.map(async ([lane, t]) => {
+        const id = packet(lane, t);
+        check(id >= 0);
+        lane.reader ??= avcReader(lane, validPicture, unchanged);
+        try {
+          const frame = await lane.reader.seek(id, signal, stop.signal);
+          if (!valid()) return frame.close();
+          lane.pending = frame;
+        } catch (error) {
+          if (!signal.aborted || stop.signal.aborted) throw error;
+        }
+      }))]);
+      redirect = preempt = null;
+    }
+    const swap = avc ? batch.some(([l]) => l.visible) :
       batch.length >= 3 &&
       batch.every(([l]) => l.visible && l.pending && l.parked);
     if (swap) for (const [lane] of batch) openTrack((lane.back ??= {}), lane);
     const native = useNative && textures.decode(batch, nudge, signal);
-    if (!(native && (await native)) && !signal.aborted)
+    if (!avc && !(native && (await native)) && !signal.aborted)
       await Promise.race([
         cancelled,
         Promise.all(
@@ -1504,7 +1678,7 @@ async function runBatch(targets, current, nudge, moving, share, on) {
       }
       for (const [lane] of batch) {
         lane.back.video.style.visibility = "hidden";
-        followVideo(lane.c, lane.video);
+        if (lane.visible) followVideo(lane.c, lane.video);
       }
       transferStats.swaps++;
     }
@@ -1517,7 +1691,9 @@ async function runBatch(targets, current, nudge, moving, share, on) {
       }
     }
     const prepared = new Map();
+    const stamp = avc && moving ? performance.now() : null;
     for (const [lane, want] of batch) {
+      if (stamp != null) lane.reader.remember(stamp);
       prepared.set(lane.c, want);
       lane.c.lastWant = want;
       cueLater(lane);
@@ -1526,10 +1702,13 @@ async function runBatch(targets, current, nudge, moving, share, on) {
   } catch {
     // Transient I/O or a timeout must not permanently disable the other
     // cameras. The decoder error callback marks unsupported tracks alone.
+    if (cutAway) for (const [l] of batch) if (l.busy === stop) suspendReader(l);
+    if (avc && !stop.signal.aborted) avcStats.avcFallbacks++;
     stop.abort();
     for (const [lane] of batch) if (lane.busy === stop) release(lane);
     return null;
   } finally {
+    redirect = null;
     preempt = null;
     motion?.close();
     clearTimeout(deadline);

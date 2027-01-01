@@ -4,6 +4,7 @@
  * where the platforms put their buttons over each, the film's shots to take a picture from, the colors a design starts
  * from, and Studio's calls for them, made on the project the covers are of.
  */
+import { receipt } from './keepsake-live.ts';
 import { libraryUrl, pluginApi } from 'openfilm/studio/base';
 import type { LibraryNames } from 'openfilm/studio';
 
@@ -165,7 +166,26 @@ export const coverPeekUrl = (projectId: string, seconds: number, w: number): str
 const film = pluginApi('film');
 const covers = <T>(projectId: string, path: string, body?: unknown): Promise<T> => {
   const at = `projects/${encodeURIComponent(projectId)}/${path}`;
-  return body === undefined ? film.get<T>(at) : film.post<T>(at, body);
+  if (body === undefined) return film.get<T>(at);
+  const record = receipt(projectId);
+  return film.post<T>(at, body).then((result) => {
+    record?.((session) => {
+      const answer = result as { folder?: string; files?: string[] };
+      const ask = body as { folder?: string; folders?: string[]; look?: string; at?: number };
+      if (path === 'covers/draw' && answer.files?.length === ask.folders?.length) {
+        for (const folder of ask.folders ?? []) session.cover(folder, 'draw');
+      }
+      if (path === 'covers' && answer.folder && ask.at != null) {
+        session.cover(answer.folder, 'frame');
+        if (ask.look) session.cover(answer.folder, 'design');
+      }
+      if (!ask.folder) return;
+      if (path === 'covers/frame') session.cover(ask.folder, 'frame');
+      if (path === 'covers/look' && ask.look) session.cover(ask.folder, 'design');
+      if (path === 'covers/picture' || path === 'covers/restore' || path === 'covers/discard') session.cover(ask.folder, 'forget');
+    });
+    return result;
+  });
 };
 
 /** Studio's own (a file's facts, read as the media pane does). */

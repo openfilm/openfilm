@@ -43,3 +43,22 @@ export function unpack(p: Preview) {
   return { raw, base, wet, channels: p.channels, duration: raw.length / rate / p.channels, revision: p.revision };
 }
 export type Sample = ReturnType<typeof unpack>;
+
+/** Hearing the removed sound and the result must belong to the same sample, settings and account. */
+export class RepairComparison {
+  private first?: { sample: Sample; scope: string; key: string; removedMs: number; cleanedMs: number };
+
+  heard(mode: Channel, sample: Sample, scope: string, key: string, elapsed: number) {
+    if (!scope || !Number.isFinite(elapsed) || elapsed <= 0) return;
+    const ms = Math.min(1_000_000, Math.floor(elapsed * 1000));
+    if (mode === 'residual') this.first = { sample, scope, key, removedMs: ms, cleanedMs: 0 };
+    const first = this.first;
+    if (mode === 'cleanedSound' && first?.sample === sample && first.scope === scope && first.key === key) first.cleanedMs = ms;
+  }
+
+  matched(sample: Sample | null, scope: string | null, key: string) {
+    const first = this.first;
+    if (!first?.cleanedMs || !first.removedMs || first.sample !== sample || first.scope !== scope || first.key !== key) return null;
+    return { removedMs: first.removedMs, cleanedMs: first.cleanedMs };
+  }
+}

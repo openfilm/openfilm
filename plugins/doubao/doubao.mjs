@@ -1,6 +1,6 @@
 // @ts-check
 /**
- * Doubao Speech with the person's Volcengine Speech API key: voice-over (TTS 3.0 and 2.0, doubao-tts.mjs), dialogues of
+ * Doubao Speech with the person's Volcengine Speech API key: voice-over (TTS 3.0, doubao-tts.mjs), dialogues of
  * two voices (its podcast model, doubao-dialogue.mjs) and recorded-speech recognition. Recognition is ASR 2.0
  * (`volc.seedasr.auc`, a task asked after until done), which reads the recording from a web address, so it runs where
  * the run can give one (OpenFilm's service); with a key alone, the older flash recognition (`volc.bigasr.auc_turbo`,

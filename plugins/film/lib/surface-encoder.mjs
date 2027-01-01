@@ -3,6 +3,7 @@
 // from a few lossless reference pictures used to check the actual output.
 import { acquireNvencSlot, mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { ffmpeg, kill } from 'openfilm/kernel/media-tools';
+import { readAvcSps } from './avc-samples.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { ffmpegRate } from './rate.mjs';
 import { backgroundWindows } from './surface-video.mjs';
@@ -61,7 +62,7 @@ function ordinaryBackground(id) {
 // Runs in Chromium. Preserve loaded iframe documents and clocks with moveBefore.
 // The host keeps a private JSHandle to this closure. No binding to Node, port,
 // pathname or filesystem capability is exposed to authored pages.
-async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) {
+export async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) {
   const { width, height } = config;
   const body = document.body;
   const settings = d3d12 ? { ...config, bitrateMode: 'quantizer' } : config;
@@ -96,9 +97,9 @@ async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) 
   const encoder = new VideoEncoder({
     output(packet, metadata) {
       if (failure) return;
-      // D3D12 may omit the SPS colour fields. Only supply our normal SDR
-      // canvas delivery tags for a confirmed limited-range Rec.709 matrix.
-      if (d3d12 && (!received || metadata?.decoderConfig)) {
+      // Some Windows hardware encoders omit the SPS colour fields. Only supply our
+      // normal SDR canvas delivery tags for a confirmed limited-range Rec.709 matrix.
+      if (!received || metadata?.decoderConfig) {
         const color = metadata?.decoderConfig?.colorSpace;
         if (color?.fullRange !== false || color.matrix !== 'bt709' || color.primaries !== 'bt709'
             || !['bt709', 'iec61966-2-1'].includes(color.transfer)) {
@@ -256,6 +257,33 @@ export async function encodeSurface(opts) {
   }
 }
 
+// take() batches complete Annex B access units. Scan the original SPSs in every batch:
+// the remux below fills missing fields but would also conceal an explicit disagreement.
+// A three-byte start code also finds the suffix of a four-byte one.
+const startCode = Buffer.from([0, 0, 1]);
+function checkSurfaceColours(data, { width, height }) {
+  let start = data.indexOf(startCode);
+  if (start < 0) throw Error('Invalid surface AVC packet');
+  while (start >= 0) {
+    const header = start + startCode.length;
+    start = data.indexOf(startCode, header);
+    if ((data[header] & 31) !== 7) continue;
+    const vui = readAvcSps(data.subarray(header, start < 0 ? data.length : start), width, height);
+    // 1 = BT.709, 2 = unspecified, 13 = the canvas's sRGB transfer.
+    if (vui?.full || vui?.colors?.some((v, i) => v !== 1 && v !== 2 && !(i === 1 && v === 13))) {
+      throw Error('Unexpected surface AVC colour');
+    }
+  }
+}
+
+// With no HRD, FFmpeg can infer low_delay_hrd_flag=1 and reject
+// forcing fixed_frame_rate_flag=1. Keep the encoder's flag and set
+// the exact tick rate. checkSurface checks each MP4 PTS, DTS and duration.
+export function surfaceMetadata(rate) {
+  return 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2)
+    + ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
+}
+
 async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12 }) {
   const count = b - a;
   const checks = new Set([0, Math.floor(count / 2), count - 1, ...reference.keys()]);
@@ -286,11 +314,10 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
     if (windows.length) reader = await wait(film.page.evaluateHandle(createPacketReader));
     handle = await wait(film.page.evaluateHandle(mount, { config, count, keys, num: rate.num, den: rate.den, windows, reader, d3d12 }));
     const timescale = rate.num * (rate.den === 1 ? 1000 : 1);
-    // Preserve low_delay_hrd_flag on D3D12. Forcing fixed_frame_rate_flag
-    // conflicts with it. checkSurface verifies every MP4 PTS, DTS and duration.
-    const tags = d3d12 ? ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0' : ':fixed_frame_rate_flag=1';
     writer = ffmpeg(['-f', 'h264', '-r', ffmpegRate(rate), '-i', 'pipe:0', '-an', '-c:v', 'copy',
-      '-bsf:v', 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2) + tags,
+      '-bsf:v', surfaceMetadata(rate),
+      // The MP4 colr box may otherwise retain the input transfer even after the SPS is updated.
+      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-video_track_timescale', String(timescale), file], { input: true, signal });
     writer.done.catch(() => {});
     const pipe = writer.proc.stdin;
@@ -302,6 +329,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       if (packet) {
         if (typeof packet !== 'string' || packet.length > 24 * 1024 * 1024) throw Error('invalid encoded output');
         const data = Buffer.from(packet, 'base64');
+        checkSurfaceColours(data, config);
         bytes += data.length;
         await wait(new Promise((resolve, reject) => pipe.write(data, err => err ? reject(err) : resolve())));
       }

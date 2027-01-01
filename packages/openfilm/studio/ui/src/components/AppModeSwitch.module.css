@@ -42,9 +42,4 @@
 @container (max-width: 150px) { .option svg { display: none; } }
 .option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-/* on the bar */
-.switch[data-compact] { width: 158px; height: 26px; margin: 0 4px 0 2px; border-radius: 8px; }
-.switch[data-compact]::before { border-radius: 6px; }
-.switch[data-compact] .option { font-size: 12px; border-radius: 6px; }
-
 @media (prefers-reduced-motion: reduce) { .switch::before { transition: none; } }

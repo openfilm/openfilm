@@ -2757,19 +2757,35 @@ test('burned-in subtitles: drawn over the frame, bars included; a subtitle file 
   assert.deepEqual(readdirSync(join(root, '.openfilm', 'cache', 'export')), [], 'the page drawing them is gone');
 });
 
-function sidecarProject() {
+function sidecarProject(withTone = false) {
   const path = mkdtempSync(join(scratch, 'languages-'));
   cpSync(join(root, 'title.html'), join(path, 'title.html'));
+  if (withTone) cpSync(join(root, 'assets/tone.wav'), join(path, 'tone.wav'));
   writeFileSync(join(path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
     { clips: [], captions: { kind: 'captions', src: 'missing-hidden.vtt' }, hidden: true },
     { clips: [], captions: { kind: 'captions', src: 'first.vtt' } },
     { clips: [], captions: { kind: 'captions', src: 'second.vtt' } },
     { clips: [{ src: 'title.html', id: 'title' }] },
+    ...(withTone ? [{ clips: [{ src: 'tone.wav', id: 'tone', at: 0.4, time: [0, 0.2] }] }] : []),
   ] }));
   writeFileSync(join(path, 'first.vtt'), 'WEBVTT\n\n00:00.000 --> 00:00.600\nHello\n');
   writeFileSync(join(path, 'second.vtt'), 'WEBVTT\n\n00:00.000 --> 00:00.200\n早上好\n\n00:00.400 --> 00:00.800\n午安\n');
   return project('Languages', path);
 }
+
+test('the export dialog distinguishes a missing first visible subtitle file from an empty or restored one', async () => {
+  const pj = sidecarProject();
+  const file = join(pj.path, 'first.vtt');
+  const q = createExports();
+  rmSync(file);
+  assert.deepEqual(await q.captionInfo(pj.path), {
+    subtitles: null, captionTracks: true, captionSourceFailure: { source: 'first.vtt', track: 2, reason: 'missing' },
+  });
+  writeFileSync(file, 'WEBVTT\n\n');
+  assert.deepEqual(await q.captionInfo(pj.path), { subtitles: 0, captionTracks: true });
+  writeFileSync(file, 'WEBVTT\n\n00:00.000 --> 00:00.600\nHello\n');
+  assert.deepEqual(await q.captionInfo(pj.path), { subtitles: 1, captionTracks: true });
+});
 
 test('standalone bilingual subtitles use the same timeline cues without a movie render', async () => {
   const pj = sidecarProject();
@@ -2788,6 +2804,26 @@ test('standalone bilingual subtitles use the same timeline cues without a movie 
   assert.equal(await file({ format: 'vtt', sidecarTracks: 'visible', ranges: [[0.4, 0.6], [0, 0.2]] }),
     'WEBVTT\n\n00:00:00.000 --> 00:00:00.200\n午安\n\n00:00:00.200 --> 00:00:00.400\n早上好');
   assert.ok(!phases.includes('rendering'));
+});
+
+test('a single-range sidecar and audio follow the frames the movie actually exports', ffmpeg, async () => {
+  const q = createExports();
+  // At 25 fps the movie covers [0.2, 0.6). The first greeting ends at the cut.
+  const done = await ended(q, q.start(sidecarProject(true), {
+    kind: 'video', fps: 25, hardware: false, audio: true, captions: false,
+    range: [0.185, 0.615], sidecar: 'srt', sidecarTracks: 'visible',
+  }));
+  assert.equal(done.status, 'done', done.error);
+  assert.equal(frameCount(done.out), 10);
+  const pcm = execFileSync('ffmpeg', ['-v', 'error', '-i', done.out, '-ac', '1', '-ar', '48000', '-f', 's16le', '-']);
+  const onset = new Int16Array(pcm.buffer, pcm.byteOffset, pcm.length / 2).findIndex((n) => Math.abs(n) > 500) / 48000;
+  assert.ok(Math.abs(onset - 0.2) < 0.005, `the tone starts with the second cue at 0.2s, got ${onset}s`);
+  const duration = Number(execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'a:0', '-show_entries', 'stream=duration', '-of', 'csv=p=0', done.out]));
+  assert.ok(Math.abs(duration - 0.4) < 0.005, `audio spans the ten frames, got ${duration}s`);
+  assert.equal(readFileSync(done.outputs[1], 'utf8'), [
+    '1\n00:00:00,000 --> 00:00:00,200\nHello',
+    '2\n00:00:00,200 --> 00:00:00,400\nHello\n午安',
+  ].join('\n\n') + '\n');
 });
 
 test('a TXT sidecar uses the exported clock and keeps plain text as the default', ffmpeg, async () => {
@@ -2813,15 +2849,18 @@ test('a visible-track sidecar requires a movie with a sidecar format', () => {
   }
 });
 
-test('a missing second visible sidecar track fails before render and leaves no files', ffmpeg, async () => {
+for (const { source, track, options } of [
+  { source: 'first.vtt', track: 2, options: {} },
+  { source: 'second.vtt', track: 3, options: { sidecarTracks: 'visible' } },
+]) test(`a missing sidecar track (${source}) fails before render and leaves no files`, ffmpeg, async () => {
   const pj = sidecarProject();
-  rmSync(join(pj.path, 'second.vtt'));
+  rmSync(join(pj.path, source));
   const folder = mkdtempSync(join(scratch, 'empty-'));
   const phases = [];
   const q = createExports({ onChange: (job) => phases.push(job.phase) });
-  const done = await ended(q, q.start(pj, { kind: 'video', sidecar: 'srt', sidecarTracks: 'visible', captions: false }, { folder }));
+  const done = await ended(q, q.start(pj, { kind: 'video', sidecar: 'srt', captions: false, ...options }, { folder }));
   assert.equal(done.status, 'failed');
-  assert.deepEqual(done.captionSourceFailure, { source: 'second.vtt', track: 3, reason: 'missing' });
+  assert.deepEqual(done.captionSourceFailure, { source, track, reason: 'missing' });
   assert.ok(!phases.includes('rendering'));
   assert.deepEqual(readdirSync(folder), []);
 });
@@ -2930,7 +2969,7 @@ test('cancelling or failing the sidecar leaves existing files intact and no new 
     const result = await ended(queue, job);
     assert.equal(result.status, stop === 'cancel' ? 'cancelled' : 'failed');
     if (stop === 'error') assert.match(result.error, /could not read subtitles/);
-    assert.ok(reached);
+    assert.equal(reached, stop === 'cancel', 'an unreadable sidecar fails before the movie is rendered');
     assert.deepEqual(result.outputs, []);
     assert.deepEqual(readdirSync(folder), ['Delivery.vtt']);
     assert.equal(readFileSync(join(folder, 'Delivery.vtt'), 'utf8'), 'my original VTT');

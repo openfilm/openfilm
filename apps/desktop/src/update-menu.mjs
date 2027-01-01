@@ -27,7 +27,7 @@ export function createManualUpdateCheck({ controller, showMessage, focusWindow, 
       const version = state.availableVersion ?? '';
       if (state.status === 'installing') return;
       if (state.status === 'current') {
-        await say({ type: 'info', message: fill(words.upToDate), detail: fill(state.channel === 'beta' ? words.betaVersion : words.version, { version: state.version }) });
+        await say({ type: 'info', message: fill(words.upToDate), detail: fill(state.isBetaBuild ? words.betaVersion : words.version, { version: state.version }) });
       } else if (state.status === 'ready') {
         focusWindow();
         const { response } = await say({

@@ -873,6 +873,14 @@ test('the memory of a composed part: its readers, its frames and each picture ov
   assert.equal(composeMemory(plan([camera, photo], 8), size), (56 + 80) * px + decoderMemory(size) + 1000 * 800 * 8);
   /* a 4K part with eight captions comes to about 1.2 GB: three of them at once do not fit beside two 4K browsers on 16 GB */
   assert.ok(composeMemory(plan([camera], 8), size) > 1.1 * 2 ** 30 && composeMemory(plan([camera], 8), size) < 1.3 * 2 ** 30);
+  const cut = plan([camera, camera, photo], 8);
+  cut.pieces[0].frames = 15;
+  Object.assign(cut.pieces[1], { first: 15, frames: 15 });
+  const graph = composeMemory(cut, size);
+  assert.equal(composeMemory(cut, size, true), graph - decoderMemory(size), 'Main 10 releases the previous decoder at the cut');
+  cut.pieces[0].frames++;
+  assert.equal(composeMemory(cut, size, true), graph, 'even a single frame of overlap needs both decoders');
+  assert.equal(composeMemory(cut, size), graph, 'the FFmpeg graph keeps both readers');
 });
 
 test('only a confirmed untransformed square raster selects the upscaling graph', () => {
@@ -1028,6 +1036,22 @@ test('a picture that moves is mapped by perspective from where its box is to whe
   assert.equal(linesOf([1, 1.5, 2, 2.5], 1 / 512), '1+0.5*in');
   assert.equal(linesOf([0, 1, 2, 2, 2], 1 / 512), 'if(lt(in,3),0+1*in,2)');
   assert.equal(linesOf([0, 1, 2, 2, 2], 1 / 512, 1), 'if(lt(in,4),(-1)+1*in,2)');
+});
+
+test('a photo pans by fractions of a pixel through both perspective and the integer overlay', ffmpeg, () => {
+  // A ramp of eight levels per pixel in each axis. At (15, 7) a quarter-pixel move changes each channel by two.
+  const own = { w: 32, h: 18 };
+  for (const [x, y] of [[0, 0], [15, 9]]) {
+    const runs = [-0.25, 0, 0.25].map((dx, i) => [i, i + 1, x + dx, y - dx, own.w, own.h, 1]);
+    const photo = layer({ kind: 'still', own, box: { x, y, ...own }, motion: { runs, fade: null, length: 1, duration: 1 } });
+    const pan = movedPiece({ layer: photo, first: 0, frames: 3, want: 0, frame: 0 }, 1, { w: 64, h: 36 }, 3, 0);
+    assert.ok(pan);
+    const graph = `[1:v]${pan.once},${pan.each}[photo];[0:v][photo]overlay=x=${pan.x}:y=${pan.y}:format=gbrp,crop=1:1:${x + 15}:${y + 7}`;
+    const pixels = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=64x36:r=3:d=1,format=gbrp',
+      '-f', 'lavfi', '-i', 'nullsrc=s=32x18:r=3:d=1,format=gbrp,geq=r=8*X:g=8*Y:b=100',
+      '-filter_complex', graph, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
+    assert.deepEqual([...pixels], [122, 54, 100, 120, 56, 100, 118, 58, 100]);
+  }
 });
 
 test('pictures that move, scale and fade are composed by ffmpeg as the page draws them; one that turns is drawn', ffmpeg, async () => {

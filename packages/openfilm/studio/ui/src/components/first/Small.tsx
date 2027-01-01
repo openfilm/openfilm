@@ -1,49 +1,28 @@
-/**
- * The app's two ways of working as two small windows, drawn in the app's own colours: they are light or dark as it is.
- * Lines stand for words; what one works with is where it stands in the app.
- */
 import * as React from 'react';
-import { ArrowUp } from 'lucide-react';
-import { useT } from '@/i18n';
-import { sampleUrl, type Sample } from './samples';
-import css from './first.module.css';
+import { useLanguage } from '@/i18n';
+import type { AppMode } from '@/lib/app-mode';
+import { useDark } from '../chat-home/use-look';
+import flight from './previews/flight.webm';
+import takeoff from './previews/takeoff.jpg';
+import css from './Small.module.css';
 
-const photo = (name: Sample): React.CSSProperties => ({ backgroundImage: `url("${sampleUrl(name)}")` });
-const Line = ({ w, as }: { w: string; as?: 'lit' | 'said' }) => <s style={{ width: w }} data-as={as} />;
-const Send = () => <u><ArrowUp size={11} strokeWidth={2.4} /></u>;
+// apps/desktop/bench/guide-previews.mjs captures the same project and frame in both modes.
+const screens = import.meta.glob('./previews/*.webp', { eager: true, query: '?url', import: 'default' }) as Record<string, string>;
 
-export function SmallChat() {
-  const t = useT();
-  return (
-    <span className={css.window} aria-hidden="true">
-      <span className={css.side}><Line w="70%" as="lit" /><Line w="56%" /><Line w="64%" /><Line w="48%" /><Line w="60%" /></span>
-      <span className={css.home}>
-        <b>{t('firstTime.wayAsk')}</b>
-        <span className={css.field}><Line w="46%" /><Send /></span>
-        <span className={css.chips}><Line w="44px" /><Line w="52px" /><Line w="38px" /><Line w="48px" /></span>
-        <span className={css.four}>{(['lane', 'picnic', 'latte', 'forest'] as const).map((name) => <i key={name} style={photo(name)} />)}</span>
-      </span>
-    </span>
-  );
-}
+export function WorkspacePreview({ mode }: { mode: AppMode }) {
+  const language = useLanguage();
+  const theme = useDark() ? 'dark' : 'light';
+  const [finished, setFinished] = React.useState(false);
 
-/** Titles, picture, sound and what is laid over them: from where, and how long (percent). */
-const LANES = [['text', [6, 30], [44, 26]], ['video', [0, 33], [33, 36], [69, 31]], ['audio', [0, 100]], ['sticker', [22, 14], [62, 18]]] as const;
-export function SmallStudio() {
-  const t = useT();
-  return (
-    <span className={css.window} data-studio="" aria-hidden="true">
-      <span className={css.side}>
-        <Line w="58%" as="said" /><Line w="84%" /><Line w="72%" /><Line w="46%" as="said" /><Line w="80%" /><Line w="60%" />
-        <span className={css.field}><Line w="50%" /><Send /></span>
-      </span>
-      <span className={css.desk}>
-        <span className={css.picture} style={photo('beach')}><b>{t('firstTime.demoTitle')}</b></span>
-        <span className={css.lanes}>
-          {LANES.map(([kind, ...clips]) => <span key={kind}>{clips.map(([from, long]) => <i key={from} style={{ left: `${from}%`, width: `calc(${long}% - 2px)`, background: `var(--clip-${kind})` }} />)}</span>)}
-          <em />
-        </span>
-      </span>
-    </span>
-  );
+  return <div className={css.window} data-first-preview={mode} aria-hidden="true">
+    {(['chat', 'studio'] as const).map(view => (
+      <img key={view} alt="" hidden={view !== mode} draggable={false}
+        src={screens[`./previews/${language}-${theme}-${view}.webp`] ?? screens[`./previews/en-${theme}-${view}.webp`]} />
+    ))}
+    {/* One silent reveal. Switching workspaces keeps the same frame, even mid-flight. */}
+    <video autoPlay muted playsInline disablePictureInPicture poster={takeoff}
+      data-finished={finished || undefined} onEnded={() => setFinished(true)}>
+      <source src={flight} type="video/webm" media="(prefers-reduced-motion: no-preference)" onError={() => setFinished(true)} />
+    </video>
+  </div>;
 }

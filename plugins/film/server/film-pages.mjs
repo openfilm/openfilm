@@ -11,12 +11,14 @@ import { readFileSync } from 'node:fs';
 import { relative, sep } from 'node:path';
 import { GL_COUNT, HOST_FLAG, folderFiles } from '../lib/host.mjs';
 import { DEFAULT_STAGE, filmHtml } from '../lib/film-doc.mjs';
-import { clipKind } from 'openfilm/kernel/media-kind';
+import { clipKind, isPage } from 'openfilm/kernel/media-kind';
+import { servable } from 'openfilm/kernel/server/pages';
 import { isProjectFolder } from 'openfilm/kernel/project-folder';
 import { readPrefs } from 'openfilm/kernel/server/prefs';
 import { dragProxy, partsProxy, readyProxy, undecodable } from 'openfilm/kernel/server/proxies';
 import { gradedCopy, gradeSoon, madeCopy, preparePreviewMatrix, readyPreviewMatrix } from 'openfilm/kernel/seekable';
 import { isPreviewKey, previewDir } from './preview-cache.mjs';
+import { pageFrame } from './pageframes.mjs';
 
 const BRIDGE = readFileSync(new URL('./bridge.js', import.meta.url), 'utf8');
 const STAGE = readFileSync(new URL('./stage.js', import.meta.url), 'utf8');
@@ -106,7 +108,20 @@ export function pageSource({ editorOrigin, policy }) {
     }),
     /* a stretch of the film rendered for the preview to play in its place (preview-cache.mjs): its cache, not the
        project's files */
-    route: ({ root, plain, req, res, query }) => {
+    route: async ({ root, plain, req, res, query }) => {
+      // Use the same dependency-checked thumbnail as Cut, on the film's own origin. Never
+      // start a renderer for a passing pointer or expose the project's cache directory.
+      if (plain === '/__film/scrub-poster') {
+        const file = query.get('of') ?? '';
+        const w = Number(query.get('w')), h = Number(query.get('h'));
+        const size = w === DEFAULT_STAGE.w && h === DEFAULT_STAGE.h ? null : { w, h };
+        const picture = isPage(file) && servable(root, file) && Number.isSafeInteger(w) && w > 0 && Number.isSafeInteger(h) && h > 0
+          ? await pageFrame(root, '', file, -1, 480, null, size, true, true).catch(() => null) : null;
+        const headers = { ...policy(), 'cache-control': 'no-store' };
+        if (!picture) res.writeHead(204, headers).end();
+        else res.writeHead(200, { ...headers, 'content-type': 'image/webp', 'content-length': picture.length }).end(req.method === 'HEAD' ? undefined : picture);
+        return true;
+      }
       const render = /^\/__film\/preview\/([0-9a-f]+)\.mp4$/.exec(plain);
       if (!render || !isPreviewKey(render[1])) return false;
       if (!folderFiles(previewDir(root), { headers: policy() })(req, res, `/${render[1]}.mp4`, query)) res.writeHead(403, policy()).end();

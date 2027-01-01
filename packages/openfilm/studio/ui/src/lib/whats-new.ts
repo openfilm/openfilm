@@ -5,8 +5,8 @@
  *
  * Written when a release is made (the release pull request), in place of the release before's: the
  * changesets say everything that changed, for the changelog; these say every change a person would notice, in their
- * words, one line each (at most 24). A version without them fails the tests (whats-new.test.ts), so that pull request
- * cannot be merged until they are written.
+ * words, one entry each (at most 24). Give each a short title and an icon name from marks.ts when useful.
+ * A version without notes fails the tests (whats-new.test.ts).
  *
  * After an update they appear once (Studio's prefs keep `seenVersion`). A new install shows none: there is nothing it
  * was updated from.
@@ -14,501 +14,261 @@
 import type { Language } from '@/i18n';
 
 export type NoteKind = 'new' | 'improved' | 'fixed';
-export interface ReleaseNote { kind: NoteKind; text: string }
+export interface ReleaseNote { kind: NoteKind; icon?: string; title?: string; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.6.1",
-  "date": "2026-12-28",
+  "version": "0.6.4",
+  "date": "2026-12-31",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Speak instead of typing: press the microphone in the composer. Settings → Services → Voice input can use a model on this computer instead."
-      },
-      {
-        "kind": "new",
-        "text": "While OpenFilm works, press Enter to add instructions or Option+Enter (Alt+Enter on Windows) to queue a request. The queue sits above the message box. With the box empty, repeat the shortcut to recall the last request."
-      },
-      {
-        "kind": "new",
-        "text": "A clip can have several layers of color, each for a shape, the people in the picture or one color. The new color board sets color, saturation and exposure in one place."
-      },
-      {
-        "kind": "new",
-        "text": "AI video eraser can remove an object from a short, steady clip on this computer. Compare the result with the original before you apply it."
-      },
-      {
-        "kind": "new",
-        "text": "Find and download models that run on this computer in Settings → Services → Local services, with the space and memory each one needs."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor and other agents can make a whole film in OpenFilm: see MCP and command line in Settings."
-      },
-      {
-        "kind": "new",
-        "text": "Events have a page of their own, with their prizes, the time left and past winners."
-      },
-      {
-        "kind": "new",
-        "text": "Say where else your film can be watched, with links to Douyin, RedNote, Bilibili, YouTube and more. Tags are now written with # in the description."
-      },
-      {
-        "kind": "new",
-        "text": "Computer Use is off by default. Once connected, it can operate the desktop app you name. Connected tools and browser forms run without a prompt."
-      },
-      {
-        "kind": "new",
-        "text": "On Windows, new experimental connectors work with Unreal Engine, Unity, Houdini, Godot and After Effects. You can also export editable XML for Premiere Pro and search CapCut’s cloud catalog for effects and fonts."
+        "icon": "image",
+        "title": "Find a photo’s file",
+        "text": "In Cut, right-click a photo to find it in Media or show its file on your computer."
       },
       {
         "kind": "improved",
-        "text": "On a Mac with Apple silicon, edited footage exports about two to eight times as fast, with its color, effects and transitions."
+        "icon": "captions",
+        "title": "Captions checked on screen",
+        "text": "Spoken words and numbers no longer go missing. Your agent looks at the captions on the picture before it says they are done."
       },
       {
         "kind": "improved",
-        "text": "OpenFilm’s built-in agent runs commands as you without asking each time. You can still answer questions and review charges before generating a paid video."
+        "icon": "film",
+        "title": "A quicker playhead",
+        "text": "Dragging the playhead stays responsive on busy timelines, and works better backwards through 4K footage on Windows."
       },
       {
         "kind": "improved",
-        "text": "If an external agent makes no progress for 5 minutes, OpenFilm alerts you. The turn stops after 15 minutes of inactivity unless you choose “Keep waiting”."
+        "icon": "type",
+        "title": "Exports named after their timeline",
+        "text": "With several timelines in a project, an export takes the name of its tab. You can still type another."
       },
       {
         "kind": "improved",
-        "text": "Chat shows one timeline at a time, with a switch under the film. Export there opens the full export window."
-      },
-      {
-        "kind": "improved",
-        "text": "Everything in Assets is kept in one folder and renamed right where its name stands, and a file’s details are easier to read."
-      },
-      {
-        "kind": "improved",
-        "text": "A film’s page in the Community keeps the film on the left, and its maker and the comments on the right."
-      },
-      {
-        "kind": "improved",
-        "text": "Files brought in together are placed by the numbers in their names, 2 before 10."
-      },
-      {
-        "kind": "improved",
-        "text": "When a chat reaches the model’s video limit, Continue carries the task into a new chat."
-      },
-      {
-        "kind": "improved",
-        "text": "With your own service, a picture or video it has accepted is not paid for twice when the download or the saving fails."
+        "icon": "camera",
+        "title": "Photos while Unsplash is down",
+        "text": "If the Unsplash connector is unavailable, open its website from the message and find photos there. Home now suggests Shutterstock."
       },
       {
         "kind": "fixed",
-        "text": "On Windows, a canvas, markers or Assets no longer lose what they had when another program holds their file for a moment."
+        "icon": "globe",
+        "title": "Web pages beside any layout",
+        "text": "The Browser shows its tabs, address bar and pages again when Cut uses a vertical or custom layout."
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm no longer asks you to install ffmpeg when its own is only slow to start, as on Windows after an update."
+        "icon": "waves",
+        "title": "Sounds come along when you share",
+        "text": "Sharing a timeline includes the sounds it uses from a linked project folder."
       },
       {
         "kind": "fixed",
-        "text": "Trimming, moving or deleting a shot next to a cross dissolve keeps the shots around it together."
-      },
-      {
-        "kind": "fixed",
-        "text": "Films no longer stay blank when OpenFilm was updated while it was open."
-      },
-      {
-        "kind": "fixed",
-        "text": "A film that opens on black no longer goes out with a black cover."
+        "icon": "link",
+        "title": "DaVinci Resolve on Windows",
+        "text": "OpenFilm connects to DaVinci Resolve Studio 21.2.2 installed outside Program Files."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "说话代替打字：按下输入框里的麦克风就行。也可以在「设置 → 服务商 → 语音输入」里换成装在本机的模型。"
-      },
-      {
-        "kind": "new",
-        "text": "任务进行中，回车可补充要求，Option + 回车（Windows 用 Alt + 回车）可排队。队列按顺序显示在输入框上方。输入框为空时，按同一快捷键撤回最后一条。"
-      },
-      {
-        "kind": "new",
-        "text": "一个片段可以叠加多层调色，每层只作用于一个形状、画面里的人或某一种颜色。新增颜色板，色彩、饱和度和曝光在一处调。"
-      },
-      {
-        "kind": "new",
-        "text": "「AI 视频消除」可以在本机从一段较短、画面平稳的视频里去掉物体，先和原片对比，满意再用。"
-      },
-      {
-        "kind": "new",
-        "text": "在「设置 → 服务商 → 本地服务」里查找和下载能在本机运行的模型，每个需要多少空间和内存都写清楚了。"
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code、Codex、Cursor 等其他智能体也能在 OpenFilm 里做完一整部片子：见设置里的「MCP 和命令行」。"
-      },
-      {
-        "kind": "new",
-        "text": "「活动」有了自己的页面：奖项、剩余时间和往期获奖者都在这里。"
-      },
-      {
-        "kind": "new",
-        "text": "分享到社区的影片可以附上抖音、小红书、B 站、YouTube 等平台的链接。标签直接在简介里用 # 写。"
-      },
-      {
-        "kind": "new",
-        "text": "「电脑操作」默认关闭，连接后可操作你指定的桌面应用。使用已连接的工具和提交网页表单时不再逐次弹窗。"
-      },
-      {
-        "kind": "new",
-        "text": "在 Windows 上，新增 Unreal Engine、Unity、Houdini、Godot 和 After Effects 的连接器（试验功能）。还可以为 Premiere Pro 导出可编辑的 XML 时间线，在 CapCut 云端搜索特效和字体。"
+        "icon": "image",
+        "title": "找到图片在哪里",
+        "text": "在剪辑里右键图片，可以在素材中找到它，或打开它所在的文件夹。"
       },
       {
         "kind": "improved",
-        "text": "在 Apple 芯片的 Mac 上，实拍素材剪成的片子导出快了约 2 到 8 倍，带调色、特效和转场的也一样。"
+        "icon": "captions",
+        "title": "字幕会看过画面再交付",
+        "text": "口播里的字和数字不再漏掉。智能体会先看画面上的字幕，确认没问题再说完成。"
       },
       {
         "kind": "improved",
-        "text": "内置智能体以你的身份运行命令，不再逐条弹窗。需要你做选择时会提问，付费生成视频前仍需你确认。"
+        "icon": "film",
+        "title": "拖动播放头更跟手",
+        "text": "内容多的时间线拖动更顺，在 Windows 上倒着拖 4K 素材也更稳。"
       },
       {
         "kind": "improved",
-        "text": "外部智能体连续 5 分钟没有进展时，OpenFilm 会提醒你。如果没有选择「继续等待」，连续 15 分钟没有进展时会自动停止本轮对话。"
+        "icon": "type",
+        "title": "导出按时间线命名",
+        "text": "项目里有多条时间线时，导出默认用标签页的名字，也可以自己改。"
       },
       {
         "kind": "improved",
-        "text": "Chat 里一次只显示一条时间线，在影片下方切换。那里的「导出」会打开完整的导出窗口。"
-      },
-      {
-        "kind": "improved",
-        "text": "「资产」里的东西都放在同一个文件夹里，名字在原处就能改，文件详情也重新排过，更好读。"
-      },
-      {
-        "kind": "improved",
-        "text": "社区的影片页分成左右两边：左边看片，右边是作者和评论。"
-      },
-      {
-        "kind": "improved",
-        "text": "一起导入的多个文件按名字里的数字排好，2 在 10 前面。"
-      },
-      {
-        "kind": "improved",
-        "text": "对话里的视频数量到了模型上限时，点「继续」可以带着任务和进度换到新对话里接着做。"
-      },
-      {
-        "kind": "improved",
-        "text": "用自己的服务生成时，任务已被接受但下载或保存失败，重试会取回原来的结果，不会再付一次钱。"
+        "icon": "camera",
+        "title": "Unsplash 连不上也能找图",
+        "text": "Unsplash 连接器暂时不可用时，可以从提示里打开它的网页找图。首页改为推荐 Shutterstock。"
       },
       {
         "kind": "fixed",
-        "text": "在 Windows 上，画布、标记或「资产」的文件被其他程序短暂占用时，不会再丢失原来的内容。"
+        "icon": "globe",
+        "title": "任何布局都能看网页",
+        "text": "剪辑用竖屏或自定义布局时，浏览器的标签页、地址栏和网页会正常显示，不再黑屏。"
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm 自带的 ffmpeg 只是启动慢时（比如 Windows 上刚更新完），不会再让你去安装 ffmpeg。"
+        "icon": "waves",
+        "title": "分享时带上声音",
+        "text": "分享时间线时，会带上它用到的、来自项目链接文件夹的声音。"
       },
       {
         "kind": "fixed",
-        "text": "修剪、移动或删除叠化旁边的镜头时，相邻的镜头不会再散开。"
-      },
-      {
-        "kind": "fixed",
-        "text": "OpenFilm 开着时完成更新，影片不会再变成空白、要重启才恢复。"
-      },
-      {
-        "kind": "fixed",
-        "text": "开头是黑场的影片，发布时封面不会再是黑的。"
+        "icon": "link",
+        "title": "Windows 上的达芬奇",
+        "text": "达芬奇 Studio 21.2.2 没装在 Program Files 里，现在也能连接。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "入力欄のマイクを押せば、話すだけで入力できます。「設定 → サービス → 音声入力」で、このコンピューター上のモデルにも切り替えられます。"
-      },
-      {
-        "kind": "new",
-        "text": "作業中は Enter で指示を追加し、Option+Enter（Windows は Alt+Enter）で次の依頼を予約できます。入力欄の上に順番が表示されます。入力欄が空のときに同じキーを押すと、最後の依頼を取り戻せます。"
-      },
-      {
-        "kind": "new",
-        "text": "1 つのクリップに色のレイヤーを重ね、図形の中、映っている人、特定の色だけに効かせられます。新しいボードでは、色、彩度、露出をまとめて調整できます。"
-      },
-      {
-        "kind": "new",
-        "text": "「AI動画消しゴム」で、短く手ぶれの少ない動画から、このコンピューター上で物を消せます。元の映像と見比べてから適用できます。"
-      },
-      {
-        "kind": "new",
-        "text": "「設定 → サービス → ローカルサービス」で、このコンピューターで動くモデルを探してダウンロードできます。必要な容量とメモリもわかります。"
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code、Codex、Cursor など、ほかのエージェントからも OpenFilm で動画を最後まで作れます。設定の「MCP とコマンドライン」をご覧ください。"
-      },
-      {
-        "kind": "new",
-        "text": "イベントの専用ページができました。賞、残り時間、これまでの受賞者を見られます。"
-      },
-      {
-        "kind": "new",
-        "text": "コミュニティの動画に、Douyin、RedNote、Bilibili、YouTube などのリンクを添えられます。タグは説明文に # で書きます。"
-      },
-      {
-        "kind": "new",
-        "text": "「コンピューター操作」は初期状態ではオフです。接続すると指定したアプリを操作できます。接続済みツールの使用やウェブフォームの送信で毎回の確認はありません。"
-      },
-      {
-        "kind": "new",
-        "text": "Windows で、Unreal Engine、Unity、Houdini、Godot、After Effects と連携できるようになりました（試験機能）。Premiere Pro 用の編集可能な XML タイムラインを書き出したり、CapCut のクラウドでエフェクトやフォントを検索したりできます。"
+        "icon": "image",
+        "title": "写真のファイルを探す",
+        "text": "カットで写真を右クリックすると、メディア内の場所やパソコン上のファイルを表示できます。"
       },
       {
         "kind": "improved",
-        "text": "Apple シリコン搭載の Mac で、撮影素材を編集した動画の書き出しが約 2〜8 倍速くなりました。カラー、エフェクト、トランジション付きでも同様です。"
+        "icon": "captions",
+        "title": "字幕を画面で確認",
+        "text": "話した言葉や数字が抜けなくなりました。エージェントは画面の字幕を確かめてから完了を伝えます。"
       },
       {
         "kind": "improved",
-        "text": "内蔵エージェントは毎回確認せずにあなたの権限でコマンドを実行します。選択が必要なときは質問し、有料の動画生成前には確認を求めます。"
+        "icon": "film",
+        "title": "再生ヘッドがより軽快に",
+        "text": "クリップの多いタイムラインでも滑らかにドラッグできます。Windows では 4K 素材の逆方向のドラッグも安定しました。"
       },
       {
         "kind": "improved",
-        "text": "外部エージェントに 5 分間進展がないと、OpenFilm が通知します。「待ち続ける」を選ばない限り、進展がないまま 15 分経つとそのターンは自動的に停止します。"
+        "icon": "type",
+        "title": "書き出し名はタイムライン名に",
+        "text": "タイムラインが複数あるときは、タブの名前が書き出しのファイル名になります。変更もできます。"
       },
       {
         "kind": "improved",
-        "text": "Chat ではタイムラインを 1 つずつ表示し、動画の下で切り替えます。書き出しは、設定を選べるウィンドウが開きます。"
-      },
-      {
-        "kind": "improved",
-        "text": "「アセット」の中身が 1 つのフォルダーにまとまりました。名前はその場で変更でき、ファイルの詳細も見やすくなりました。"
-      },
-      {
-        "kind": "improved",
-        "text": "コミュニティの動画ページは、左に動画、右に作者とコメントという並びになりました。"
-      },
-      {
-        "kind": "improved",
-        "text": "まとめて読み込んだファイルは、名前の数字の順に並びます（2 は 10 の前）。"
-      },
-      {
-        "kind": "improved",
-        "text": "チャットがモデルの動画数の上限に達しても、「続ける」で作業を新しいチャットに引き継げます。"
-      },
-      {
-        "kind": "improved",
-        "text": "自分のサービスで受け付け済みの画像や動画は、ダウンロードや保存に失敗しても、二重に課金されません。"
+        "icon": "camera",
+        "title": "Unsplash が使えないときも写真を探せます",
+        "text": "Unsplash のコネクタが一時的に使えないときは、メッセージからウェブサイトを開いて写真を探せます。ホームのおすすめは Shutterstock になりました。"
       },
       {
         "kind": "fixed",
-        "text": "Windows で、ほかのプログラムが一時的にファイルを使っていても、キャンバス、マーカー、アセットの内容が失われなくなりました。"
+        "icon": "globe",
+        "title": "どのレイアウトでもウェブページを表示",
+        "text": "カットが縦型やカスタムのレイアウトでも、ブラウザのタブ、アドレスバー、ページが表示されます。"
       },
       {
         "kind": "fixed",
-        "text": "内蔵の ffmpeg の起動が遅いだけのとき（Windows での更新直後など）に、インストールを求めなくなりました。"
+        "icon": "waves",
+        "title": "共有に音声も含まれます",
+        "text": "タイムラインを共有すると、リンクしたプロジェクトフォルダーの音声も一緒に含まれます。"
       },
       {
         "kind": "fixed",
-        "text": "クロスディゾルブの隣のカットをトリム、移動、削除しても、前後のカットがずれなくなりました。"
-      },
-      {
-        "kind": "fixed",
-        "text": "OpenFilm を開いたまま更新しても、動画が表示されなくなることはなくなりました。"
-      },
-      {
-        "kind": "fixed",
-        "text": "冒頭が黒い動画を公開しても、カバーが真っ黒にならなくなりました。"
+        "icon": "link",
+        "title": "Windows の DaVinci Resolve",
+        "text": "Program Files 以外に入れた DaVinci Resolve Studio 21.2.2 にも接続できます。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "입력창의 마이크를 누르고 말로 입력하세요. 설정 → 서비스 → 음성 입력에서 이 컴퓨터에 설치한 모델로 바꿀 수도 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "작업 중 Enter로 지시를 추가하고 Option+Enter(Windows에서는 Alt+Enter)로 요청을 대기열에 넣으세요. 입력란 위에 순서대로 표시됩니다. 입력란이 비었을 때 같은 단축키를 누르면 마지막 요청을 다시 편집할 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "클립 하나에 색 레이어를 여러 개 쌓고, 도형 안이나 사람, 특정 색에만 적용할 수 있습니다. 새 보드에서는 색, 채도, 노출을 한곳에서 조절합니다."
-      },
-      {
-        "kind": "new",
-        "text": "‘AI 동영상 지우개’로 짧고 흔들림이 적은 영상에서 이 컴퓨터만으로 물체를 지울 수 있습니다. 원본과 비교한 뒤 적용하세요."
-      },
-      {
-        "kind": "new",
-        "text": "설정 → 서비스 → 로컬 서비스에서 이 컴퓨터에서 실행되는 모델을 찾아 내려받으세요. 필요한 저장 공간과 메모리도 표시됩니다."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor 같은 다른 에이전트로도 OpenFilm에서 영상 한 편을 끝까지 만들 수 있습니다. 설정의 ‘MCP와 명령줄’을 확인하세요."
-      },
-      {
-        "kind": "new",
-        "text": "이벤트 전용 페이지가 생겼습니다. 상, 남은 시간, 지난 수상자를 볼 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "커뮤니티에 올린 영상에 Douyin, RedNote, Bilibili, YouTube 등의 링크를 달 수 있습니다. 태그는 설명에 #으로 적습니다."
-      },
-      {
-        "kind": "new",
-        "text": "컴퓨터 조작은 기본적으로 꺼져 있습니다. 연결하면 지정한 데스크톱 앱을 조작할 수 있습니다. 연결된 도구 사용이나 웹 양식 제출 시 매번 확인하지 않습니다."
-      },
-      {
-        "kind": "new",
-        "text": "Windows에서 Unreal Engine, Unity, Houdini, Godot, After Effects와 연결할 수 있습니다(실험 기능). Premiere Pro용 편집 가능한 XML 타임라인을 내보내고 CapCut 클라우드에서 효과와 글꼴을 검색할 수도 있습니다."
+        "icon": "image",
+        "title": "사진 파일 찾기",
+        "text": "컷에서 사진을 마우스 오른쪽 버튼으로 클릭하면 미디어에서 찾거나 컴퓨터에 있는 파일을 볼 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "Apple 실리콘 Mac에서 촬영본을 편집한 영상을 약 2~8배 빠르게 내보냅니다. 색 보정, 효과, 전환이 있어도 마찬가지입니다."
+        "icon": "captions",
+        "title": "화면에서 확인하는 자막",
+        "text": "말한 단어와 숫자가 더 이상 빠지지 않습니다. 에이전트는 화면의 자막을 확인한 뒤 완료를 알립니다."
       },
       {
         "kind": "improved",
-        "text": "내장 에이전트는 매번 묻지 않고 사용자 권한으로 명령을 실행합니다. 선택이 필요하면 질문하고 유료 동영상을 생성하기 전에 확인을 요청합니다."
+        "icon": "film",
+        "title": "더 빠른 재생 헤드",
+        "text": "클립이 많은 타임라인에서도 부드럽게 드래그됩니다. Windows에서 4K 영상을 거꾸로 드래그할 때도 더 안정적입니다."
       },
       {
         "kind": "improved",
-        "text": "외부 에이전트가 5분 동안 작업을 진행하지 않으면 OpenFilm이 알려 줍니다. ‘계속 기다리기’를 선택하지 않으면 진행이 없는 시간이 15분에 이르렀을 때 이번 요청이 자동으로 중지됩니다."
+        "icon": "type",
+        "title": "타임라인 이름으로 내보내기",
+        "text": "프로젝트에 타임라인이 여러 개면 탭 이름이 내보낼 파일 이름이 됩니다. 직접 바꿀 수도 있습니다."
       },
       {
         "kind": "improved",
-        "text": "Chat은 타임라인을 한 번에 하나씩 보여 주며, 영상 아래에서 바꿀 수 있습니다. 내보내기를 누르면 전체 내보내기 창이 열립니다."
-      },
-      {
-        "kind": "improved",
-        "text": "에셋의 모든 항목이 폴더 하나에 모이고, 이름은 그 자리에서 바로 바꿀 수 있으며, 파일 정보도 보기 쉬워졌습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "커뮤니티의 영상 페이지는 왼쪽에 영상, 오른쪽에 만든 사람과 댓글을 보여 줍니다."
-      },
-      {
-        "kind": "improved",
-        "text": "함께 가져온 파일은 이름의 숫자 순서대로 놓입니다. 2가 10보다 앞에 옵니다."
-      },
-      {
-        "kind": "improved",
-        "text": "대화가 모델의 영상 개수 한도에 이르면, 계속을 눌러 새 대화에서 작업을 이어 갈 수 있습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "내 서비스가 이미 접수한 이미지나 영상은 다운로드나 저장에 실패해도 비용이 두 번 청구되지 않습니다."
+        "icon": "camera",
+        "title": "Unsplash가 안 될 때도 사진 찾기",
+        "text": "Unsplash 커넥터를 잠시 쓸 수 없으면 메시지에서 웹사이트를 열어 사진을 찾을 수 있습니다. 홈에서는 이제 Shutterstock을 추천합니다."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 다른 프로그램이 파일을 잠시 사용 중이어도 캔버스, 마커, 에셋의 내용이 사라지지 않습니다."
+        "icon": "globe",
+        "title": "어떤 레이아웃에서도 웹페이지 표시",
+        "text": "컷이 세로 또는 사용자 지정 레이아웃일 때도 브라우저의 탭, 주소창, 페이지가 표시됩니다."
       },
       {
         "kind": "fixed",
-        "text": "내장 ffmpeg가 느리게 시작될 뿐인데(예: Windows에서 업데이트 직후) ffmpeg를 설치하라고 하지 않습니다."
+        "icon": "waves",
+        "title": "공유할 때 소리도 함께",
+        "text": "타임라인을 공유하면 연결된 프로젝트 폴더의 소리도 함께 포함됩니다."
       },
       {
         "kind": "fixed",
-        "text": "크로스 디졸브 옆의 컷을 자르거나 옮기거나 지워도 주변 컷이 흐트러지지 않습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "OpenFilm을 켜 둔 채 업데이트해도 영상이 빈 화면으로 남지 않습니다."
-      },
-      {
-        "kind": "fixed",
-        "text": "검은 화면으로 시작하는 영상을 게시해도 커버가 검게 나오지 않습니다."
+        "icon": "link",
+        "title": "Windows의 DaVinci Resolve",
+        "text": "Program Files 밖에 설치한 DaVinci Resolve Studio 21.2.2에도 연결됩니다."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Habla en vez de escribir: pulsa el micrófono del cuadro de mensaje. En Ajustes → Servicios → Entrada por voz puedes usar un modelo de este ordenador."
-      },
-      {
-        "kind": "new",
-        "text": "Mientras trabaja OpenFilm, pulsa Intro para añadir instrucciones u Opción+Intro (Alt+Intro en Windows) para poner una petición en la cola que aparece sobre el cuadro de texto. Con el cuadro vacío, repite el atajo para recuperar la última petición."
-      },
-      {
-        "kind": "new",
-        "text": "Un clip puede tener varias capas de color, cada una para una forma, las personas de la imagen o un solo color. El nuevo tablero reúne color, saturación y exposición."
-      },
-      {
-        "kind": "new",
-        "text": "El borrador de vídeo con IA quita un objeto de un clip corto y estable en este ordenador. Compara el resultado con el original antes de aplicarlo."
-      },
-      {
-        "kind": "new",
-        "text": "En Ajustes → Servicios → Servicios locales puedes buscar y descargar modelos que funcionan en este ordenador, con el espacio y la memoria que necesitan."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor y otros agentes pueden hacer una película entera en OpenFilm: mira MCP y línea de comandos en Ajustes."
-      },
-      {
-        "kind": "new",
-        "text": "Los eventos tienen su propia página, con los premios, el tiempo que queda y los ganadores anteriores."
-      },
-      {
-        "kind": "new",
-        "text": "Indica dónde más se puede ver tu película, con enlaces a Douyin, RedNote, Bilibili, YouTube y otros. Las etiquetas se escriben con # en la descripción."
-      },
-      {
-        "kind": "new",
-        "text": "El control del ordenador viene desactivado. Al conectarlo, puede manejar la aplicación que indiques. Los agentes pueden usar las herramientas conectadas y enviar formularios web sin pedir permiso cada vez."
-      },
-      {
-        "kind": "new",
-        "text": "En Windows, nuevos conectores experimentales funcionan con Unreal Engine, Unity, Houdini, Godot y After Effects. También puedes exportar secuencias XML editables para Premiere Pro y buscar efectos y fuentes en la nube de CapCut."
+        "icon": "image",
+        "title": "Encuentra el archivo de una foto",
+        "text": "En Cut, haz clic derecho en una foto para encontrarla en Medios o ver su archivo en tu ordenador."
       },
       {
         "kind": "improved",
-        "text": "En un Mac con chip de Apple, el metraje editado se exporta entre dos y ocho veces más rápido, con su color, efectos y transiciones."
+        "icon": "captions",
+        "title": "Subtítulos revisados en pantalla",
+        "text": "Ya no se pierden palabras ni números. Tu agente mira los subtítulos en la imagen antes de decir que están listos."
       },
       {
         "kind": "improved",
-        "text": "El agente integrado de OpenFilm ejecuta comandos con tus permisos sin pedir confirmación cada vez. Te pregunta cuando necesita una decisión y pide tu aprobación antes de generar un vídeo de pago."
+        "icon": "film",
+        "title": "Un cabezal más ágil",
+        "text": "Arrastrar el cabezal es más fluido en líneas de tiempo cargadas, y también hacia atrás con vídeo 4K en Windows."
       },
       {
         "kind": "improved",
-        "text": "Si un agente externo no avanza durante 5 minutos, OpenFilm te avisa. El turno se detiene tras 15 minutos de inactividad, salvo que elijas «Seguir esperando»."
+        "icon": "type",
+        "title": "Exportaciones con el nombre de su línea de tiempo",
+        "text": "Si el proyecto tiene varias, la exportación toma el nombre de su pestaña. Puedes escribir otro."
       },
       {
         "kind": "improved",
-        "text": "Chat muestra una línea de tiempo cada vez, con un selector bajo la película. Exportar abre allí la ventana de exportación completa."
-      },
-      {
-        "kind": "improved",
-        "text": "Todo lo de Recursos está en una sola carpeta y se renombra donde aparece su nombre. Los detalles de cada archivo se leen mejor."
-      },
-      {
-        "kind": "improved",
-        "text": "La página de una película en la Comunidad deja la película a la izquierda, y a su autor y los comentarios a la derecha."
-      },
-      {
-        "kind": "improved",
-        "text": "Los archivos que se importan juntos se colocan por el número de su nombre: el 2 antes que el 10."
-      },
-      {
-        "kind": "improved",
-        "text": "Cuando un chat llega al límite de vídeos del modelo, Continuar lleva la tarea a un chat nuevo."
-      },
-      {
-        "kind": "improved",
-        "text": "Con tu propio servicio, una imagen o un vídeo ya aceptado no se paga dos veces si falla la descarga o el guardado."
+        "icon": "camera",
+        "title": "Fotos aunque Unsplash no responda",
+        "text": "Si el conector de Unsplash no está disponible, abre su web desde el mensaje y busca fotos allí. Inicio ahora sugiere Shutterstock."
       },
       {
         "kind": "fixed",
-        "text": "En Windows, un lienzo, los marcadores o Recursos ya no pierden su contenido cuando otro programa ocupa su archivo un momento."
+        "icon": "globe",
+        "title": "Páginas web con cualquier diseño",
+        "text": "El navegador vuelve a mostrar sus pestañas, la barra de direcciones y las páginas cuando Cut usa un diseño vertical o personalizado."
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm ya no pide instalar ffmpeg cuando el suyo solo tarda en arrancar, como en Windows tras una actualización."
+        "icon": "waves",
+        "title": "Los sonidos también se comparten",
+        "text": "Al compartir una línea de tiempo se incluyen los sonidos que usa de una carpeta vinculada del proyecto."
       },
       {
         "kind": "fixed",
-        "text": "Recortar, mover o borrar un plano junto a un fundido encadenado ya no separa los planos de al lado."
-      },
-      {
-        "kind": "fixed",
-        "text": "Las películas ya no se quedan en blanco si OpenFilm se actualiza mientras está abierto."
-      },
-      {
-        "kind": "fixed",
-        "text": "Una película que empieza en negro ya no se publica con una portada negra."
+        "icon": "link",
+        "title": "DaVinci Resolve en Windows",
+        "text": "OpenFilm se conecta a DaVinci Resolve Studio 21.2.2 instalado fuera de Program Files."
       }
     ]
   }

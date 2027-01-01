@@ -86,6 +86,8 @@ export { ZOOM_MIN } from './lib/timeline-layout.ts';
 
 /* export settings */
 export * from './lib/export-spec.ts';
+export * from './lib/delivery-loudness.ts';
+export * from './lib/sound-versions.ts';
 
 /* the film's edits as ops (plugins/film/server/ops.mjs, as the server applies them; FilmValue the film they make) */
 export { EditError, applyOps } from '../server/ops.mjs';

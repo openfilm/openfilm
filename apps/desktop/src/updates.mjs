@@ -19,6 +19,7 @@ import { failedUpdate, readInstallResult } from './install-log.mjs';
 import { clearPendingUpdate, installLanguage, installWords, pendingUpdate, readyToInstall, writePendingUpdate } from './update-launch.mjs';
 import { UPDATE_CHANNELS, readUpdateChannel, useUpdateChannel, writeUpdateChannel } from './update-channel.mjs';
 import { createManualUpdateCheck } from './update-menu.mjs';
+import { createReleaseStatus } from './update-release.mjs';
 import { scheduleUpdateChecks } from './update-schedule.mjs';
 import { installRequestTimeout } from './updater-timeout.mjs';
 
@@ -33,7 +34,7 @@ import { installRequestTimeout } from './updater-timeout.mjs';
 export function startUpdates({ dataDir, productName, getWindow, onState, prepareRestart, beforeInstall }) {
   const offUpdates = () => {
     /* `off`: this build never updates (Settings → About says so) */
-    const off = { status: 'off', version: app.getVersion(), channel: 'stable', availableVersion: null, progress: 0, checkedAt: null, error: null, manual: false };
+    const off = { status: 'off', version: app.getVersion(), channel: 'stable', isBetaBuild: false, availableVersion: null, progress: 0, checkedAt: null, error: null, manual: false };
     return {
       packaged: false, snapshot: () => off, check: async () => off, restart: async () => ({ ok: false, error: 'not-ready' }), manualCheck: null,
       installAtLaunch: async () => ({ installing: false, dismiss: () => {} }),
@@ -46,16 +47,17 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
   if (!app.isPackaged || !existsSync(updateConfigPath)) return offUpdates();
 
   const manual = linuxUpdateMode() === 'manual';
+  let feedUrl = null;
+  try { feedUrl = parseAppUpdateUrl(readFileSync(updateConfigPath, 'utf8')); } catch { /* unavailable */ }
+  const fetch = (...args) => net.fetch(...args);
   let autoUpdater;
   if (manual) {
-    let feedUrl = null;
-    try { feedUrl = parseAppUpdateUrl(readFileSync(updateConfigPath, 'utf8')); } catch { feedUrl = null; }
     if (!feedUrl) return offUpdates();
     autoUpdater = createManualFeedUpdater({
       feedUrl,
       currentVersion: app.getVersion(),
       dataDir,
-      fetch: (...args) => net.fetch(...args),
+      fetch,
     });
   }
 
@@ -84,6 +86,7 @@ export function startUpdates({ dataDir, productName, getWindow, onState, prepare
     /* Squirrel.Mac's second step: only macOS has one */
     nativeUpdater: process.platform === 'darwin' ? nativeUpdater : null,
     version: app.getVersion(),
+    release: createReleaseStatus({ dataDir, version: app.getVersion(), feedUrl, fetch }),
     channel,
     failedVersion,
     manual,

@@ -103,9 +103,6 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
   /* a plugin's surface: shown in the place the shell holds for none of its own (neither put in the page with it nor kept) */
   const surface = nowShown != null && keptOpen == null && !isWithPage(nowShown, plugins) ? nowShown : null;
 
-  /* what plays stops as another element is shown over it (the canvas over the edit) */
-  const showingRef = React.useRef({ showing, plugins });
-  showingRef.current = { showing, plugins };
   const windowProject = React.useRef(windowProjectId);
   windowProject.current = windowProjectId;
   const showWorkbench = React.useCallback((name: string, options?: { keepNewTab?: boolean }) => {
@@ -114,8 +111,6 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
        there, in front (its tab is there) */
     if (ownWindow()) return;
     if (awayNow(windowProject.current).has(name)) { studioHost?.windows?.show(windowProject.current, name); return; }
-    const now = showingRef.current;
-    if (now.showing != null && drawnBy(name, now.plugins) !== now.showing) wiringStore.get()?.pause?.();
     setChoice(previous => ({
       projectId, conversation, name,
       newTab: previous.newTab && (options?.keepNewTab ? previous.newTab : 'inactive'),
@@ -315,6 +310,8 @@ export function useWorkbenchShown(projectId: string, canvasProject: string | und
     benchPlugins, pickBench, toggleBench, pluginsRead, held, placed: placedNext, keptNames,
     newWorkbenchTab, openNewWorkbenchTab, closeNewWorkbenchTab, pickNewWorkbench,
     requestFiles, specs, among, amongElements, inPage, surfaceArrangement,
+    /* A workbench like Browser replaces the whole arrangement, including its resize handles. */
+    wholeSurface: surfaceArrangement == null ? surface : null,
     /* whether this window draws the workbench at all (see `drawsHere`) */
     drawnHere: (workbench: string) => drawsHere(drawnBy(workbench, plugins)),
     /* whether it is laid out among the panels now rather than in a surface place of its own */
@@ -518,19 +515,15 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
   const words = usePluginWords();
   const {
     projectId, conversation, loaded, failure, slots,
-    surface, surfaceArrangement, benchPlugins, noBench, away, keptOpen, keptNames, held, placed, pluginsRead,
+    wholeSurface, benchPlugins, noBench, away, keptOpen, keptNames, held, placed, pluginsRead,
     places, drawnHere, laidAmong,
   } = frame;
   /* the surfaces shown, by project and conversation (each conversation its own) */
   const visitedOf = `${projectId}\n${conversation ?? ''}`;
   const [visited, setVisited] = React.useState<{ project: string; names: string[] }>({ project: visitedOf, names: [] });
   const names = visited.project === visitedOf ? visited.names : [];
-  const currentSurface = surface != null && surfaceArrangement == null ? surface : null;
-  if (currentSurface && !names.includes(currentSurface)) setVisited({ project: visitedOf, names: [...names, currentSurface] });
+  if (wholeSurface && !names.includes(wholeSurface)) setVisited({ project: visitedOf, names: [...names, wholeSurface] });
   if (!loaded || failure) return null;
-  /* how the window is laid out round these: the room the layout keeps round the panes with the arrangement among them
-     shown, or the kept workbench shown (none where the panels float), and its own frame where they float */
-  const room = keptOpen != null ? places.kept[keptOpen]?.room ?? places.among : places.among;
   return (
     <>
       {/* a plugin's own surface in the panes' place, as a kept workbench is: they stay laid out as they were, hidden
@@ -540,11 +533,11 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
         /* one shown here before it could run (or before Studio said it may) and laid out among the panels since: its
            element is there, drawing its blocks; a second here would draw them again */
         if (!plugin || !drawnHere(id) || laidAmong(id)) return null;
-        const shown = currentSurface === id;
+        const shown = wholeSurface === id;
         return (
           <div key={`${id}\n${conversation ?? ''}`} data-workspace-surface={id} data-host-panel="" aria-hidden={!shown} inert={!shown}
             className="relative z-[3] flex min-h-0 min-w-0 bg-[var(--dock-line)]"
-            style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...room, ...(shown ? null : { display: 'none' }) }}>
+            style={{ gridArea: 'main', paddingTop: inAppWindow() ? 0 : DOCK_GAP, ...places.surface, ...(shown ? null : { display: 'none' }) }}>
             <div className="relative flex min-h-0 min-w-0 flex-1 bg-[var(--bg-panel)]">
               <PluginSurface id={id} page={plugin.page} files={plugin.files} inApp={plugin.inApp} element={plugin.element} projectId={projectId} folder={loaded.project.path} />
             </div>
@@ -555,7 +548,7 @@ export function InPanesPlace({ frame }: { frame: ReturnType<typeof useProjectFra
           workbench), which stay as they were */}
       {noBench && pluginsRead ? (
         <div data-workspace-empty data-host-panel="" className="relative z-[3] flex min-h-0 min-w-0 items-center justify-center bg-[var(--bg-panel)] px-8 text-center text-[13px] leading-relaxed text-[var(--text-muted)]"
-          style={{ gridArea: 'main', ...room }}>
+          style={{ gridArea: 'main', ...places.surface }}>
           <p className="max-w-[360px]">{t('assetDrawer.noPluginsOn')}</p>
         </div>
       ) : null}

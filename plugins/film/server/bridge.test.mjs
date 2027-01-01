@@ -336,6 +336,146 @@ test('a native seek spanning the scrub timeout keeps only the latest pending pos
   page.drawn[1].done();
 });
 
+test('play intent belongs only to the exact current seek and does not start playback', async () => {
+  const page = filmPage();
+  await page.settle();
+  let calls = 0;
+  page.window.__filmEditor.prioritizePlayback = () => { calls++; };
+  page.send({ type: 'seek', t: 5, seq: 10, scrub: true });
+  await page.settle();
+  page.send({ type: 'play-intent', seq: 10 });
+  page.send({ type: 'seek', t: 4, seq: 11 });
+  await page.settle();
+  page.send({ type: 'play-intent', seq: 10 });
+  assert.equal(calls, 0);
+  page.send({ type: 'play-intent', seq: 11 });
+  assert.equal(calls, 1);
+  assert.deepEqual(page.drawn.map(d => d.t), [5, 4]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => m.seq), [11]);
+});
+
+test('a redirectable reverse scrub supersedes the old drawing without acknowledging it late', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.seekingNative = () => true;
+  page.window.__filmEditor.redirectScrub = t => t < 5;
+  for (const [seq, t] of [5, 6, 4].entries()) {
+    page.send({ type: 'seek', t, seq: seq + 1, scrub: true });
+    await page.settle();
+  }
+  assert.deepEqual(page.drawn.map(d => d.t), [5, 4]);
+  page.drawn[1].done(true);
+  page.drawn[0].done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type === 'seeked').map(m => m.seq), [3]);
+});
+
+function holdDecode(promise, covers = () => true) {
+  return (_t, reconsider) => {
+    let pending = true;
+    const ready = () => { pending = false; reconsider(); };
+    promise.then(ready, ready);
+    return (t) => pending && covers(t);
+  };
+}
+
+test('a slow video seek coalesces a drag only until decode, and obsolete draws never answer', async () => {
+  const page = filmPage();
+  await page.settle();
+  const decoder = Promise.withResolvers();
+  const checks = [];
+  page.window.__filmEditor.pendingScrub = (t, check) => { checks.push(t); return t === 2 ? holdDecode(decoder.promise)(t, check) : null; };
+  for (const t of [2, 4, 6]) {
+    page.send({ type: 'seek', t, seq: t, scrub: true });
+    await page.settle();
+  }
+  await new Promise(done => setTimeout(done, 155));
+  assert.deepEqual(checks, [2]);
+  assert.deepEqual(page.drawn.map(d => d.t), [2]);
+  page.send({ type: 'seek', t: 7, seq: 7, scrub: true });
+  decoder.resolve();
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [2, 7]);
+  // A stalled page or effect on its own still yields at the short deadline.
+  page.send({ type: 'seek', t: 8, seq: 8, scrub: true });
+  await new Promise(done => setTimeout(done, 155));
+  assert.deepEqual(page.drawn.map(d => d.t), [2, 7, 8]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[8, true]]);
+});
+
+test('a drag slower than the short deadline still lets the active decoder reach a picture', async () => {
+  const page = filmPage();
+  await page.settle();
+  const decoder = Promise.withResolvers();
+  page.window.__filmEditor.pendingScrub = holdDecode(decoder.promise);
+  page.send({ type: 'seek', t: 1, seq: 1, scrub: true });
+  await new Promise(done => setTimeout(done, 160));
+  page.send({ type: 'seek', t: 2, seq: 2, scrub: true });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [1]);
+  decoder.resolve();
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [1, 2]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[2, true]]);
+});
+
+test('a late cut leaves the previous decoder immediately, even if it is still seeking', async () => {
+  const page = filmPage();
+  await page.settle();
+  const decoder = Promise.withResolvers();
+  page.window.__filmEditor.pendingScrub = holdDecode(decoder.promise, t => t < 3);
+  page.send({ type: 'seek', t: 1, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 2, seq: 2, scrub: true });
+  await new Promise(done => setTimeout(done, 160));
+  assert.deepEqual(page.drawn.map(d => d.t), [1]);
+  page.send({ type: 'seek', t: 3, seq: 3, scrub: true });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => d.t), [1, 3]);
+  decoder.resolve();
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[3, true]]);
+});
+
+test('releasing the playhead preempts an unfinished video seek and discards pending moves', async () => {
+  const page = filmPage();
+  await page.settle();
+  const decoder = Promise.withResolvers();
+  page.window.__filmEditor.pendingScrub = holdDecode(decoder.promise);
+  page.send({ type: 'seek', t: 1, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 2, seq: 2, scrub: true });
+  await new Promise(done => setTimeout(done, 155));
+  page.send({ type: 'seek', t: 3, seq: 3 });
+  await page.settle();
+  assert.deepEqual(page.drawn.map(d => [d.t, d.scrub]), [[1, true], [3, false]]);
+  decoder.resolve();
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[3, true]]);
+});
+
+test('a stuck video seek still yields to the latest pointer at the frame deadline', async () => {
+  const page = filmPage();
+  await page.settle();
+  page.window.__filmEditor.pendingScrub = holdDecode(new Promise(() => {}));
+  page.send({ type: 'seek', t: 1, seq: 1, scrub: true });
+  await page.settle();
+  page.send({ type: 'seek', t: 2, seq: 2, scrub: true });
+  await new Promise(done => setTimeout(done, 1050));
+  assert.deepEqual(page.drawn.map(d => d.t), [1, 2]);
+  for (const d of page.drawn) d.done(true);
+  await page.settle();
+  assert.deepEqual(page.said.filter(m => m.type.startsWith('seek')).map(m => [m.seq, m.drawn]), [[2, true]]);
+});
+
 test('scrubbing through cold pages draws each moment at once without loading them, until the final position is chosen', async () => {
   const page = filmPage();
   await page.settle();
@@ -400,7 +540,7 @@ test('a drag\'s frame with a page left out does not keep a render of the moment 
   /* drawn at once without its page: said drawn, and the render may still take its place */
   page.drawn[0].done('partial');
   await page.settle();
-  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 1 && m.drawn === true), true);
+  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 1 && m.drawn === true && m.partial === true), true);
   assert.equal(lookups[0].isCurrent(), true, 'the render of the moment is still wanted');
   /* the next moment drawn whole (its pages were open): no older picture goes over it */
   page.send({ type: 'seek', t: 5, seq: 2, scrub: true });
@@ -408,6 +548,7 @@ test('a drag\'s frame with a page left out does not keep a render of the moment 
   page.drawn[1].done(true);
   await page.settle();
   assert.equal(lookups[1].isCurrent(), false);
+  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 2 && m.drawn && !m.partial), true);
 });
 
 test('a drag can draw its own frame while a superseded playback frame is still pending', async () => {
@@ -861,4 +1002,28 @@ test('a film loaded behind the picture is waited for longer than the film waits 
   const timeline = readFileSync(new URL('../lib/timeline.mjs', import.meta.url), 'utf8');
   const behind = ms(BRIDGE, 'BEHIND_WAIT_MS');
   assert.ok(behind > ms(timeline, 'PAGE_LOAD_MS') && behind > ms(timeline, 'LOAD_MS'), `${behind} ms`);
+});
+
+test('a clock-driven group can spend a spare refresh on just one missed position', async () => {
+  for (const recover of [false, true]) {
+    const page = filmPage();
+    await page.settle();
+    const at = page.clock();
+    page.window.__filmEditor.canRecoverFrame = (from, to) => recover;
+    page.send({ type: 'play', t: 0, at, rate: 1, fps: 30 });
+    for (const ms of [1, 10, 10, 10, 10, 10, 10, 70, 10, 10, 10, 10, 10]) {
+      await page.refresh(ms);
+      page.drawn.at(-1)?.done();
+      await page.settle();
+    }
+    const frames = page.drawn.map(d => Math.round(d.t * 30));
+    assert.deepEqual(frames.slice(0, 5), recover ? [0,1,2,3,4] : [0,1,2,4,5]);
+    assert.equal(frames.at(-1), 5);
+    assert.equal(new Set(frames).size, frames.length);
+    // A long gap must catch up at once even on an eligible camera group.
+    await page.refresh(120);
+    assert.ok(page.drawn.at(-1).t >= (page.clock() - at) / 1000 - 1/30);
+    page.drawn.at(-1).done();
+    await page.settle();
+  }
 });

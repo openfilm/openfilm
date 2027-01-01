@@ -97,10 +97,10 @@ header { position: relative; padding-top: 185px; text-align: center }
 }
 .tip span { font-weight: 400; color: var(--muted) }
 .tip.on, .figures div:is(:hover, :focus-visible) .lots { opacity: 1 }
-/* when each kind of credits runs out: under its figure, from the strip's own left edge */
-.lots { z-index: 2; top: calc(100% + 20px); left: 0; display: grid; grid-template-columns: repeat(3, auto); gap: 5px 18px; padding: 10px 14px; text-align: left }
-.lot { display: contents }
-.lot b { font-weight: 500; text-align: right }
+/* when the credits run out: a word in the middle under the figure, or a line for each kind from the strip's left edge */
+.lots { z-index: 2; top: calc(100% + 19px); left: 50%; translate: -50% }
+.many { display: grid; left: 0; translate: none; grid-template-columns: repeat(3, auto); gap: 2px 12px; padding: 7px 11px; text-align: left }
+.many b { font-weight: 500; text-align: right }
 .line { margin-top: 10px }
 .line .actions { margin: 0 }
 .line .actions button { height: 30px; padding: 0 12px; font-size: 13px }
@@ -120,7 +120,6 @@ button.row > svg { width: 14px; height: 14px; color: var(--faint) }
   .figures { flex-wrap: wrap; gap: 12px 0 }
   .figures div { flex: 1 0 33% }
   .figures div + div { border: 0 }
-  .lots { column-gap: 10px; padding: 10px }
   .month time { width: 34px }
   .days { gap: 2px }
   .days > * { border-radius: 2px }

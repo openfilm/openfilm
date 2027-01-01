@@ -6,10 +6,12 @@ import { parseFfprobeJson } from 'openfilm/kernel/ffprobe-json';
 import { footageClock, pictureLead, SEEK_NUDGE_SECONDS } from './rate.mjs';
 import { createHash } from 'node:crypto';
 import { previewPackets } from './hevc-preview-packets.mjs';
+import { avcPreviewIndexes } from './avc-preview-index.mjs';
 import { createServer } from 'node:http';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join, normalize, resolve, sep } from 'node:path';
+import { observeDecoders } from './apple-decode.mjs';
 import { DEFAULT_STAGE, FILM_FILE, readFilmFile, treatAsked } from './film-doc.mjs';
 import { readableFile, readableMedia, referenceSource } from 'openfilm/kernel/media-links';
 import { heicPicture } from 'openfilm/kernel/heic-picture';
@@ -92,7 +94,7 @@ const TEXT_DIR = new URL('library/text/text/files/', import.meta.resolve('openfi
    video effects with their workers, and live grading
    (what they import of the kernel, a page is served by the kernel's vision-assets.mjs, beside them) */
 const PAGE_MODULES = new Set(['scrub-window.mjs', 'mask-path.mjs', 'clip-audio.mjs', 'ducking.mjs', 'clip-motion.mjs', 'color-motion.mjs', 'text-scan.mjs', 'hevc-preview.mjs', 'hevc-preview-playback.mjs', 'hevc-preview-surfaces.mjs', 'hevc-preview-native.mjs', 'hevc-preview-scene.mjs', 'hevc-preview-stage.mjs', 'hevc-preview-motion.mjs', 'hevc-preview-near.mjs', 'video-effects.mjs', 'video-lut.mjs', 'video-fill.mjs', 'kept-picture.mjs', 'finish.mjs', 'clip-mask.mjs', 'mask-motion.mjs', 'layer-place.mjs', 'layer-mask.mjs', 'vision-preview.mjs', 'vision-cache.mjs', 'vision-input-cache.mjs', 'vision-worker.mjs',
-  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs']);
+  'vision-sam.mjs', 'vision-track.mjs', 'vision-analyzer.mjs', 'vision-matting.mjs', 'vision-face.mjs', 'vision-find.mjs', 'vision-refine.mjs', 'vision-parse.mjs', 'vision-composite.mjs', 'vision-outline.mjs', 'avc-preview.mjs']);
 /* read as the host starts, as the timeline and film-doc.mjs above are: they are one set, each asking the others for what
    it needs by name, and one read later, after an update put new files in their place, asks the old ones for a name they
    do not have, and no film is drawn until the app starts again */
@@ -180,6 +182,8 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
   /** @type {Map<string, string>} */
   const photos = new Map();
   const packets = previewPackets();
+  const avcIndex = avcPreviewIndexes();
+  let avcRequests = 0;
   const files = folderServer(root, {
     headers: extraHeaders, missed, parallelMedia, everyPicture, pageIdentity: Boolean(snapshot) && !clipView && inject === PAGE_INJECT,
     prepare: (file, query, source, response) => {
@@ -298,13 +302,23 @@ export function folderFiles(root, { inject = PAGE_INJECT, timelineInject = injec
       res.writeHead(200, { ...extraHeaders, 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' }).end(OVERRIDES);
       return true;
     }
-    if (path.endsWith('/__film/hevc-index') || path.endsWith('/__film/hevc-packets')) {
+    if (path.endsWith('/__film/avc-index') || path.endsWith('/__film/hevc-index') || path.endsWith('/__film/hevc-packets')) {
       const address = query?.get('of') ?? '';
+      const avc = path.endsWith('/__film/avc-index');
+      if (avc && (avcRequests >= 12 || query?.getAll('of').length !== 1)) {
+        res.writeHead(200, { ...extraHeaders, 'content-type': 'application/json', 'cache-control': 'no-store' }).end('null');
+        return true;
+      }
+      if (avc) {
+        avcRequests++;
+        res.once('close', () => { avcRequests--; });
+      }
       const samples = path.endsWith('/__film/hevc-packets');
       const stop = new AbortController();
       const cancel = () => stop.abort();
       res.once('close', cancel);
       void probeMedia(root, address, async file => {
+        if (avc) return avcIndex(file, stop.signal);
         if (!/\.(mov|mp4|m4v)$/i.test(file)) return null;
         if (samples) {
           const frame = query?.get('frame');
@@ -856,6 +870,10 @@ const HOLDS_LOAD = new Set(['document', 'stylesheet', 'script', 'image', 'font',
 
 /** One web page in one browser tab. */
 export class FilmPage {
+  // A metadata tab is eligible for calibration only until its first draw,
+  // including an unsuccessful seek during an earlier picture check.
+  drawnOnce = false;
+
   static async open(browser, origin, entry, { scale = 1, size = null, transparent = false, black = false, pictureOnly = false, offline = false, network = {}, loadMs = 60_000, waitMs = 10_000, readyMs = READY_MS, onVideoNotShown = videoNotShown, overlayFrom = null, pageFacts = undefined, pageObserver = undefined } = {}) {
     const film = new FilmPage();
     film.problems = [];
@@ -912,6 +930,7 @@ export class FilmPage {
     film.captureCanvas = pageObserver === observeCanvas;
     if (pageObserver) await film.context.addInitScript(pageObserver);
     film.page = await film.context.newPage();
+    await observeDecoders(film.context, film.page);
     if (networkUse?.pages && !networkUse.external && pageFacts?.network === networkUse &&
         pageFacts.entry === entry && pageFacts.scale === scale && !size) {
       await film.page.addInitScript(({ href, clips }) => {
@@ -1126,6 +1145,7 @@ export class FilmPage {
    * @returns {Promise<{ asked: boolean, late: boolean, lateFile: boolean }>} whether the drawing asked for a font, or a file, it did not wait for
    */
   async drawOnce(t, { timeoutMs = 60_000, sample = 0, samples = 1, preview = false, captureNext = false, surface = null } = {}) {
+    this.drawnOnce = true;
     /* the sample is said with the frame: a page's noise is seeded by it, so it may be why */
     const frame = `frame(${Number(t.toFixed(3))}${samples > 1 ? `, sample ${sample} of ${samples}` : ''})`;
     const describe = (message, registration = false) => {

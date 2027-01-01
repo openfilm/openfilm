@@ -1,14 +1,15 @@
 /**
  * A little snow over Chat's home about the New Year (lib/snow, lib/season). It lies on what is there, as if it had
  * snowed all night: the composer or the canvas's cards, the switch over them, and the New Year scene's branch, lanterns
- * and sheep. The pointer draws the flakes along in its wake and sweeps the edges it goes over, a key pressed in the
- * composer makes the snow above the caret jump, what is sent goes with a breath of wind, and going between writing and
- * the canvas shakes it off. It is drawn over the page, where nothing can press it, as long as it is in sight, whichever
+ * and sheep. The pointer draws the flakes along in its wake and sweeps the edges it goes over. Sending brings a breath
+ * of wind, and going between writing and the canvas shakes the snow off. Typing leaves the snow alone.
+ * It is drawn over the page, where nothing can press it, as long as it is in sight, whichever
  * window is in use; for who asked for less motion it only lies there. What lies has a picture of its own under that of
  * the flakes, drawn anew only when it has changed.
  */
 import * as React from 'react';
 import { boxTop, ledgeOf, type Drift, type Ledge, type Point, type Snow } from '@/lib/snow';
+import { wishRoof } from '@/lib/wish-snow';
 import { watchRest } from './HomeAir';
 import { useHomeMode, type HomeMode } from './home-mode';
 import { DRIFTS, LAMPS, SCENE_LEDGES, SCENE_WIDTH } from './NewYear';
@@ -29,7 +30,7 @@ const softly = (color: string): HTMLCanvasElement => {
 };
 /* a glint on the snow: how many at once, and for how long */
 const GLINTS = 5, GLINT_MS = 1700;
-const lessMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const motion = () => window.matchMedia('(prefers-reduced-motion: reduce)');
 
 export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much, stands }: {
   snow: Snow; mode: HomeMode; leaving: boolean;
@@ -41,12 +42,19 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
   const canvas = React.useRef<HTMLCanvasElement>(null), under = React.useRef<HTMLCanvasElement>(null);
   const now = useHomeMode(mode);
   const measure = React.useRef<(strewn?: number) => void>(() => {});
+  const [still, setStill] = React.useState(() => motion().matches);
+  React.useEffect(() => {
+    const media = motion(), changed = () => setStill(media.matches);
+    media.addEventListener('change', changed);
+    return () => media.removeEventListener('change', changed);
+  }, []);
 
   React.useEffect(() => {
     const picture = canvas.current!, home = picture.parentElement!, pen = picture.getContext('2d');
     if (!pen) return undefined;
     let width = 0, height = 0, scale = 1, lamps: Point[] = [], beside: [number, number] = [0, 0], known = '';
     const lain = under.current!, laying = lain.getContext('2d')!;
+    let post: SVGPathElement | null = null, roof: ReturnType<typeof wishRoof> | null = null;
     let color = { flake: '', body: '', shade: '', glow: '', glint: '' }, flake = picture, warm = picture, seen = -1;
     const dress = () => {
       const style = getComputedStyle(picture), of = (name: string) => style.getPropertyValue(name).trim();
@@ -67,10 +75,20 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
         ledges.push(ledgeOf(name, points.map(([x, y]) => [stands.left + x * by, stands.top + y * by]), most * by, thaw));
       }
       box('tabs', at(home.querySelector('[role="tablist"]')), 20, 5);
-      if (home.querySelector('[data-stage="canvas"]')) [...home.querySelectorAll('[data-home-canvas] > button')].forEach((card, n) => box(`composer ${n}`, at(card), corner, 9, 0.002));
-      else box('composer', place, corner, 9, 0.002, stands ? DRIFTS.map(([x, high, wide]) => [stands.left + x * by, high * by, wide * by] as const) : []);
+      const canvasMode = home.querySelector('[data-stage="canvas"]');
+      const cap = canvasMode ? null : home.querySelector<SVGPathElement>('[data-post-snow]');
+      const bounds = at(cap?.ownerSVGElement ?? null);
+      const barrel = bounds && wishRoof(bounds.left, bounds.top, bounds.wide);
+      if (canvasMode) [...home.querySelectorAll('[data-home-canvas] > button')].forEach((card, n) => box(`composer ${n}`, at(card), corner, 9, 0.002));
+      else {
+        const drifts: Drift[] = stands ? DRIFTS.map(([x, high, wide]) => [stands.left + x * by, high * by, wide * by]) : [];
+        if (barrel) { ledges.push(...barrel.ledges); drifts.push(barrel.drift); }
+        box('composer', place, corner, 9, 0.002, drifts);
+      }
       const given = ledges.filter((ledge) => ledge !== null), key = JSON.stringify([page.width, place.top, corner, ...given.map((ledge) => [ledge.name, Math.round(ledge.x), Math.round(ledge.top[ledge.top.length >> 1]!), ledge.top.length])]);
-      if (key === known) return;
+      if (key === known && post === cap) return;
+      if (post !== cap) post?.removeAttribute('d');
+      post = cap; roof = barrel;
       known = key;
       lamps = stands ? LAMPS.map(([x, y]) => [stands.left + x * by, stands.top + y * by] as const) : [];
       beside = [place.left, place.right];
@@ -81,7 +99,7 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
       }
       seen = -1;
       snow.lay(width, height, given, strewn);
-      if (lessMotion()) for (const ledge of given) ledge.shown = 1;
+      if (still) for (const ledge of given) ledge.shown = 1;
       draw();
     };
 
@@ -133,10 +151,15 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
     /* what lies: light above, where the sky is, and softly darker below, so that it has a body; the lanterns shine on it */
     const lay = () => {
       seen = snow.version;
+      if (post && roof) {
+        const d = roof.path();
+        if (post.getAttribute('d') !== d) post.setAttribute('d', d);
+      }
       laying.setTransform(scale, 0, 0, scale, 0, 0);
       laying.globalCompositeOperation = 'source-over';
       laying.clearRect(0, 0, width, height);
       for (const ledge of snow.ledges) {
+        if (ledge.depth) continue;
         smooth(ledge);
         laying.globalAlpha = ledge.shown; laying.fillStyle = color.flake; pile(ledge);
         /* a thin edge, white within, and the shade at its foot */
@@ -163,6 +186,7 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
       const open = (x: number, y: number, front: boolean) => (front || x < beside[0] || x > beside[1] ? Math.min(1, Math.max(0, (height - y) / (front ? BELOW : 60))) : 1);
       for (const one of snow.dust) { pen.globalAlpha = 0.1 * open(one.x, one.y, true) * (1 - one.age / one.lasts); round(flake, one.x, one.y, one.r * 1.6); }
       for (const one of snow.flakes) {
+        if (roof && !one.front && !one.near && roof.hides(one.x, one.y, one.depth)) continue;
         const shows = open(one.x, one.y, one.front), r = one.r * 1.3;
         /* the small ones are farther off */
         pen.globalAlpha = shows * (one.on || one.grain ? 1 : Math.min(1, 0.5 + (one.r - 0.7) * 0.7));
@@ -195,14 +219,16 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
 
     dress();
     measure.current(0.5);
-    const sized = new ResizeObserver(() => measure.current());
+    const sized = new ResizeObserver(() => measure.current(0.5));
     sized.observe(home);
+    const composer = home.querySelector('[data-chat-home-composer]');
+    if (composer) sized.observe(composer);
     const themed = new MutationObserver(() => { dress(); draw(); });
     themed.observe(home.closest('[data-tone]')!, { attributes: true, attributeFilter: ['data-tone'] });
-    const over = () => { sized.disconnect(); themed.disconnect(); };
-    if (lessMotion()) return over;
+    const over = () => { sized.disconnect(); themed.disconnect(); post?.removeAttribute('d'); };
+    if (still) return over;
 
-    let hand: { x: number; y: number; time: number } | null = null, knocked = 0;
+    let hand: { x: number; y: number; time: number } | null = null;
     let frame = 0, last = 0;
     const tick = (time: number) => {
       frame = requestAnimationFrame(tick);
@@ -219,30 +245,26 @@ export const HomeSnow = React.memo(function HomeSnow({ snow, mode, leaving, much
       hand = { x, y, time };
     };
     const left = () => { hand = null; };
-    const typed = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.timeStamp - knocked < 60 || !(event.key.length === 1 || event.isComposing || event.key === 'Backspace' || event.key === 'Enter')) return;
-      if (!(event.target as Element).closest?.('[data-home-composer]')) return;
-      knocked = event.timeStamp;
-      requestAnimationFrame(() => {
-        const chosen = getSelection(), caret = chosen?.rangeCount ? chosen.getRangeAt(0).getBoundingClientRect() : null;
-        snow.knock('composer', caret?.height ? caret.left - picture.getBoundingClientRect().left : beside[0] + 40);
-      });
+    const tapped = (event: MouseEvent) => {
+      if (post?.closest('button')?.contains(event.target as Node)) snow.shake('post ', 0.6);
     };
     home.addEventListener('pointermove', moved, { passive: true });
     home.addEventListener('pointerleave', left);
-    home.addEventListener('keydown', typed, true);
-    return () => { over(); unwatch(); cancelAnimationFrame(frame); home.removeEventListener('pointermove', moved); home.removeEventListener('pointerleave', left); home.removeEventListener('keydown', typed, true); };
-  }, [snow]);
+    home.addEventListener('click', tapped, true);
+    return () => { over(); unwatch(); cancelAnimationFrame(frame); home.removeEventListener('pointermove', moved); home.removeEventListener('pointerleave', left); home.removeEventListener('click', tapped, true); };
+  }, [snow, still]);
 
   /* what lay there is shaken off, and falls on what comes */
   const was = React.useRef(now);
   React.useEffect(() => {
     if (was.current === now) return undefined;
     was.current = now;
+    if (still) { measure.current(0.5); return; }
+    if (now === 'canvas') snow.shake('post ', 0.65);
     snow.shake('composer', 1);
     const drawn = setTimeout(() => measure.current(0.4), SWAP_MS);
     return () => clearTimeout(drawn);
-  }, [now, snow]);
+  }, [now, snow, still]);
   React.useEffect(() => { if (leaving) { snow.gust(); snow.shake('composer', 0.8); } }, [leaving, snow]);
   React.useEffect(() => { snow.fall(much); }, [snow, much]);
   React.useEffect(() => {

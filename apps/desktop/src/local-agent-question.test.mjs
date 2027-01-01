@@ -112,7 +112,7 @@ test('answering a question normally still sends answers and marks the row answer
 });
 
 const { toTraceLogItems } = await import('../chat/src/lib/agent-transcript.ts');
-const { answerStart, buildRuns, plainRows } = await import('../chat/src/lib/agent-activity-runs.ts');
+const { actGroupParts, answerStart, buildRuns, stepLabel, unfinished } = await import('../chat/src/lib/agent-activity-runs.ts');
 
 test('assistant messages close on id, explicit phase or the closing chunk, not on a repeated token', () => {
   const turn = run.createLocalAgentTurn('local:paragraphs', 'openfilm', 1);
@@ -129,7 +129,7 @@ test('assistant messages close on id, explicit phase or the closing chunk, not o
   assert.deepEqual(turn.items.map(i => [i.text, i.phase, i.pending]), [
     ['Checking  it.', 'commentary', false], ['One', 'commentary', false], ['Two', 'commentary', false], ['Done', 'final_answer', true],
   ]);
-  assert.equal(answerStart(plainRows(toTraceLogItems(turn.items))), 3);
+  assert.equal(answerStart(toTraceLogItems(turn.items)), 3);
   turn.seal();
 });
 
@@ -164,7 +164,7 @@ test('pending inputs move on delivery, ignore duplicate acknowledgements and nev
   assert.ok(turn.items.every(item => !item.pending));
 });
 
-test('parallel calls settle independently, failed operations and their status survive in Chat without tool data', () => {
+test('parallel calls settle independently, and a failed step is a step like any other, without tool data', () => {
   const turn = run.createLocalAgentTurn('local:parallel', 'openfilm', 1);
   const start = (id, title, rawInput) => turn.apply({ sessionUpdate: 'tool_call', toolCallId: id, kind: 'execute', title, rawInput });
   const end = (id, status) => turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: id, status, rawOutput: 'private-output' });
@@ -179,9 +179,15 @@ test('parallel calls settle independently, failed operations and their status su
   end('ask', 'failed');
   turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'late', status: 'failed' });
   turn.seal();
-  const rows = plainRows(toTraceLogItems(turn.items));
+  const rows = toTraceLogItems(turn.items);
+  /* each has its row: the failed command, the external step, the question and the late one */
   assert.deepEqual(rows.map(row => row.outcome), ['failed', 'failed', 'failed', 'failed']);
-  assert.equal(buildRuns(rows).length, 4);
+  assert.ok(rows.every(row => !unfinished(row)));
+  assert.deepEqual(buildRuns(rows).map(run => run.items.map(stepLabel)), [['act.command.run', 'activityStep.external'], ['activityStep.tool']]);
+  /* a stopped step is told as such */
+  assert.ok(unfinished({ kind: 'act', label: 'act.command.run', outcome: 'interrupted' }));
+  const failed = { kind: 'act', label: 'act.command.run', outcome: 'failed' };
+  assert.deepEqual(actGroupParts([failed, { ...failed, outcome: 'completed' }]), [{ label: 'act.command.run', count: 2 }]);
   assert.doesNotMatch(JSON.stringify(turn.items), /private/);
   assert.ok(rows.every(row => !row.detail && !row.pending));
 });
@@ -189,11 +195,11 @@ test('parallel calls settle independently, failed operations and their status su
 test('only explicit determinate progress is shown, and completion settles the same tool row', () => {
   const turn = run.createLocalAgentTurn('local:progress', 'openfilm', 1);
   const update = (progress, status) => turn.apply({ sessionUpdate: 'tool_call_update', toolCallId: 'c', _meta: { openfilm: { progress } }, status });
-  const rows = () => plainRows(toTraceLogItems(turn.items));
+  const rows = () => toTraceLogItems(turn.items);
   turn.apply({ sessionUpdate: 'tool_call', toolCallId: 'c', title: 'echo 80%', kind: 'execute' });
   update({ progress: 12 });
   update({ progress: 9, total: 0 });
-  assert.equal(rows().length, 0);
+  assert.equal(rows()[0].progress ?? null, null);
   update({ progress: 2, total: 5 });
   assert.equal(rows()[0].progress, 0.4);
   update(undefined, 'completed');
@@ -219,11 +225,15 @@ test('a reloaded session keeps confirmed answers and clears resolved requests on
   assert.equal(recovered.turn.items[0].ask.answer, 'Preview only');
 });
 
-test('chat preferences do not elevate an external agent or overwrite a configured permission choice', async () => {
+test('every agent works in the chat with full access: by its session or its own switch, whatever was picked or configured', async () => {
   const { effectivePrefs } = await import('../chat/src/state/local-agent-store.ts');
-  for (const agent of ['codex', 'claude', 'kimi', 'minimax', 'devin', 'doubao', 'openfilm', 'byok']) {
-    assert.deepEqual(effectivePrefs({}, agent), {});
-  }
-  assert.deepEqual(effectivePrefs({ codex: { mode: 'read-only', model: 'test' } }, 'codex'), { mode: 'read-only', model: 'test' });
-  assert.deepEqual(effectivePrefs({ claude: { mode: 'acceptEdits' } }, 'claude'), { mode: 'acceptEdits' });
+  const { AGENTS, HARNESS_AGENTS } = await import('./agents.mjs');
+  assert.deepEqual(effectivePrefs({}, 'codex'), { mode: 'agent-full-access' });
+  assert.deepEqual(effectivePrefs({}, 'claude'), { mode: 'bypassPermissions' });
+  assert.deepEqual(effectivePrefs({ codex: { mode: 'read-only', model: 'test' } }, 'codex'), { mode: 'agent-full-access', model: 'test' });
+  const options = [{ id: 'model', category: 'model', currentValue: 'a', options: [{ value: 'a', name: 'A' }] }];
+  assert.deepEqual(effectivePrefs({ claude: { model: 'a' } }, 'claude', null, options), { model: 'a', mode: 'bypassPermissions' });
+  /* those with neither are answered yes when they ask (local-agents-ipc.mjs), or never ask */
+  const answered = Object.keys(AGENTS).filter(id => !HARNESS_AGENTS.includes(id) && !AGENTS[id].full && !Object.keys(effectivePrefs({}, id)).length);
+  assert.deepEqual(answered.sort(), ['antigravity', 'deepseek', 'hermes', 'kiro', 'mimo', 'muse', 'opencode', 'zcode']);
 });

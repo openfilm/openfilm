@@ -42,6 +42,15 @@ test('disabling subtitle files or selecting an image sequence leaves no sidecar 
   assert.deepEqual(videoSidecar({ ...bilingual, codec: 'png', merge: true }), { showFormat: false, showMerge: false, request: {} });
 });
 
+test('a missing single subtitle source keeps the format visible so a saved choice can be turned off', () => {
+  const options = { ...bilingual, visibleTracks: 1, captionCount: null,
+    captionSourceFailure: { source: 'edited.vtt', track: 1, reason: 'missing' as const } };
+  assert.deepEqual(videoSidecar(options), { showFormat: true, showMerge: false, request: { sidecar: 'srt' } });
+  assert.deepEqual(videoSidecar({ ...options, format: 'none' }), { showFormat: true, showMerge: false, request: {} });
+  assert.deepEqual(videoSidecar({ ...options, codec: 'png' }), { showFormat: false, showMerge: false, request: {} });
+  assert.equal(subtitleFile(options).count, null);
+});
+
 test('an empty first track does not hide other visible tracks or opt in automatically', () => {
   const empty = { ...bilingual, captionCount: 0 };
   assert.deepEqual(videoSidecar(empty), { showFormat: true, showMerge: true, request: {} });

@@ -4,13 +4,41 @@ import React from 'react';
 import { ContextMenu, Popover } from 'openfilm/studio/ui';
 
 import { usePageInFront, useT } from 'openfilm/studio/react';
+import { finishedJobs } from '@openfilm/film/page';
 import { appHost as studioHost, projectEvents, studioConnection } from 'openfilm/studio';
 import {
   basenameOf, cancelExport, endedHeadline, exportAgain, formatBytes, formatDuration, jobIsActive, listExports, listTimelineExports, openExport,
-  revealExport, type ExportJob,
+  revealExport, notifyExportSeek, type ExportJob,
 } from '@openfilm/film/page';
+import { captionSourceMessage } from '../../lib/video-sidecar';
 import { capCutDraftHints } from '../../lib/nle-settings';
 import { destinationAccessKey } from '../../lib/destination-access';
+
+// The server also writes these English reasons to CLI receipts. Preserve unknown ones verbatim.
+const encoderReasons = new Map([
+  ['Apple hardware required. Software fallback disabled.', 'required'],
+  ['Apple hardware required. Average bitrate target only.', 'average'],
+  ['Software encoding requested.', 'software'],
+  ['Hardware encoder selected automatically.', 'hardware'],
+  ['Automatic mode uses software for constrained bitrate on macOS.', 'rateSoftware'],
+  ['Automatic selection for the requested format.', 'format'],
+  ['Retry after an encoder failure.', 'retry'],
+  ['Unexpected encoder change during hardware-only export.', 'unexpected'],
+  ['The renderer changed the encoder.', 'changed'],
+]);
+function reasonText(reason: string, t: (key: string) => string) {
+  const audit = / Browser reported VideoToolbox for (\d+) players\.(?: Browser hardware sessions and FFmpeg decoding unverified\.)?$/.exec(reason);
+  const base = audit ? reason.slice(0, audit.index) : reason;
+  const caveat = ' Native MovieReader requires hardware decoding. Browser and FFmpeg decoding unverified.';
+  const selection = base.endsWith(caveat) ? base.slice(0, -caveat.length) : base;
+  const key = selection === 'Apple hardware encoding required.' ? 'required' : encoderReasons.get(selection);
+  if (key && (audit || selection !== base)) {
+    const prefix = 'plugin.cut.exportTray.encoderReasons.';
+    const observed = audit ? t(prefix + 'browserVT').replace('{count}', audit[1]) : '';
+    return [t(prefix + key), observed, t(prefix + 'decodeScope')].filter(Boolean).join(' ');
+  }
+  return key ? t(`plugin.cut.exportTray.encoderReasons.${key}`) : reason;
+}
 
 /* A card stays until the person closes it: a finished export is found where it was left, its file one click away.
    Closed, the tray is gone until the next export, under whose card the earlier ones are listed (kept by the film
@@ -53,12 +81,13 @@ export interface ExportTrayHandle {
  * timeline while they run still shows how far they have got.
  * `onError`: a finished export that could not be opened or shown (its file moved or deleted since), in a sentence.
  */
-export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; timelines?: ReadonlyArray<{ id: string; label: string }> }>(function ExportTray({ projectId, onError, timelines }, ref) {
+export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string; onError?: (message: string) => void; timelines?: ReadonlyArray<{ id: string; label: string }>; waitingForSeek?: () => boolean }>(function ExportTray({ projectId, onError, timelines, waitingForSeek }, ref) {
   const t = useT();
   const fileAction = (run: Promise<void>) => {
     void run.catch((error) => onError?.(t(error?.code === 'export-open-failed' ? 'plugin.cut.exportTray.openFailed' : 'plugin.cut.exportTray.fileGone')));
   };
   const [jobs, setJobs] = React.useState<ExportJob[]>([]);
+  React.useEffect(() => { finishedJobs(jobs); }, [jobs]);
   const [open, setOpen] = React.useState(false);
   const [more, setMore] = React.useState<{ job: ExportJob; trigger: HTMLButtonElement; x: number; y: number } | null>(null);
   const id = React.useId();
@@ -99,6 +128,16 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
     : pct != null && !Number.isInteger(pct) ? `${pct}%` : null;
   /* told by the page in front only, of those kept in the window (openfilm/studio keepPages) */
   const inFront = usePageInFront(projectId);
+  // Piggyback on the existing progress updates. No polling or traffic for normal playback or fast seeks.
+  const lastHint = React.useRef(-Infinity);
+  React.useEffect(() => {
+    if (!inFront || document.hidden || !current?.encoder?.endsWith('_nvenc') || current.phase !== 'rendering' || !waitingForSeek?.()) return;
+    const now = performance.now();
+    if (now - lastHint.current < 180) return;
+    // Never queue hints behind a stalled server. The tray can also show a sibling timeline.
+    lastHint.current = Infinity;
+    void notifyExportSeek(current.project || projectId, current.id).catch(() => {}).finally(() => { lastHint.current = now; });
+  }, [current, inFront, projectId, waitingForSeek]);
   React.useEffect(() => {
     if (inFront) studioHost?.tabs?.report({ exporting: pct == null ? share : pct / 100, exportStage });
   }, [share, pct, exportStage, inFront]);
@@ -306,6 +345,13 @@ export const ExportTray = React.forwardRef<ExportTrayHandle, { projectId: string
                   </span>
                 ) : null}
               </div>
+              {(job.encoder || job.composition || job.encoderReason) && (
+                <div className="mt-1 break-words text-[11.5px] leading-snug text-[var(--text-muted)]">
+                  {[job.encoder && `${t('plugin.cut.exportTray.encoder')} · ${job.encoder}`,
+                    job.composition && `${t('plugin.cut.exportTray.composition')} · ${job.composition}`].filter(Boolean).join('  /  ')}
+                  {job.encoderReason && <p>{t('plugin.cut.exportTray.encoderReason')} · {reasonText(job.encoderReason, t)}</p>}
+                </div>
+              )}
               <JobLine job={job} cancelling={cancelling(job)} t={t} />
             </li>
           ); })}
@@ -474,8 +520,7 @@ function JobLine({ job, cancelling, t }: { job: ExportJob; cancelling: boolean; 
     : job.timelineFailure ? t(`plugin.cut.exportTray.timelineFailure.${job.timelineFailure}`)
     : track ? t('plugin.cut.exportTray.missingAudioTrack').replace(/\{(clip|source|requested|available)\}/g,
       (_, key: keyof typeof track) => String(track[key]))
-    : caption ? t(`plugin.cut.exportTray.captionSourceFailure.${caption.reason}`).replace(/\{(track|source)\}/g,
-      (_, key: 'track' | 'source') => String(caption[key]))
+    : caption ? captionSourceMessage(t, caption)
     : media ? t(`plugin.cut.exportTray.mediaError.${media.reason}`).replace(/\{(clip|source|probeDetail)\}/g,
       (_, key: 'clip' | 'source' | 'probeDetail') => String(media[key] ?? ''))
     : interrupted?.renderTime !== undefined ? [t('plugin.cut.exportTray.clipFrameFailure').replace(/\{(clip|source|time)\}/g,

@@ -5,6 +5,14 @@ import { hasBeauty, hasBody } from './vision-config.mjs';
 /** @typedef {{ id:number, url:string, w:number, h:number, time:number }} Picture */
 /** @type {WeakMap<HTMLVideoElement | HTMLImageElement, Picture>} */
 const pictures = new WeakMap();
+// A still's decode() can finish before its load event. Watch the source assignment instead, even when
+// its value repeats, so that the eventual load cannot invalidate work already started on the new pixels.
+/** @param {MutationRecord[]} changes */
+function invalidateStills(changes) {
+  for (const { target } of changes) pictures.delete(/** @type {HTMLImageElement} */ (target));
+}
+/** @type {MutationObserver | undefined} */
+let stillChanges;
 let serial = 0;
 /** A still: it has one picture, or, a moving one (a GIF), the picture its element is given for each moment. */
 export const isStill = (/** @type {unknown} */ el) => typeof HTMLImageElement !== 'undefined' && el instanceof HTMLImageElement;
@@ -15,10 +23,17 @@ export const pictureSize = (el) => (isStill(el) ? { w: el.naturalWidth, h: el.na
 /** @param {HTMLVideoElement | HTMLImageElement} el @param {number} time */
 export function decodedPicture(el, time) {
   if (/** @type {HTMLVideoElement} */ (el).seeking || !el.currentSrc || !Number.isSafeInteger(time)) return null;
+  const still = isStill(el);
+  if (still && stillChanges) invalidateStills(stillChanges.takeRecords());
   const previous = pictures.get(el);
   const { w, h } = pictureSize(el), url = el.currentSrc;
   if (previous?.time === time && previous.w === w && previous.h === h && previous.url === url) return previous;
-  if (!previous && !isStill(el)) el.addEventListener('emptied', () => pictures.delete(el), { once: true });
+  if (!previous) {
+    if (still) {
+      stillChanges ??= new MutationObserver(invalidateStills);
+      stillChanges.observe(el, { attributeFilter: ['src', 'srcset', 'sizes'] });
+    } else el.addEventListener('emptied', () => pictures.delete(el), { once: true });
+  }
   const picture = { id: ++serial, time, w, h, url };
   pictures.set(el, picture);
   return picture;

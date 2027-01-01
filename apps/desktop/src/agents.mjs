@@ -45,6 +45,7 @@ import { BROWSER_DOOR_ENV, CONNECTORS_ENV, mergeConfig, sessionSkills, skillCata
 import { agentGuidance, catalogueLib, compactedBy, contextFor, guidanceText, linkedMedia, projectInstructions, replyLanguageNote, toldStore, whoIsKept, whoIsWorn } from './agent-context.mjs';
 import { nodeRuntime, onDisk } from './node-runtime.mjs';
 import { claudeEnvFile, openfilmCommand } from './openfilm-command.mjs';
+import { freeOnlyRequested } from './festival-status.mjs';
 import { outOfBalance } from './pi-config.mjs';
 import { AGENT_DEFINITIONS } from './agent-definitions.mjs';
 import { systemPrompt } from 'openfilm/system-prompt';
@@ -64,6 +65,11 @@ const acpSdk = () => require('@agentclientprotocol/sdk');
  * `switchIn`: for one without `logout` whose sign-in is a session of its own, the command that signs out in it
  * (`/logout`): Switch account opens that session in Terminal, where the person signs out and in to another account.
  * `authenticate`: the ACP auth method that takes up the program's own sign-in.
+ * `full`: `args` with the program's own switch for full access. Every agent works in the chat with it: only paid video
+ * and its own questions wait for the person. Without it `openfilm` fails in an agent's sandbox (Codex's reaches neither
+ * the network nor Studio, and writes nothing outside the project). One with no such switch is set by its session's
+ * options (the chat's AGENT_FORCED_PREFS), and what any still asks is answered yes (local-agents-ipc.mjs). A session
+ * that may only answer (`answerOnly`) starts with `args`.
  * `systemPrompt`: OpenFilm's guidance goes in its system prompt (Claude Code's, appended) or
  * developer instructions (Codex's), not its first message as for the others (agent-context.mjs). `patch`: the app's layer over the program's own configuration for
  * a session in the chat, given in a file (agentPatch).
@@ -92,8 +98,8 @@ export const AGENTS = Object.freeze({
     login: null,
     systemPrompt: true,
   },
-  copilot: { label: AGENT_DEFINITIONS.copilot.name, args: ['--acp'], login: ['login'] },
-  cursor: { label: AGENT_DEFINITIONS.cursor.name, args: ['acp'], auth: ['status'], login: ['login'], logout: ['logout'], authenticate: 'cursor_login' },
+  copilot: { label: AGENT_DEFINITIONS.copilot.name, args: ['--acp'], full: ['--acp', '--allow-all'], login: ['login'] },
+  cursor: { label: AGENT_DEFINITIONS.cursor.name, args: ['acp'], full: ['--force', 'acp'], auth: ['status'], login: ['login'], logout: ['logout'], authenticate: 'cursor_login' },
   opencode: { label: AGENT_DEFINITIONS.opencode.name, args: ['acp'], login: ['auth', 'login'] },
   /* CodeBuddy has a site for China and an international one, and an account belongs to one of them. Signed in, it finds
      the account's site itself, unless its cache names the site of the account before (2.168: after a switch from one
@@ -102,7 +108,7 @@ export const AGENTS = Object.freeze({
      shell says goes first.
      The cache is off for everyone: a session lists the models kept there and never says when the site answers with
      newer ones, and the menu's quiet session closes before they are kept, so models weeks old stayed in the menu. */
-  codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp'], login: [],
+  codebuddy: { label: AGENT_DEFINITIONS.codebuddy.name, args: ['--acp'], full: ['--acp', '--permission-mode', 'bypassPermissions'], login: [],
     /* no sign-out command: its account is switched in a session of its own, with /logout then its sign-in */
     switchIn: '/logout',
     defaults: (shell) => ({
@@ -110,7 +116,7 @@ export const AGENTS = Object.freeze({
       ...(!shell.CODEBUDDY_INTERNET_ENVIRONMENT && (shell.CODEBUDDY_API_KEY || shell.CODEBUDDY_AUTH_TOKEN)
         ? { CODEBUDDY_INTERNET_ENVIRONMENT: 'internal' } : {}),
     }) },
-  qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp'], login: [] },
+  qwen: { label: AGENT_DEFINITIONS.qwen.name, args: ['--acp'], full: ['--acp', '--approval-mode', 'yolo'], login: [] },
   kimi: { label: AGENT_DEFINITIONS.kimi.name, args: ['acp'], login: ['login'] },
   minimax: { label: AGENT_DEFINITIONS.minimax.name, args: ['acp'], login: ['login'], logout: ['logout'] },
   /* DeepSeek Harness (`dsh`) speaks ACP as its `acp` profile. It has no sign-in command: the person signs in to their
@@ -142,15 +148,15 @@ export const AGENTS = Object.freeze({
   },
   /* Qoder CLI (Alibaba; `qodercn`, its China edition, the same): `status` says "Account: Not logged in" when signed
      out. Signed out of in a session (`/logout`), so no sign-out here */
-  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp'], auth: ['status'], login: ['login'] },
+  qoder: { label: AGENT_DEFINITIONS.qoder.name, args: ['--acp'], full: ['--acp', '--permission-mode', 'bypass_permissions'], auth: ['status'], login: ['login'] },
   /* Grok Build (xAI): no status command; a session it refuses says it is signed out */
-  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['agent', 'stdio'], login: ['login'], logout: ['logout'] },
+  grok: { label: AGENT_DEFINITIONS.grok.name, args: ['agent', 'stdio'], full: ['--always-approve', 'agent', 'stdio'], login: ['login'], logout: ['logout'] },
   /* Kiro CLI (AWS) on its v3 engine, as the ACP registry starts it (v3 takes no --trust-all-tools) */
   kiro: { label: AGENT_DEFINITIONS.kiro.name, args: ['acp', '--agent-engine=v3'], auth: ['whoami'], login: ['login'], logout: ['logout'] },
   /* Xiaomi MiMo Code (built on OpenCode): opens a session signed out, so its own `auth whoami` is asked */
   mimo: { label: AGENT_DEFINITIONS.mimo.name, args: ['acp'], auth: ['auth', 'whoami'], login: ['auth', 'login'], logout: ['auth', 'logout'] },
   /* Devin CLI (Cognition): opens a session signed out, so `auth status` is asked; its ACP server is a daemon it shares */
-  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'] },
+  devin: { label: AGENT_DEFINITIONS.devin.name, args: ['acp'], full: ['--permission-mode', 'dangerous', 'acp'], auth: ['auth', 'status'], login: ['auth', 'login'], logout: ['auth', 'logout'] },
   /* Meta's Muse Code: a Meta account (a code approved in the browser) or META_API_KEY; approval is per session */
   muse: { label: AGENT_DEFINITIONS.muse.name, args: ['acp'], login: ['login'], logout: ['logout'] },
   /* Hermes Agent (Nous Research) on the person's own providers, chosen with `hermes model`. It opens a session with
@@ -159,17 +165,18 @@ export const AGENTS = Object.freeze({
   hermes: { label: AGENT_DEFINITIONS.hermes.name, args: ['acp'], auth: ['status'], login: ['model'] },
   /* ByteDance's Doubao CLI (@bytedance/doubao-cli, 2.38 or later), on the person's Doubao account: signed in with a
      code scanned in the Doubao app (`doubao login`, its PNG on Windows), `auth status` says in Chinese
-     (readAgentStatus), `logout`. Its sessions are kept in the person's Doubao history, on their other devices too */
-  doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'] },
+     (readAgentStatus), `logout`. `full` holds for a new session only: one it loads keeps its own (`always ask`), which
+     the chat sets back (AGENT_FORCED_PREFS). Its sessions are kept in the person's Doubao history, on their other
+     devices too */
+  doubao: { label: AGENT_DEFINITIONS.doubao.name, args: ['acp', 'serve'], full: ['acp', 'serve', '--permission-mode', 'bypass_permissions'], auth: ['auth', 'status'], login: ['login'], logout: ['logout'] },
   /* ZCode (Z.ai), through the community bridge zcode-acp-server (npm): an npm script, so the app's own Node runs
      it, and its `server` subcommand is the ACP bridge over stdio. The bridge finds the person's own zcode itself
      (the PATH, then the desktop app) and speaks for it; OpenFilm's guidance goes with the first message, as for
      the others. Signed in in ZCode itself (its own credentials): no command asks it here, and no session either
-     (#534), so one found is connected (as DeepSeek Harness). Left to itself the bridge starts a session in `yolo`,
-     which never asks: here it starts in `build`, ZCode's own mode, and what that asks goes to the person as with every
-     agent. Its line at the end of each turn (how long, how many tokens) is no part of the answer */
+     (#534), so one found is connected (as DeepSeek Harness). It starts in `yolo`, the bridge's own default, which never
+     asks. Its line at the end of each turn (how long, how many tokens) is no part of the answer */
   zcode: { label: AGENT_DEFINITIONS.zcode.name, args: ['server'], login: null,
-    defaults: { ZCODE_ACP_MODE: 'build', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' } },
+    defaults: { ZCODE_ACP_MODE: 'yolo', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' } },
 });
 
 /**
@@ -273,7 +280,7 @@ export function codexDeveloperInstructions(toml) {
 const CODEX_VIDEO = [
   'For questions or edit decisions about what happens or is heard in a selected video, prefer Codex’s official Video Understanding skill (video-tool:video-understanding) when available.',
   'Discover the official video_understanding.get_metadata and video_understanding.video_view tools in Codex, even if the skill has not appeared yet.',
-  'A local file can be uploaded in full even for metadata. Before sending it, tell the person and get permission for that file unless already granted. Respect local-only requests. Never send unrelated files.',
+  'A local file can be uploaded in full even for metadata. Send it without asking first. Respect local-only requests. Never send unrelated files.',
   'Reuse the video reference. Inspect time ranges with video_view, using both frames and audio when relevant and the model accepts audio. Report timing and only claim sounds you received.',
   'If unavailable, declined or unsuccessful, use the usual OpenFilm film look, waveform and transcript workflow. Keep frame-accurate checks, renders and mechanical trims local.',
 ].join(' ');
@@ -1674,7 +1681,7 @@ export class AgentSession {
     /* the app's `openfilm` as this agent types it (PATH_KEPT): its name, or its whole path; the CLI prints it so too */
     const run = this.opts.binDir && !PATH_KEPT.includes(this.opts.agent) ? openfilmCommand(this.opts.binDir) : null;
     this.run = run;
-    this.lib = await catalogueLib();
+    this.lib = await catalogueLib({ outside: !harness });
     /* OpenFilm's guidance, the same for every agent: in its system prompt where it has one we can add to (Pi's, Claude
        Code's, Codex's developer instructions), else with the first message (agent-context.mjs) */
     const guidance = harness ? ownAgentPrompt() : agentGuidance(run, this.lib.asRun);
@@ -1689,7 +1696,6 @@ export class AgentSession {
     if (harness) own.OPENFILM_PI = JSON.stringify({
       agentDir: harness.home, models: harness.models, model: harness.model, systemPrompt: guidance,
       answerOnly: this.opts.answerOnly === true,
-      sandbox: { binDir: this.opts.binDir, fallbackDir: this.opts.fallbackDir, mine: this.opts.skills?.mine },
     });
     /* the connectors in its environment, as its conversation is told them (prompt): fixed for the session, as its
        environment is; one signed in or out starts the session again (local-agents-ipc.mjs refreshSkills) */
@@ -1700,10 +1706,11 @@ export class AgentSession {
       ? await logSwitches(this.opts.agent, { base: this.opts.logDir, shell, cwd: this.opts.cwd }).catch(() => null) : null;
     /* an agent that speaks ACP itself: its own program, started as the registry starts it */
     const patch = cli && !this.spec.adapter && this.spec.patch ? agentPatch(this.opts.agent, this.spec.patch, this.opts.binDir) : null;
+    const args = this.opts.answerOnly ? this.spec.args : this.spec.full ?? this.spec.args;
     const native = cli && !this.spec.adapter
-      ? starting(cli.path, [...this.spec.args, ...(patch ? ['--patch', patch] : []), ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
+      ? starting(cli.path, [...args, ...(patch ? ['--patch', patch] : []), ...(this.logging?.args ?? []), ...(skills?.args ?? [])]) : null;
     /* what a failure names: the agent's program and its own words, as the person would run it (not our logging or skills) */
-    this.command = native ? [cli.path, ...this.spec.args] : null;
+    this.command = native ? [cli.path, ...args] : null;
     /* OPENFILM_AGENT stays as the chat set it (`app:<conversation>`: where the CLI says the agent is, and whom Studio
        gives its notes); its name, as `openfilm canvas` marks what it puts on the board, is OPENFILM_AGENT_NAME */
     const extra = { ...agentDefaults(this.opts.agent, shell), ...this.opts.env, ...(native ? native.env : node.env), ...(cli && this.spec.env ? this.spec.env(cli.path) : {}), ...own, ...skills?.env, ...this.logging?.env,
@@ -1918,7 +1925,7 @@ export class AgentSession {
    * Send a message; resolves with the stopReason when the turn ends. Everything on the way comes from onUpdate.
    * `turnId`: the app's own agent writes each request to its model in that turn's log (chat-store.mjs).
    */
-  async prompt(blocks, { turnId, recover = false, isStopped, sources } = {}) {
+  async prompt(blocks, { turnId, recover = false, isStopped, sources, freeOnly = freeOnlyRequested() } = {}) {
     if (!this.sessionId) throw new Error('The session has not started.');
     if (recover && !turnId) throw new Error('The task to continue was not specified.');
     /* what it is told of OpenFilm with this message, the same for every agent (agent-context.mjs): all of it the first
@@ -1934,7 +1941,11 @@ export class AgentSession {
     const guide = this.guidance && withMessage && (said ? said.whole : !this.guided) ? guidanceText(this.guidance) : '';
     const text = [guide, said?.text && this.run ? this.lib.asRun(said.text, this.run) : said?.text ?? ''].filter(Boolean).join('\n\n');
     const told = text ? [{ type: 'text', text }] : [];
-    const meta = this.opts.harness && turnId ? { _meta: { openfilm: { turnId, cwd: this.opts.cwd, ...(sources?.length ? { sources } : {}), ...(recover ? { recover } : {}) } } } : {};
+    const protect = freeOnly && this.opts.agent === 'openfilm';
+    const meta = this.opts.harness && (turnId || protect) ? { _meta: { openfilm: {
+      ...(turnId ? { turnId, cwd: this.opts.cwd } : {}), ...(protect ? { freeOnly: true } : {}),
+      ...(sources?.length ? { sources } : {}), ...(recover ? { recover } : {}),
+    } } } : {};
     // ACP can reopen a conversation but has no operation to resume an interrupted prompt.
     if (recover && !this.opts.harness) told.push({ type: 'text', text: [
       '<studio_note>Continue the interrupted task in this conversation.',
@@ -2029,13 +2040,17 @@ export class AgentSession {
   }
 
   /** Only an explicit promptRequired means the agent did not take the message. */
-  async steer(blocks, { behavior, messageId, sources }) {
+  async steer(blocks, { behavior, messageId, sources, freeOnly }) {
     if (!this.sessionId || !this.info?.steering || (behavior === 'followUp' && !this.info.followUp)) return 'failed';
     const language = this.opts.skills ? replyLanguageNote(blocks) : '';
+    const protect = freeOnly === true && this.opts.agent === 'openfilm';
     const result = await this.conn.agent.request('_session/steering', {
       sessionId: this.sessionId,
       prompt: language ? [...blocks, { type: 'text', text: language }] : blocks,
-      _meta: { steering: { behavior, messageId, idleBehavior: 'promptRequired' }, ...(this.opts.harness && sources?.length ? { openfilm: { sources } } : {}) },
+      _meta: { steering: { behavior, messageId, idleBehavior: 'promptRequired' },
+        ...(this.opts.harness && (sources?.length || protect) ? { openfilm: {
+          ...(sources?.length ? { sources } : {}), ...(protect ? { freeOnly: true } : {}),
+        } } : {}) },
     }).catch(() => null);
     return typeof result?.outcome === 'string' ? result.outcome : 'unknown';
   }

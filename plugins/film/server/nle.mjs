@@ -49,10 +49,12 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
 
 /**
  * @typedef {import('../lib/film-doc.mjs').FilmBox} FilmBox
+ * @typedef {{ color_primaries?: string, color_transfer?: string, color_space?: string, color_range?: string }} VideoColor
  * @typedef {{ w?: number, h?: number, duration?: number, fps?: number, hasVideo?: boolean, hasAudio?: boolean,
  *   channels?: number, sampleRate?: number, audioCodec?: string, timedSourceTicks?: number, alpha?: boolean, timecode?: NleTimecode, sounds?: number,
- *   mp4Copy?: 'h264' | 'hevc', probeError?: { kind: 'spawn' | 'exit' | 'parse', detail?: string, stderr?: string, stdoutTail?: string } }} SourceFacts
+ *   mp4Copy?: 'h264' | 'hevc', draftH264?: VideoColor, probeError?: { kind: 'spawn' | 'exit' | 'parse', detail?: string, stderr?: string, stdoutTail?: string } }} SourceFacts
  *   `mp4Copy`: its picture (H.264 or HEVC, said here) and every sound (AAC or MP3 at 16 kHz or above) go into an MP4 as they are, without encoding
+ *   `draftH264`: source color tags for VP9 footage a draft can convert to 8-bit H.264 at its original size
  *   `sounds`: how many sounds the file holds, when more than one (film.html's #track= names one)
  * @typedef {{ opacity: number, rotation: number, exactPixels?: boolean, rectangle?: { left: number, top: number, right: number, bottom: number } }} DraftClipLook
  * @typedef {{ id: string, kind: 'page' | 'video' | 'still', src: string, path: string, at: number, end: number,
@@ -85,11 +87,13 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   own speed, `w` × `h`; `file` once planned, with the sound recorded with any of them (`audio`, `channels`)
  * @typedef {'voice' | 'music' | 'sfx' | 'footage'} SoundRole
  *   A sound's stem (see soundStem)
- * @typedef {{ id: string, src: string, path: string, at: number, from: number, to: number, speed: number, curve?: [number, number][], volume: number,
- *   enabled: boolean, reverse?: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
+ * @typedef {{ from: number, to: number, speed: number, curve?: [number, number][], reverse?: boolean }} SoundTiming
+ * @typedef {SoundTiming & { id: string, src: string, path: string, at: number, volume: number, bakedFrom?: SoundTiming,
+ *   enabled: boolean, role: SoundRole, track?: number, sourceRow?: string, picture?: string, facts: SourceFacts | null, fade?: [number, number],
  *   chain?: import('openfilm/kernel/sound-engine').Step[], levels?: [number, number, string?][], extracted?: string, within?: string }} NleSound
  *   A sound: the source seconds [from, to) at `speed`, placed at film second `at`; `picture`: the footage clip it is
- *   the sound of; `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
+ *   the sound of; `bakedFrom`: its original timing when a sound effect or pitch change already made its WAV;
+ *   `fade`: its fades in and out, film seconds (fitted to its length); `levels`: its volume over its time,
  *   `[seconds into it on the film, level, curve to the next?]` (film-doc clipLevels); `extracted`: a file made for the
  *   export (another than the first of a file's sounds, taken out of it), by the name its media file gets (`rec - sound
  *   2`), copied into the media folder even when the others are linked; `within`: a sound of another timeline the
@@ -112,6 +116,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  *   | { kind: 'link', from: string }
  *   | { kind: 'raster', from: string, src: string, w: number, h: number }
  *   | { kind: 'transcode', from: string, to: 'prores422hq' | NleAlpha | 'wav', segment?: { from: number, to: number, speed: number, seconds: number, curve?: [number, number][], reverse?: boolean } }
+ *   | { kind: 'transcode', from: string, to: 'h264', color: VideoColor, segment?: never }
  *   | { kind: 'remux', from: string, hevc?: boolean }
  *   | { kind: 'draft-timed-footage', from: string, start: number, end: number, speed: number, fps: number, frames: number, ticks: number, channels: number, audioPath?: string }
  *   | { kind: 'draft-audio-slice', from: string, fromSample: number, count: number, lead: number, samples: number }
@@ -126,7 +131,7 @@ import { draftTimedRange } from './draft-timed-footage.mjs';
  * @typedef {{ id: string, name: string, fileId: string, start: number, end: number, in: number, out: number, enabled: boolean,
  *   motion?: { scale: number, center: { h: number, v: number } }, draftLook?: DraftClipLook, draftMotion?: DraftMotion, gain?: number, speed?: number,
  *   levels?: { when: number, value: number }[], fadeFrames?: [number, number], volumeKeys?: { when: number, value: number }[],
- *   opacity?: { when: number, value: number }[],
+ *   opacity?: { when: number, value: number }[], bakedFrom?: SoundTiming,
  *   linkGroup?: string, sourceRow?: string, rasterCrop?: {x:number,y:number,w:number,h:number}, sequence?: string,
  *   draftSourceRange?: { start: number, duration: number }, fcpxmlSourceFrames?: number, nativeRange?: { start: number, end: number } }} NleClip
  *   Sequence frames [start, end), file frames [in, out); `gain` linear; `levels` its gain's keyframes (its fades and its
@@ -565,13 +570,21 @@ export function planNleTimeline(film, opts) {
     } else {
       const video = want === 'video' ? facts.hasVideo !== false : facts.hasVideo === true;
       const audio = facts.hasAudio ? { channels: facts.channels ?? 2, sampleRate: facts.sampleRate ?? 48_000 } : undefined;
+      // Keep the whole recording for later trims. Rewrap compatible streams first (#730).
+      // A draft can share one H.264 copy of ordinary VP9 across all its cuts and timelines.
+      const convert = video && VIDEO_CONVERT.has(ext) && !originalFootage;
+      const draft = convert && opts.editable && !facts.alpha;
+      /** @type {Pick<NleFile, 'name' | 'path' | 'job'>} */
       let made;
-      /* a 剪映 or CapCut draft: a Matroska or FLV whose streams an MP4 holds as they are is rewrapped in seconds, not
-         turned into ProRes (a 2K hour is tens of GB, #730) */
-      if (video && VIDEO_CONVERT.has(ext) && !originalFootage && opts.editable && facts.mp4Copy && !facts.alpha) made = { ...mediaPath(stem, 'mp4'), job: /** @type {NleMediaJob} */ ({ kind: 'remux', from: s.path, ...(facts.mp4Copy === 'hevc' ? { hevc: true } : {}) }) };
-      else if (video && VIDEO_CONVERT.has(ext) && !originalFootage) made = { ...mediaPath(stem, 'mov'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: facts.alpha ? opts.alpha ?? 'prores4444' : 'prores422hq' }) };
-      else if (!video && !AUDIO_COPY.has(ext)) made = { ...mediaPath(stem, 'wav'), job: /** @type {NleMediaJob} */ ({ kind: 'transcode', from: s.path, to: 'wav' }) };
-      else made = original();
+      if (draft && facts.mp4Copy) {
+        made = { ...mediaPath(stem, 'mp4'), job: { kind: 'remux', from: s.path, ...(facts.mp4Copy === 'hevc' ? { hevc: true } : {}) } };
+      } else if (draft && facts.draftH264 && opts.alpha !== 'prores4444') {
+        made = { ...mediaPath(stem, 'mp4'), job: { kind: 'transcode', from: s.path, to: 'h264', color: facts.draftH264 } };
+      } else if (convert) {
+        made = { ...mediaPath(stem, 'mov'), job: { kind: 'transcode', from: s.path, to: facts.alpha ? opts.alpha ?? 'prores4444' : 'prores422hq' } };
+      } else if (!video && !AUDIO_COPY.has(ext)) {
+        made = { ...mediaPath(stem, 'wav'), job: { kind: 'transcode', from: s.path, to: 'wav' } };
+      } else made = original();
       const converted = made.job.kind === 'transcode';
       const nativeRate = keepSources && video && facts.fps ? nleRate(facts.fps) : undefined;
       file = addFile({
@@ -594,7 +607,7 @@ export function planNleTimeline(film, opts) {
 
   /** A draft's original media is trimmed in microseconds. Preserve its source clock at the rounded timeline edge.
    * A rounded edge before the cut holds the authored in point. At EOF, keep the target cut and fit the source
-   * range to the material that is actually available. Rendered, extracted and converted files have their own clocks.
+   * range to the material that is actually available. Full H.264 copies use the same in points as the source.
    * @param {NleClip} clip @param {NleFile} file @param {NlePicture | NleSound} source */
   const sourceTrim = (clip, file, source) => {
     const speed = clip.speed ?? 1;
@@ -614,7 +627,8 @@ export function planNleTimeline(film, opts) {
         }
       }
     }
-    if (!opts.editable || !['link', 'copy', 'remux'].includes(file.job.kind) || source.reverse
+    const sourceClock = ['link', 'copy', 'remux'].includes(file.job.kind) || (file.job.kind === 'transcode' && file.job.to === 'h264');
+    if (!opts.editable || !sourceClock || source.reverse
       || ('extracted' in source && source.extracted) || !source.facts?.duration) return;
     const us = (/** @type {number} */ frame) => Math.round(frame * 1e6 / rate.fps);
     const limit = file.sourceDuration ? Math.round(file.sourceDuration * 1e6) : Math.min(Math.round(source.facts.duration * 1e6), us(file.durationFrames));
@@ -922,6 +936,12 @@ export function planNleTimeline(film, opts) {
         ...(sourceTracks && s.sourceRow ? { sourceRow: s.sourceRow } : {}),
         ...(Math.abs(s.volume - 1) > 1e-6 ? { gain: round6(Math.min(3.98109, s.volume)) } : {}),
       };
+      // Markers refer to the original recording. The encoder's segment can be rounded to sequence frames,
+      // or even be a second cut of an already processed WAV (e.g. a changed voice with a fade).
+      if (s.bakedFrom) clip.bakedFrom = s.bakedFrom;
+      else if (file.job.kind === 'transcode' && file.job.segment) {
+        clip.bakedFrom = { from: s.from, to: s.to, speed: s.speed, curve: s.curve, reverse: s.reverse };
+      }
       const level = Math.min(3.98109, s.volume);
       if (trim) clip.fcpxmlSourceFrames = trim.limit;
       else sourceTrim(clip, file, s);
@@ -1310,8 +1330,8 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
   if (signal?.aborted) return Promise.resolve({});
   return new Promise((done) => {
     const proc = spawn('ffprobe', ['-v', 'error', '-show_entries',
-      'format=duration,format_name:format_tags=timecode:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt,sample_aspect_ratio:stream_disposition=attached_pic:stream_tags=alpha_mode,timecode'
-        + (draftDisplaySize ? ':format_tags=major_brand:stream=duration,start_time,time_base,color_transfer,color_space,color_primaries,color_range,field_order:stream_side_data=side_data_type,displaymatrix' : ''),
+      'format=duration,format_name:format_tags=timecode:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,channels,sample_rate,pix_fmt,sample_aspect_ratio,color_transfer,color_space,color_primaries,color_range:stream_disposition=attached_pic:stream_tags=alpha_mode,timecode'
+        + (draftDisplaySize ? ':format_tags=major_brand:stream=duration,start_time,time_base,field_order:stream_side_data=side_data_type,displaymatrix' : ''),
       '-of', 'json', path], { stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     // A slow source may not return even the first byte. Wait for close after killing
     // this read-only child so the queue cannot mark the batch cancelled while it still runs.
@@ -1370,6 +1390,12 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
           && m[4] === 0 && m[5] === 0 && m[8] === 1073741824
           && [0, (v?.height ?? 0) * 65536].includes(m[6]) && [0, (v?.width ?? 0) * 65536].includes(m[7]);
         const tick = /^1\/([1-9]\d*)$/.exec(v?.time_base ?? '');
+        const alpha = tag(v?.tags, 'alpha_mode') === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? '');
+        // VP9 alpha can live in a side stream even when ffprobe reports yuv420p.
+        // Leave HDR, higher precision and odd dimensions on the existing MOV path.
+        const draftH264 = v?.codec_name === 'vp9' && !alpha && v.pix_fmt === 'yuv420p'
+          && v.width && v.height && !(v.width % 2 || v.height % 2)
+          && v.color_transfer !== 'smpte2084' && v.color_transfer !== 'arib-std-b67' && v.color_primaries !== 'bt2020';
         done({
           ...(v?.width ? { w: swap ? v.height : upright ? displayWidth : v.width } : {}),
           ...(v?.height ? { h: swap ? displayWidth : v.height } : {}),
@@ -1390,7 +1416,9 @@ export function probeSource(path, draftDisplaySize = false, signal = undefined) 
           ...(sounds > 1 ? { sounds } : {}),
           ...((v?.codec_name === 'h264' || v?.codec_name === 'hevc') && mp4Audio
             ? { mp4Copy: v.codec_name } : {}),
-          alpha: tag(v?.tags, 'alpha_mode') === '1' || /^(yuva|rgba|bgra|argb|abgr|gbrap|ya)/.test(v?.pix_fmt ?? ''),
+          ...(draftH264 ? { draftH264: { color_primaries: v.color_primaries, color_transfer: v.color_transfer,
+            color_space: v.color_space, color_range: v.color_range } } : {}),
+          alpha,
         });
       } catch {
         done({});

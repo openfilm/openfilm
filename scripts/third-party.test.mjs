@@ -111,6 +111,17 @@ test('an included module absent from emitted maps still contributes its third-pa
   assert.match(result, /Upstream terms for the components/);
 });
 
+test('the desktop uses the BSD option only for the reviewed Forge release and license expression', t => {
+  const { pkg } = fixture(t);
+  const terms = '(BSD-3-Clause OR GPL-2.0)';
+  const check = (version, expression) => packageLicenses(root, [
+    pkg(version + expression.length, 'node-forge', { version, license: expression }, { LICENSE: license }),
+  ]);
+  assert.match(check('1.5.0', terms), /node-forge@1\.5\.0 \| BSD-3-Clause/);
+  assert.throws(() => check('1.5.1', terms), /Review license/);
+  assert.throws(() => check('1.5.0', 'GPL-2.0'), /Review license/);
+});
+
 test('missing terms, truncated text, unknown license and unreviewed copyleft change fail the build', (t) => {
   const { pkg } = fixture(t);
   const check = (name, props, files) => packageLicenses(root, [pkg(name, name, props, files)]);

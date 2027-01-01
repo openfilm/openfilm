@@ -1,7 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { accountOrg, maskedAgentEmail, missingActions, ownModelError, ownNetwork, switchOffer } from './agent-row.ts';
+import { accountOrg, maskedAgentEmail, missingActions, ownModelError, ownNetwork, switchOffer, welcomeAgentOrder } from './agent-row.ts';
 import { zhCN } from '../i18n/zh-CN.ts';
+
+test('welcome pins six assistants and leaves the rest in desktop order', () => {
+  const roster = ['cursor', 'deepseek', 'codex', 'kimi', 'byok', 'claude', 'copilot', 'openfilm', 'antigravity'] as const;
+  assert.deepEqual(roster.map(id => ({ id })).sort(welcomeAgentOrder).map(row => row.id),
+    ['openfilm', 'codex', 'claude', 'byok', 'antigravity', 'deepseek', 'cursor', 'kimi', 'copilot']);
+});
 
 test('an agent not found offers Locate and its installer, or its install page', () => {
   const host = { locate: true, install: true };

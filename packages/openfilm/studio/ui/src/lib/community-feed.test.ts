@@ -20,6 +20,20 @@ function studio(answer: (q: URLSearchParams) => { items: unknown[]; next: string
 
 beforeEach(() => forgetFeed());
 
+test('film and post indexes can finish in either order and have different page sizes', async () => {
+  const asked = studio(() => ({ items: [], next: null, total: 5 }));
+  heardTotals('posts', { posts: 4, head: 2 });
+  heardTotals('films', undefined);
+  assert.equal(pastHead('posts'), true);
+  heardTotals('films', { films: 5, head: 3 });
+  heardTotals('posts', { posts: 4, head: 2 });
+  await moreFilms();
+  assert.equal(asked[0]?.get('cursor'), '3');
+  heardTotals('posts', undefined);
+  assert.equal(pastHead('films'), true);
+  assert.equal(pastHead('posts'), false);
+});
+
 test('while the index carries them all nothing is read; past its head, the next films are, the newest on from the head', async () => {
   const asked = studio((q) => {
     const from = Number(q.get('cursor'));

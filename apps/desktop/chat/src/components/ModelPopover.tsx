@@ -16,7 +16,10 @@ import React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronRight, KeyRound, Settings } from 'lucide-react';
 import { keepFocus, Popover } from './Popover';
-import { useT } from '@/i18n';
+import { useT, useUiLocale } from '@/i18n';
+import { useFestival } from 'openfilm/studio-ui/components/festival/campaign.ts';
+import { deepSeekOffer } from '@/i18n/deepseek-offer';
+import { deepSeekModelOffer } from '../../../src/deepseek-offer.mjs';
 import { Tooltip } from '@/components/Tooltip';
 import { AgentIcon } from '@/components/AgentIcons';
 import { BrandLogo } from '@/components/BrandLogo';
@@ -204,6 +207,13 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
   };
   const openSettings = () => { setOpen(false); desktopBridge()?.openSettings?.('agents'); };
   const current = shown.find((a) => a.id === agent);
+  const festival = useFestival();
+  const copy = deepSeekOffer[useUiLocale() === 'zh-CN' ? 'zh-CN' : 'en'];
+  // Isolated service pickers can be embedded in media-generation and publishing forms.
+  // Keep the chat offer separate from the price of those actions.
+  const offerFor = (id: unknown) => isolated ? null : deepSeekModelOffer(festival, current, id);
+  const offer = offerFor(optionValue(options, prefs, 'model'));
+  const label = <span className="of-chat-offer">{copy.free}</span>;
   const choosing = side ? rows.find((o) => o.id === side) : undefined;
   const chosenValue = (o: Option) => (o.fixed ? o.options![0]!.value : optionValue(options, prefs, o.id));
   /* a fixed row's one value is already the one in use */
@@ -272,6 +282,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       {/* The model's maker for OpenFilm, then its name; the choices follow Settings' order and visibility. */}
       {rowChoices(agent, choosing, chosenValue(choosing)).map((choice) => {
         const selected = chosenValue(choosing) === choice.value;
+        const promoted = !choice.disabled && choosing.category === 'model' && offerFor(choice.value);
         return (
           <button key={String(choice.value)} type="button" onMouseDown={keepFocus}
             disabled={choice.disabled} title={choice.disabled ? t('composer.modelUnavailableInfo') : undefined}
@@ -282,6 +293,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
               </span>
             ) : null}
             <span className="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">{choice.name}</span>
+            {promoted ? label : null}
             {choice.disabled ? <span className="of-menu-hint">{t('composer.modelUnavailable')}</span> : null}
             {/* the tick on the one in use; its room kept on the others, so the menu keeps its width as it changes */}
             <Check aria-hidden className={selected ? undefined : 'invisible'} />
@@ -300,6 +312,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
       placement={placement}
       align={align}
       bare
+      shrinks={!compact}
       insideRefs={[sideRef]}
       trigger={
         <Tooltip label={t('composer.model')}>
@@ -308,13 +321,19 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
             className={triggerClassName ? `group max-w-full ${triggerClassName}` : 'group inline-flex min-h-8 max-w-full items-center rounded-xl px-2 py-1 text-left text-[12.5px] leading-4 font-medium transition hover:bg-[var(--bg-hover)]'}>
             {compact ? <>
               <ChatAgentIcon id={agent} size={15} />
-              <span>{(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}</span>
-              <ChevronDown size={14} aria-hidden />
-            </> : <span className="inline-flex min-w-0 items-center gap-1.5">
-              <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
-              <span className={triggerClassName ? 'truncate' : 'min-w-0 whitespace-normal [overflow-wrap:anywhere] text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
-                {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
+              <span className={offer ? 'of-chat-offer-model whitespace-nowrap' : undefined}>{(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}</span>
+              {offer ? label : null}
+              <ChevronDown size={14} className={offer ? 'shrink-0' : undefined} aria-hidden />
+            </> : /* always one line: what finds no room beside the name goes to a second line, which is not shown (the effort
+                first, then the offer); a name longer than the whole line ends in … */
+            <span data-model-line="" className={`flex h-[18px] min-w-0 flex-wrap content-start gap-x-1.5 overflow-hidden leading-[18px] ${triggerClassName ? '' : 'justify-end'}`}>
+              <span className="flex h-[18px] min-w-0 max-w-full items-center gap-1.5">
+                <span className={triggerClassName ? 'shrink-0' : 'shrink-0 text-[var(--text-muted)]'}><ChatAgentIcon id={agent} size={triggerClassName ? 14 : 13} /></span>
+                <span className={triggerClassName ? 'truncate' : 'truncate text-[var(--text-muted)] transition group-hover:text-[var(--text)]'}>
+                  {(ready(agent) && triggerModel) || (current ? nameOf(current) : t('composer.agentNone'))}
+                </span>
               </span>
+              {offer ? label : null}
               {ready(agent) && triggerEffort ? <span className="shrink-0 whitespace-nowrap text-[var(--text-muted)]">{triggerEffort}</span> : null}
             </span>}
             {!compact && triggerClassName ? <ChevronDown size={13} className="shrink-0" /> : null}
@@ -389,6 +408,7 @@ export function ModelPopover({ placement = 'bottom', align = 'start', agent: con
                   data-active={side === o.id ? '' : undefined} className="of-menu-item">
                   <span className="shrink-0">{rowLabel(o)}</span>
                   <span className="of-menu-hint min-w-0 flex-1 truncate text-right" title={value}>{value}</span>
+                  {offer && o.category === 'model' ? label : null}
                   <ChevronRight aria-hidden />
                 </button>
               </React.Fragment>;

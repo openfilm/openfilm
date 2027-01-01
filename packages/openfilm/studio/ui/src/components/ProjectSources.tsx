@@ -9,7 +9,6 @@ import { ArrowUp, ChevronDown, ChevronRight, Clapperboard, Clock3, FilePlus2, Fo
 import { api } from '@/api';
 import { useT } from '@/i18n';
 import { studioHost } from '@/lib/host';
-import { openPlugins } from '@/lib/plugins-window';
 import {
   SourceError, createSpeedMeter, fetchErrorKey, fetchPhaseKey, followFetch, formatBytes, formatSeconds, looksLikeRepoUrl, pathCrumbs,
   secondsLeft, sourcesApi,
@@ -17,6 +16,7 @@ import {
 } from '@/lib/project-sources';
 import { CardButton } from './Card';
 import { ConfirmDialog } from './ConfirmDialog';
+import { openExampleFilms } from './ProjectStarts';
 
 /** Both the sidebar and Projects open existing folders first and ask before starting a film in a plain folder. */
 export function useProjectImports({ onOpen, onError, setBusy }: {
@@ -99,7 +99,7 @@ export function NewProjectDialog({ onOpen, onClose }: { onOpen: (id: string) => 
   const options = [
     { id: 'new', icon: FilePlus2, title: t('projectBrowser.blankProject'), note: t('projects.newProjectNote'), run: blank },
     { id: 'example', icon: Clapperboard, title: t('desktopNavigation.startExample'), note: t('desktopNavigation.exampleNote'),
-      run: () => { onClose(); openPlugins({ line: 'examples' }); } },
+      run: () => { onClose(); openExampleFilms(); } },
     { id: 'import', icon: FolderOpen, title: t('projects.openFolderShort'), note: t('projects.openFolderNote'), run: () => imports.openFolder() },
     { id: 'github', icon: Github, title: t('projects.githubShort'), note: t('projects.githubNote'), run: imports.getFromGitHub },
   ];

@@ -569,3 +569,15 @@ export interface Board {
 }
 export const BoardContext = React.createContext<Board | null>(null);
 export const useBoard = () => React.useContext(BoardContext)!;
+
+/** The board and its dialogs stay mounted. A preview can finish loading and autoplay after they go behind. */
+export function usePauseHiddenMedia(root: React.RefObject<HTMLElement | null>, shown: boolean) {
+  React.useLayoutEffect(() => {
+    const box = root.current;
+    if (shown || !box) return;
+    box.querySelectorAll<HTMLMediaElement>('video,audio').forEach((media) => { if (!media.paused) media.pause(); });
+    const pause = (event: Event) => { if (event.target instanceof HTMLMediaElement) event.target.pause(); };
+    box.addEventListener('play', pause, true);
+    return () => box.removeEventListener('play', pause, true);
+  }, [root, shown]);
+}

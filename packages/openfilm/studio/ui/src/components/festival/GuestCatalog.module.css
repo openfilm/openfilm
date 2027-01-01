@@ -1,0 +1,13 @@
+.catalog {
+  margin:auto; padding:0; width:min(1280px,96vw); height:93dvh; overflow:hidden;
+  color:var(--text); background:var(--bg-panel); border:1px solid var(--border);
+  border-radius:20px; box-shadow:0 30px 90px #0005;
+}
+.catalog[open] { display:flex; flex-direction:column; }
+.catalog::backdrop { background:#04060a99; backdrop-filter:blur(6px); }
+.index { overflow:auto; padding:clamp(16px,3vw,40px); }
+.bar { display:flex; align-items:center; flex:none; height:50px; gap:10px; padding:0 18px; font-size:14px; border-bottom:1px solid var(--border); }
+.bar button { color:var(--text-muted); }
+.bar button:enabled:hover { color:var(--text); }
+.bar button:last-child { margin-left:auto; padding:7px; border-radius:50%; }
+.bar button:last-child:hover { background:var(--bg-hover); }

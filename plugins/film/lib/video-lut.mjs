@@ -333,12 +333,12 @@ function paint(v, lut, side, source) {
 
 /** @type {HTMLCanvasElement | undefined} where a still is laid out at the size it is drawn at, turned as its file says */
 let laid;
-/** @type {Map<HTMLImageElement, { texture: WebGLTexture, source: string, w: number, h: number }>} stills kept on the chip as laid out, while their color
+/** @type {Map<HTMLImageElement, { texture: WebGLTexture, source: ReturnType<typeof decodedPicture>, w: number, h: number }>} stills kept on the chip as laid out, while their color
     moves: each is drawn again for every picture, and laying it out is most of the work */
 const stills = new Map();
 const STILLS_KEPT = 3;
 /** A still through `lut`, `side` pixels on its long side at most, in the shared canvas (see paint). @param {HTMLImageElement} img @param {Lut} lut @param {number} side */
-function paintStill(img, lut, side) {
+function paintStill(img, lut, side, source = decodedPicture(img, 0)) {
   const at = context();
   if (!at || at.gl.isContextLost()) return null;
   const { gl, canvas } = at;
@@ -347,7 +347,7 @@ function paintStill(img, lut, side) {
   const w = Math.max(1, Math.round(own.w * fit)), h = Math.max(1, Math.round(own.h * fit));
   if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
   gl.viewport(0, 0, w, h);
-  const source = img.currentSrc || img.src, kept = stills.get(img), again = kept?.source === source && kept.w === w && kept.h === h;
+  const kept = stills.get(img), again = source && kept?.source === source && kept.w === w && kept.h === h;
   if (kept && !again) dropStill(img);
   const texture = again ? kept.texture : gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
@@ -398,7 +398,7 @@ function copyTo(own, canvas, v) {
   }
 }
 
-/** @type {WeakMap<object, {source:ReturnType<typeof stamp> | string, lut:Lut, split:number|null, side:number}>} */
+/** @type {WeakMap<object, {source:ReturnType<typeof stamp>, lut:Lut, split:number|null, side:number}>} */
 const rendered = new WeakMap();
 /** Whether two LUTs draw the same. @param {Lut} a @param {Lut} b */
 const sameLut = (a, b) => a.data === b.data && (a.places?.key ?? '') === (b.places?.key ?? '') && (a.over?.data ?? null) === (b.over?.data ?? null) && (a.over ? a.k === b.k : true);
@@ -448,10 +448,10 @@ export function drawVideoLut(c, lut, side = LIVE_SIDE) {
 export function drawPictureLut(c, lut, side, shown = true) {
   const img = c.el;
   if (!img.complete || !img.naturalWidth) return false;
-  const source = img.currentSrc || img.src, last = rendered.get(c);
+  const source = decodedPicture(img, 0), last = rendered.get(c);
   let own = canvases.get(c);
-  if (!own || last?.source !== source || !sameLut(last.lut, lut) || last.split !== split || last.side !== side) {
-    const canvas = paintStill(img, lut, side);
+  if (!own || !source || last?.source !== source || !sameLut(last.lut, lut) || last.split !== split || last.side !== side) {
+    const canvas = paintStill(img, lut, side, source);
     if (!canvas) return false;
     own ??= canvasOf(c);
     copyTo(own, finished(canvas, lut), img);
@@ -491,7 +491,7 @@ export function gradeForEffects(c, lut) {
     lut, split, revision: ++revision,
     capture(/** @type {number} */ side, /** @type {ReturnType<typeof stamp> | undefined} */ picture = undefined) {
       const el = c.el, still = el instanceof HTMLImageElement;
-      const drawn = still ? paintStill(el, input.lut, side) : paint(el, input.lut, side, picture === undefined ? stamp(el) : picture);
+      const drawn = still ? paintStill(el, input.lut, side, picture) : paint(el, input.lut, side, picture === undefined ? stamp(el) : picture);
       if (!drawn) return null;
       const canvas = finished(drawn, input.lut);
       /* a still may be clear in places: its colors there are kept as they are */

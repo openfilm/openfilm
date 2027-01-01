@@ -426,7 +426,7 @@ test("OpenFilm's own skills: in order, each listed after the system prompt, prin
   const core = coreSkills();
   assert.deepEqual(core.map((s) => s.uid), ['openfilm/film', 'openfilm/cut', 'openfilm/media', 'openfilm/canvas', 'openfilm/sound', 'openfilm/browser', 'openfilm/blender', 'openfilm/davinci-resolve', 'openfilm/jianying',
     'openfilm/box', 'openfilm/asana', 'openfilm/shopify', 'openfilm/baidu-netdisk', 'openfilm/iqiyihao', 'openfilm/wecom',
-    'openfilm/unreal-engine', 'openfilm/unity', 'openfilm/houdini', 'openfilm/godot', 'openfilm/after-effects', 'openfilm/premiere-pro', 'openfilm/capcut', 'openfilm/computer'], 'in the order they are listed');
+    'openfilm/unreal-engine', 'openfilm/unity', 'openfilm/houdini', 'openfilm/godot', 'openfilm/after-effects', 'openfilm/premiere-pro', 'openfilm/capcut', 'openfilm/computer', 'openfilm/libtv'], 'in the order they are listed');
   for (const s of core) {
     assert.ok(s.shown?.title['zh-CN'] && s.shown.summary.en, `${s.name} has a title and a summary for people`);
     const name = `- \`${s.uid}\`${s.requires ? ` (after ${s.requires.map((n) => `\`openfilm/${n}\``).join(', ')})` : ''}: ${s.description}`;

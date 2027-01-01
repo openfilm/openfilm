@@ -114,8 +114,8 @@ export interface HostConnector {
   open?: true;
   /** an app's own server on this computer, answering while the app is open (Figma's) */
   here?: true;
-  /** with `error`, what kind it is: the service would not let OpenFilm sign in, or the app here does not answer */
-  turnedAway?: true; away?: true;
+  /** With `error`: registration refused, local app offline, or HTTP 5xx during remote initialization. */
+  turnedAway?: true; away?: true; unavailableStatus?: number;
 }
 
 /** One value a connector asks the person for (openfilm/user-config): its words in each language, where to get it. */
@@ -125,7 +125,7 @@ export interface HostConnectorAsk {
 
 /** What connecting a connector came to: a key it needs (`needsKey`, with what it asks) is asked of the person on its page. */
 export type HostConnectResult = { ok: true }
-  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; turnedAway?: true; away?: true; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
+  | { ok: false; error: string; cancelled?: boolean; download?: string; refused?: true; turnedAway?: true; away?: true; unavailableStatus?: number; needsKey?: true; title?: string; asks?: HostConnectorAsk[] };
 
 /**
  * One the desktop app read before adding it to the person's own (apps/desktop/src/skills-ipc.mjs), from an address or
@@ -148,7 +148,7 @@ export interface NamedSkill { name: string; description: string; title?: string 
  * A new conversation's first message: what it says, the skills named in it (the pills of its text), the things it points
  * at, and the files and folders of this computer it brings, each by its path (these after its words, as pills).
  */
-export interface FirstMessage { text: string; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
+export interface FirstMessage { text: string; freeOnly?: true; skills?: NamedSkill[]; refs?: Reference[]; paths?: string[] }
 
 /** What is written in the app's composer (`composer`): as a conversation is sent it, and its words alone. */
 export interface HostDraft { text: string; words: string; skills: NamedSkill[]; refs?: Reference[] | undefined }
@@ -360,6 +360,8 @@ export interface StudioHost {
   projectChanged?: (project: HostProject) => void;
   /** The workspace the app's conversation is looking at, with the editors available in this project. */
   workbenchChanged?: (state: HostWorkbench) => void;
+  /** A workbench tab was explicitly closed. Switching editors or moving a tab to another window keeps it open. */
+  workbenchClosed?: (name: string) => void;
   /**
    * The window has no title bar of its own: Studio's top bar is where the window is dragged, and `inset` pixels at its
    * left (macOS) and `insetRight` at its right (Windows) are left free for the window's controls, in the page's px.
@@ -409,11 +411,20 @@ export interface StudioHost {
    * buttons and its menus are those of a project's conversation.
    */
   composer?: React.ComponentType<HostComposerProps>;
+  /** An explicit account-checked choice for new conversations. Does not send a message. */
+  chooseFestivalChat?: () => boolean;
+  /** The desktop protects free turns before returning an offer to display. */
+  festivalStatus?: () => Promise<{ enabled: boolean; now: number; startsAt: number | null; freeChat: boolean; sale: boolean } | null>;
   /**
-   * The app shows someone new round as it first opens (lib/first-time), with the agent its chat works with read and
-   * chosen there. Without this nothing of the kind is shown.
+   * The app shows someone new round as it first opens (lib/first-time). The guide can choose the chat's
+   * agent. Without this nothing of the kind is shown. `window` fits the main window to the guide and
+   * restores it when the guide closes. The desktop resolves when the page is at its final size,
+   * even if the native window is still expanding around it.
+   *
+   * `seen`: the version of the guide the app was told was gone through (0: none), and `saw` tells it. The app keeps it,
+   * as the page's own storage starts empty at another address (lib/first-time).
    */
-  firstTime?: { agent: () => HostAgentId; pick: (id: HostAgentId) => void };
+  firstTime?: { pick: (id: HostAgentId) => void; seen?: number; saw?: (version: number) => void; window?: (small: boolean, guide?: HTMLElement | null) => void | Promise<void> };
   /**
    * The desktop composer's model picker and the options to use for the next canvas writing request; and `menu`, the
    * chat's agents and their models read for a menu Studio draws (Settings › Services › Translation): `read` for a
@@ -714,6 +725,8 @@ export interface HostAsk {
 export interface HostUpdateState {
   status: 'off' | 'idle' | 'checking' | 'current' | 'available' | 'downloading' | 'staging' | 'ready' | 'installing' | 'error';
   version: string;
+  /** Whether the running version is a beta, independent of the channel chosen for future updates. */
+  isBetaBuild: boolean;
   channel: 'stable' | 'beta';
   availableVersion: string | null;
   progress: number;
@@ -904,7 +917,7 @@ export type StudioCommand =
   /* the shell's, to the workbenches: one of Studio's own things the chat points at (null: none) */
   | { type: 'highlight'; ref: StudioRef | null }
   /* the app's chat sends the person to Settings (an agent to set up) */
-  | { type: 'settings'; section?: 'agents' | 'providers' }
+  | { type: 'settings'; section?: 'agents' | 'providers' | 'account' }
   /* the app's chat shows the plugins' window (the installed, Discover, or a skill's page) or the projects window's
      examples (an example's page); none: the examples */
   | { type: 'show-examples'; open?: CommunityItem };

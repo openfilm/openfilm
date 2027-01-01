@@ -261,7 +261,8 @@ async function makePlayback(dir, render, onProgress) {
    * the last `/` in the playlist's path, and names each size in the master by its path from there. With Windows paths
    * (`\`) the init pieces went to ffmpeg's own folder, never shared, and the master said `v0\index.m3u8`.
    */
-  args.push('-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments', '-hls_segment_type', 'fmp4',
+  /* nor does it say what the render says of itself: a film brought in may name where it was filmed */
+  args.push('-map_metadata', '-1', '-f', 'hls', '-hls_time', '4', '-hls_playlist_type', 'vod', '-hls_flags', 'independent_segments', '-hls_segment_type', 'fmp4',
     '-hls_fmp4_init_filename', 'init.mp4', '-hls_segment_filename', 'v%v/seg_%05d.m4s', '-master_pl_name', 'master.m3u8',
     '-var_stream_map', rungs.map((_, i) => (info.sound ? `v:${i},a:${i}` : `v:${i}`)).join(' '), 'v%v/index.m3u8');
   await run('ffmpeg', args, {
@@ -274,7 +275,7 @@ async function makePlayback(dir, render, onProgress) {
   /* a few seconds for its card: from a fifth of the way in, no sound, small */
   const from = seconds > 10 ? Math.round(seconds * 0.2 * 10) / 10 : 0;
   await run('ffmpeg', ['-v', 'error', '-y', '-ss', String(from), '-t', '6', '-i', render, '-an', '-vf', 'scale=-2:360:flags=bicubic,fps=30,format=yuv420p',
-    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-movflags', '+faststart', join(dir, 'preview.mp4')]);
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '28', '-map_metadata', '-1', '-movflags', '+faststart', join(dir, 'preview.mp4')]);
   onProgress(0.95);
   /* its frames in one picture: every `step` seconds, at most MAX_FRAMES */
   const step = Math.max(1, Math.ceil(seconds / MAX_FRAMES));

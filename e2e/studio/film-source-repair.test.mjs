@@ -6,9 +6,11 @@ import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { filmHtml, readFilmFile } from '../../plugins/film/lib/film-doc.mjs';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
+import { wav } from '../../packages/openfilm/studio/server/providers/common.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 
-test('Publish reviews the selected dependencies, repairs the film and keeps video-only consent separate (#816)', { timeout: 60_000 }, async () => {
+async function withPublish(run) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-repair-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS'].map(k => 'OPENFILM_' + k);
   const saved = new Map(names.map(k => [k, process.env[k]]));
@@ -16,6 +18,43 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
   let studio, browser;
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Test');
+    await signedInStudio(scratch, saved);
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
+    browser = await chromium.launch({ headless: true });
+    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
+    page.setDefaultTimeout(9000);
+    await page.addInitScript(() => {
+      localStorage.setItem('openfilm.language', 'en');
+      window.openfilmHost = { version: 1, onCommand: send => { window.studioCommand = send; } };
+    });
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'mika' } } }));
+    await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works: [] } }));
+    await page.route('**/api/examples', r => r.fulfill({ json: { examples: [] } }));
+    const errors = [];
+    page.on('pageerror', e => errors.push(e.message));
+    await signedInDesktop(page);
+    const openPublish = async folder => {
+      const project = await openProject(folder);
+      await page.goto(studio.origin + '/projects/' + project.id + '?key=' + studio.key);
+      await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
+      await page.evaluate(id => window.studioCommand({ type: 'show-examples', open: { kind: 'community', tab: 'film-publish:' + id } }), project.id);
+      const form = page.locator('[data-film-publish]');
+      const repair = form.locator('[data-film-repair]');
+      await repair.waitFor();
+      return { form, repair };
+    };
+    await run({ root, scratch, page, openPublish });
+    assert.deepEqual(errors, []);
+  } finally {
+    await browser?.close();
+    await studio?.close();
+    for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+test('Publish reviews the selected dependencies, repairs the film and keeps video-only consent separate (#816)', { timeout: 60_000 }, () =>
+  withPublish(async ({ root, scratch, page, openPublish }) => {
     const bundle = join(scratch, 'bundle');
     const name = '宋体-山水有弧度.html';
     const src = '../../' + name;
@@ -27,18 +66,6 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     await writeFile(join(bundle, name), '<link rel="stylesheet" href="look.css"><body><script>window.film={duration:2,frame(){}}</script>');
     await writeFile(join(bundle, 'look.css'), 'body {background:#369}');
     await writeFile(join(bundle, 'personal.png'), 'not used');
-    const project = await openProject(root);
-    studio = await startStudio({ port: 0, openBrowser: () => {} });
-    browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1360, height: 900 }, reducedMotion: 'reduce' });
-    page.setDefaultTimeout(9000);
-    await page.addInitScript(() => {
-      localStorage.setItem('openfilm.language', 'en');
-      window.openfilmHost = { version: 1, onCommand: send => { window.studioCommand = send; } };
-    });
-    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'mika' } } }));
-    await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works: [] } }));
-    await page.route('**/api/examples', r => r.fulfill({ json: { examples: [] } }));
     let available = false, used = false;
     await page.route('**/projects/*/community', async r => {
       const response = await r.fetch();
@@ -72,14 +99,7 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
       }
       await route.continue();
     });
-    const errors = [];
-    page.on('pageerror', e => errors.push(e.message));
-    await page.goto(studio.origin + '/projects/' + project.id + '?key=' + studio.key);
-    await page.waitForFunction(() => window.studioCommand && document.querySelector('[data-timeline]'));
-    await page.evaluate(id => window.studioCommand({ type: 'show-examples', open: { kind: 'community', tab: 'film-publish:' + id } }), project.id);
-    const form = page.locator('[data-film-publish]');
-    const repair = form.locator('[data-film-repair]');
-    await repair.waitFor();
+    const { form, repair } = await openPublish(root);
     await form.locator('[data-film-field="about"] textarea').fill('A sample description for this film');
     const agree = form.locator('aside input[type="checkbox"]');
     await agree.check();
@@ -124,11 +144,36 @@ test('Publish reviews the selected dependencies, repairs the film and keeps vide
     await assert.rejects(readFile(join(root, next, '..', 'personal.png')), { code: 'ENOENT' });
     await form.locator('[data-film-check="remix"][data-state="ok"]').waitFor();
     assert.equal(changed, true);
-    assert.deepEqual(errors, []);
-  } finally {
-    await browser?.close();
-    await studio?.close();
-    for (const [k, v] of saved) if (v === undefined) delete process.env[k]; else process.env[k] = v;
-    await rm(scratch, { recursive: true, force: true });
-  }
-});
+  }));
+
+test('Collect into project keeps a sound effect inside the timeline being shared', { timeout: 60_000 }, () =>
+  withPublish(async ({ root, page, openPublish }) => {
+    const timeline = join(root, 'timelines', 'Cut');
+    await mkdir(timeline, { recursive: true });
+    await writeFile(join(root, 'film.html'), filmHtml({ tracks: [] }));
+    await openProject(root);
+    const name = 'Camera Click 01.wav';
+    const src = '../../assets/音效库/【拟声】/相机/' + name;
+    const film = join(timeline, 'film.html');
+    await writeFile(film, filmHtml({ tracks: [{ clips: [{ id: 'click', src, time: [0, 1] }] }] }));
+    const clip = async () => readFilmFile(await readFile(film, 'utf8')).value.tracks[0].clips[0];
+    const before = await clip();
+    const { form, repair } = await openPublish(timeline);
+    assert.ok((await form.locator('[data-film-problem]').innerText()).includes(src));
+    const chooser = page.waitForEvent('filechooser');
+    await repair.getByRole('button', { name: 'Collect into project' }).click();
+    const buffer = Buffer.from(wav(Buffer.alloc(16000), 8000));
+    await (await chooser).setFiles({ name, mimeType: 'audio/wav', buffer });
+    await repair.getByText(name, { exact: true }).waitFor();
+    assert.deepEqual(await clip(), before);
+    const updated = page.waitForResponse('**/community/repair');
+    await repair.locator('[data-film-repair-confirm]').click();
+    const response = await updated;
+    assert.equal(response.status(), 200, await response.text());
+    await form.locator('[data-film-check="remix"][data-state="ok"]').waitFor();
+    await repair.waitFor({ state: 'hidden' });
+    const path = 'assets/collected/' + name;
+    assert.deepEqual(await clip(), { ...before, src: path });
+    assert.deepEqual(await readFile(join(timeline, path)), buffer);
+    await assert.rejects(readFile(join(root, path)), { code: 'ENOENT' });
+  }));

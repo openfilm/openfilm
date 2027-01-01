@@ -18,7 +18,7 @@ const among = (list, most, right) => (Array.isArray(list) ? list : []).filter(ri
 
 /**
  * @param {any} message as the page sent it
- * @returns {{ text: string; skills?: { name: string; description: string; title?: string }[]; refs?: Record<string, unknown>[]; paths?: string[] } | null} null when it says nothing
+ * @returns {{ text: string; freeOnly?: true; skills?: { name: string; description: string; title?: string }[]; refs?: Record<string, unknown>[]; paths?: string[] } | null} null when it says nothing
  */
 export function firstMessageOf(message) {
   const text = typeof message?.text === 'string' ? message.text.slice(0, TEXT_MAX) : '';
@@ -27,5 +27,5 @@ export function firstMessageOf(message) {
     .map(({ name, description, title }) => ({ name, description: typeof description === 'string' ? description : '', ...(typeof title === 'string' && title ? { title } : {}) }));
   const refs = among(message.refs, REFS_MAX, isReference);
   const paths = among(message.paths, REFS_MAX, (path) => typeof path === 'string' && isAbsolute(path));
-  return { text, ...(skills.length ? { skills } : {}), ...(refs.length ? { refs } : {}), ...(paths.length ? { paths } : {}) };
+  return { text, ...(message.freeOnly === true ? { freeOnly: true } : {}), ...(skills.length ? { skills } : {}), ...(refs.length ? { refs } : {}), ...(paths.length ? { paths } : {}) };
 }

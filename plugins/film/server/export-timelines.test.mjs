@@ -126,6 +126,29 @@ test('several timelines as one FCPXML event: a project each, the one played a co
   assert.equal(xml.match(/<asset id="[^"]+" name="shot\.mp4"/g)?.length, 1);
 });
 
+for (const format of ['xml', 'fcpxml']) {
+  test(`${format}: timelines whose names give the same filename keep both subtitle files`, ffmpeg, async () => {
+    const cuts = ['Cut: A', 'Cut / A'].map((name, i) => {
+      const id = `cut-${i}`, folder = `timelines/${id}`, path = join(root, folder);
+      mkdirSync(path, { recursive: true });
+      writeFileSync(join(path, 'film.html'), filmHtml({ stage: { w: 320, h: 180 }, tracks: [
+        { clips: [{ src: '../../assets/shot.mp4', id: 'shot', time: [0, 1] }] },
+        { clips: [], captions: { kind: 'captions', src: 'words.vtt' } },
+      ] }));
+      writeFileSync(join(path, 'words.vtt'), `WEBVTT\n\n00:00.000 --> 00:00.900\n${name}\n`);
+      return { id, folder, path, name };
+    });
+    const exports = createExports();
+    const [job] = exports.startAll(timelines()[0], { jobs: [{ kind: 'nle', format, fps: 25, timelines: cuts.map((t) => t.id) }] },
+      { timelines: [...timelines(), ...cuts], name: 'Whole' });
+    const done = await until(exports, job.id);
+    assert.equal(done.status, 'done', done.error);
+    const read = (name) => readFileSync(join(dirname(done.out), name), 'utf8');
+    assert.equal(read('Whole - Cut A.srt'), '1\n00:00:00,000 --> 00:00:00,900\nCut: A\n');
+    assert.equal(read('Whole - Cut A 2.srt'), '1\n00:00:00,000 --> 00:00:00,900\nCut / A\n');
+  });
+}
+
 test('several timelines as one draft: each in Timelines/, listed, one media library', ffmpeg, async () => {
   const drafts = join(scratch, 'Drafts');
   mkdirSync(drafts, { recursive: true });

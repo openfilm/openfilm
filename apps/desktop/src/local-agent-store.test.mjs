@@ -51,6 +51,23 @@ async function harness(t) {
   };
 }
 
+test('new chats follow the first ready local agent until one is picked', async () => {
+  const { currentAgent, useLocalAgents } = await import(`../chat/src/state/local-agent-store.ts?test=${serial++}`);
+  useLocalAgents.getState().hydrate();
+  const { picked } = useLocalAgents.getState();
+  assert.equal(picked, null);
+  const agent = (id, changes = {}) => ({ id, name: id, shown: true, status: 'ready', ...changes });
+  const automatic = (...local) => currentAgent({ picked, roster: [agent('openfilm'), ...local] });
+  assert.equal(automatic(agent('codex'), agent('claude')), 'codex');
+  assert.equal(automatic(agent('codex', { status: 'sign-in' }), agent('claude')), 'claude');
+  assert.equal(automatic(agent('claude', { shown: false }), agent('cursor', { problem: 'bad path' }), agent('byok')), 'byok');
+  assert.equal(automatic(agent('codex', { status: 'checking' }), agent('byok', { status: 'key' })), 'openfilm');
+  assert.equal(automatic(), 'openfilm');
+  assert.equal(currentAgent({ picked, roster: [agent('codex', { status: 'missing' })] }), 'openfilm');
+  assert.equal(currentAgent({ picked, roster: [agent('openfilm', { shown: false }), agent('codex', { status: 'sign-in' })] }), 'codex');
+  assert.equal(currentAgent({ picked: 'claude', roster: [agent('codex'), agent('claude')] }), 'claude');
+});
+
 test("the agent picked stays the chat's while it is held up on its own side; signed out, switched off or not found, the first ready one is used", async () => {
   const { currentAgent } = await import(`../chat/src/state/local-agent-store.ts?test=${serial++}`);
   const roster = (status) => [{ id: 'codex', name: 'Codex', shown: true, status: 'ready' }, { id: 'openfilm', name: 'OpenFilm', shown: true, status }];
