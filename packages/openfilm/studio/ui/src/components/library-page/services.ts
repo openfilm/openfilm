@@ -12,6 +12,7 @@ import { isConnector, isInstalled, setPluginOn, usePlugins, type Plugin } from '
 import { connectorIdOf, pluginOfSkill } from '@/lib/project-plugins';
 import { seenSkills, sourcesApi, watchSkills, type SkillEntry } from '@/lib/project-sources';
 import { connectConnector } from '../library/ConnectorPanel';
+import { connectorFailure } from '../library/ConnectorFailure';
 import { usePluginWords, useSkillWords } from '../PluginWords';
 import { useDesk } from './desk';
 import { fillIn, listed, spaced } from './words';
@@ -89,7 +90,7 @@ export function useJoining(service: Service, state: HostConnector | undefined): 
   return {
     joined: inUse(service, state) && !state?.expired && (command || Boolean(state?.connected)), waits, busy,
     wrong: waits || state?.connected || !state?.error ? ''
-      : fillIn(t(state.away ? 'assetDrawer.connectorAway' : state.turnedAway ? 'assetDrawer.connectorTurnedAway' : 'assetDrawer.connectorFailed'), { name: title, why: state.error }),
+      : connectorFailure(t, title, state),
     connect: () => doing(async () => {
       if (skill) { if (skill.off) await sourcesApi.setSkillOn(skill.uid, true); } else if (!isInstalled(plugin) || !plugin.on) await setPluginOn(plugin.id, true);
       if (command) { await bySkill(said('libraryPage.conSetUp')); return; }

@@ -24,7 +24,7 @@
 .tools [data-row-text] > div:first-child > div > span:first-child {
   font-size: var(--tool-type);
   line-height: 21px;
-  font-weight: 550;
+  font-weight: 600;
   letter-spacing: normal;
 }
 .tools [data-row-text] p { margin: 2px 0 0; font-size: var(--tool-secondary); line-height: 19px; color: var(--text-muted); }

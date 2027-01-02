@@ -3,11 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import vm from 'node:vm';
 import ts from 'typescript';
+import { macInset, overlayButtons, windowsInset } from './titlebar.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from '../../../packages/openfilm/studio/ui/src/lib/workspaces.ts';
 import { parseLink } from '../../../packages/openfilm/studio/ui/src/lib/links.ts';
+import { buildTold } from '../../../packages/openfilm/studio/ui/src/lib/fresh-page.ts';
 import { fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart } from '../../../packages/openfilm/studio/ui/src/lib/references.ts';
 
 const bridgeSource = readFileSync(new URL('../shell/bridge.ts', import.meta.url), 'utf8');
+const initialTheme = readFileSync(new URL('../shell/index.html', import.meta.url), 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
 const apiSource = readFileSync(new URL('../../../packages/openfilm/studio/ui/src/api.ts', import.meta.url), 'utf8');
 
 // Run the real bridge and API together; only their native, DOM and network boundaries are replaced.
@@ -15,7 +18,7 @@ function loadSource(context, source) {
   const js = ts.transpileModule(source.replace(/^import .*;\n/gm, ''), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
   vm.runInContext(js.replace(/^export /gm, '').replace(/^\{\s*\};?$/gm, ''), context);
 }
-function harness(pathname = '/projects/a') {
+function harness(pathname = '/projects/a', { saved = null, dark = false } = {}) {
   const requests = [], sockets = [], timers = [], themes = [];
   let themeObserver;
   const parts = { now: null, told: [], asked: [] };
@@ -35,6 +38,8 @@ function harness(pathname = '/projects/a') {
   const context = vm.createContext({
     window: { openfilmNative: native, addEventListener: (name, listener) => events.set(name, listener) },
     location,
+    localStorage: { getItem: (key) => key === 'openfilm.theme' ? saved : null },
+    matchMedia: (query) => ({ matches: query === '(prefers-color-scheme: dark)' && dark }),
     history: Object.fromEntries(['pushState', 'replaceState'].map((method) => [method, (_state, _title, url) => { location.pathname = url; }])),
     document: { documentElement: element(), getElementById: () => column, createElement: element, head: { append() {} } },
     MutationObserver: class {
@@ -49,11 +54,14 @@ function harness(pathname = '/projects/a') {
     setTimeout: (fn) => { timers.push(fn); return timers.length; },
     clearTimeout: (id) => { timers[id - 1] = null; },
     innerWidth: 1280,
+    macInset, overlayButtons, windowsInset,
     DESKTOP_TITLEBAR_HEIGHT,
     workspaceChatWidth,
     parseLink, fileAroundPart, linkIntoPart, referenceId, referenceIntoPart, referenceOutOfPart,
     /* Studio's record of a project's parts (lib/part-tabs), which the bridge reads and tells: none until a test lists some */
     partTabs: { get: () => parts.now, subscribe: (listener) => { parts.told.push(listener); return () => {}; } }, setRunningTurns() {}, showPart: (id) => { parts.asked.push(id); }, setPartAim() {}, answerPartTabs: () => () => {},
+    /* what a window that loads itself anew is told of it (lib/fresh-page): the real one, nothing asks it here */
+    buildTold,
     /* the projects page's word that a project was renamed (lib/projects-page): no other list here to tell */
     notifyProjectRenamed() {},
     addEventListener: (name, listener) => events.set(name, listener),
@@ -62,6 +70,7 @@ function harness(pathname = '/projects/a') {
       requests.push({ url, init, respond: (body, status = 200) => resolve({ ok: status < 400, status, json: async () => body }) });
     }),
   });
+  vm.runInContext(initialTheme, context);
   loadSource(context, bridgeSource);
   context.studioHost = context.window.openfilmHost;
   loadSource(context, apiSource);
@@ -72,7 +81,7 @@ function harness(pathname = '/projects/a') {
   bridge.onProject((project) => changed.push({ ...project }));
   return {
     api, bridge, native, requests, changed, sockets, column, host: context.window.openfilmHost, panel: context.window.openfilmHost.panel, notifications: context.window.openfilmHost.notifications,
-    themes, showTheme: (themeMode, theme) => {
+    themes, initialColor: context.document.documentElement.dataset.theme, showTheme: (themeMode, theme) => {
       Object.assign(context.document.documentElement.dataset, { themeMode, theme });
       themeObserver();
     },
@@ -548,6 +557,18 @@ test('a page opened on a timeline (reloaded there, the app reopened on it): the 
   h.sockets.at(-1).emit({ type: 'project', parent, project: { ...vertical, path: parent.path + '/timelines/Vertical' } });
   assert.deepEqual(h.changed.at(-1), shown(parent));
   assert.equal(h.bridge.shownPart(), 'timelines/Vertical/');
+});
+
+test('the first paint follows the system without locking Electron to its current color', () => {
+  for (const [saved, dark, mode, color] of [
+    [null, false, 'system', 'light'], [null, true, 'system', 'dark'],
+    ['system', true, 'system', 'dark'], ['invalid', false, 'system', 'light'],
+    ['light', true, 'light', 'light'], ['dark', false, 'dark', 'dark'],
+  ]) {
+    const h = harness('/', { saved, dark });
+    assert.equal(h.initialColor, color);
+    assert.deepEqual(h.themes, [mode]);
+  }
 });
 
 test('switching to System reaches Electron even when the current colour stays dark', () => {

@@ -1,9 +1,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { hiddenItemsOf, libraryCategoriesOf, packNamesOf, prefsOf, writePrefs } from './prefs.mjs';
+import { hiddenItemsOf, libraryCategoriesOf, packNamesOf, prefsOf, readPrefs, writePrefs } from './prefs.mjs';
 
 test('the version whose notes were last shown: a version, else none', () => {
   assert.equal(prefsOf(null).seenVersion, null, 'a new install has none');
@@ -79,4 +80,80 @@ test('the library\'s categories are kept in shape: names once each, nothing else
   assert.equal(libraryCategoriesOf(['text']), null);
   /* a plugin's tab is named by the plugin's id: OpenFilm's own, or one someone made (owner/name) */
   assert.deepEqual(libraryCategoriesOf({ order: ['captions', 'river/notes', 'a/b/c', '../x'], off: ['river/notes'] }), { order: ['captions', 'river/notes'], off: ['river/notes'] });
+});
+
+
+test('a preferences file that cannot be read is not written over with defaults', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'of-prefs-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = home;
+  try {
+    const at = join(home, 'prefs.json');
+    const original = { proxies: { on: false, height: 1080 }, autoVersions: true, filesStay: true,
+      keys: { scheme: 'custom1', custom: { custom1: { base: 'fcp', keys: { split: ['shift+s'] } } } }, theme: 'dark' };
+    writeFileSync(at, JSON.stringify(original));
+    const read = fs.readFileSync;
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      if (String(file) === at) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.throws(() => writePrefs({ proxies: { on: true } }), (e) => e.code === 'EBUSY');
+    assert.deepEqual(JSON.parse(read(at, 'utf8')), original);
+  } finally {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+  }
+});
+
+test('a preferences write whose read fails once does not rebuild from defaults on the next read', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'of-prefs-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = home;
+  try {
+    const at = join(home, 'prefs.json');
+    const original = { proxies: { on: false, height: 1080 }, autoVersions: true, filesStay: true, theme: 'dark' };
+    writeFileSync(at, JSON.stringify(original));
+    const read = fs.readFileSync;
+    let calls = 0;
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      if (String(file) === at && calls++ === 0) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.throws(() => writePrefs({ proxies: { on: true } }), (e) => e.code === 'EBUSY');
+    assert.deepEqual(JSON.parse(read(at, 'utf8')), original, 'the failed write changed nothing');
+    /* the next read succeeds: the previous defaults from the failed read must not survive in the result */
+    const next = writePrefs({ proxies: { on: true } });
+    assert.equal(next.autoVersions, true);
+    assert.equal(next.filesStay, true);
+    assert.equal(next.proxies.height, 1080);
+    assert.equal(next.proxies.on, true);
+    const stored = JSON.parse(read(at, 'utf8'));
+    assert.equal(stored.autoVersions, true);
+    assert.equal(stored.filesStay, true);
+    assert.equal(stored.theme, 'dark');
+    assert.deepEqual(stored.proxies, { on: true, height: 1080 });
+  } finally {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+  }
+});
+
+test('changing a preference goes on after a truncated file, which is kept for recovery', (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'of-damaged-prefs-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = home;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    fs.rmSync(home, { recursive: true, force: true });
+  });
+  const at = join(home, 'prefs.json');
+  const damaged = '{"theme":"dark","proxies":';
+  writeFileSync(at, damaged);
+  writePrefs({ autoVersions: true });
+  assert.equal(readPrefs().autoVersions, true);
+  const aside = fs.readdirSync(home).filter((name) => name.startsWith('prefs.json.damaged-'));
+  assert.equal(aside.length, 1);
+  assert.equal(readFileSync(join(home, aside[0]), 'utf8'), damaged);
 });

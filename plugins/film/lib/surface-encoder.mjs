@@ -3,9 +3,10 @@
 // from a few lossless reference pictures used to check the actual output.
 import { acquireNvencSlot, mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { ffmpeg, kill } from 'openfilm/kernel/media-tools';
+import { readAvcSps } from './avc-samples.mjs';
 import { encoderWait } from './encoder-wait.mjs';
 import { ffmpegRate } from './rate.mjs';
-import { backgroundWindows } from './surface-video.mjs';
+import { backgroundWindows, MIN_BACKGROUND_FRAMES } from './surface-video.mjs';
 import { createPacketReader } from './windows-pictures.mjs';
 import { checkSurface } from './surface-check.mjs';
 
@@ -61,7 +62,7 @@ function ordinaryBackground(id) {
 // Runs in Chromium. Preserve loaded iframe documents and clocks with moveBefore.
 // The host keeps a private JSHandle to this closure. No binding to Node, port,
 // pathname or filesystem capability is exposed to authored pages.
-async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) {
+export async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) {
   const { width, height } = config;
   const body = document.body;
   const settings = d3d12 ? { ...config, bitrateMode: 'quantizer' } : config;
@@ -96,9 +97,9 @@ async function mount({ config, count, keys, num, den, windows, reader, d3d12 }) 
   const encoder = new VideoEncoder({
     output(packet, metadata) {
       if (failure) return;
-      // D3D12 may omit the SPS colour fields. Only supply our normal SDR
-      // canvas delivery tags for a confirmed limited-range Rec.709 matrix.
-      if (d3d12 && (!received || metadata?.decoderConfig)) {
+      // Some Windows hardware encoders omit the SPS colour fields. Only supply our
+      // normal SDR canvas delivery tags for a confirmed limited-range Rec.709 matrix.
+      if (!received || metadata?.decoderConfig) {
         const color = metadata?.decoderConfig?.colorSpace;
         if (color?.fullRange !== false || color.matrix !== 'bt709' || color.primaries !== 'bt709'
             || !['bt709', 'iec61966-2-1'].includes(color.transfer)) {
@@ -226,6 +227,20 @@ export function surfaceKeys(count, fps) {
   return [...keys].sort((a,b) => a - b);
 }
 
+// backgroundWindows returns the approved packet ranges in presentation
+// order. Even when their lengths sum to count, a gap can hide an overlap.
+export function completeBackground(windows, count) {
+  const ids = new Set();
+  let cursor = 0;
+  for (const { id, first, last, input } of windows) {
+    if (first !== cursor || !Number.isSafeInteger(last) || last - first < MIN_BACKGROUND_FRAMES || last - first !== input?.stamps?.length
+        || ids.has(id)) return false;
+    ids.add(id);
+    cursor = last;
+  }
+  return count > 0 && cursor === count;
+}
+
 export async function encodeSurface(opts) {
   const { signal, film, background, progress } = opts;
   const windows = background ? await encoderWait(backgroundWindows(opts, background),
@@ -233,6 +248,10 @@ export async function encodeSurface(opts) {
     signal.throwIfAborted();
     return [];
   }) : [];
+  // An unpaced browser may draw the clocked overlay, but must never switch
+  // to presenting the video through the DOM between reference pictures.
+  if (opts.requireBackground && !completeBackground(windows, opts.b - opts.a))
+    throw new SurfaceError('incomplete video background');
   const reference = new Map();
   const offered = windows.length;
   let videoFallbacks = 0, advanced = 0;
@@ -248,7 +267,7 @@ export async function encodeSurface(opts) {
       signal.throwIfAborted();
       // A refused packet window need not discard other completed parts. Keep
       // the same AVC configuration and the original, independent references.
-      if (!windows.length || !(error instanceof SurfaceError) || film.page.isClosed()
+      if (opts.requireBackground || !windows.length || !(error instanceof SurfaceError) || film.page.isClosed()
         || error.cause?.code === 'ENCODER_STALLED' || !reference.size) throw error;
       windows.length = 0;
       videoFallbacks++;
@@ -256,7 +275,34 @@ export async function encodeSurface(opts) {
   }
 }
 
-async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12 }) {
+// take() batches complete Annex B access units. Scan the original SPSs in every batch:
+// the remux below fills missing fields but would also conceal an explicit disagreement.
+// A three-byte start code also finds the suffix of a four-byte one.
+const startCode = Buffer.from([0, 0, 1]);
+function checkSurfaceColours(data, { width, height }) {
+  let start = data.indexOf(startCode);
+  if (start < 0) throw Error('Invalid surface AVC packet');
+  while (start >= 0) {
+    const header = start + startCode.length;
+    start = data.indexOf(startCode, header);
+    if ((data[header] & 31) !== 7) continue;
+    const vui = readAvcSps(data.subarray(header, start < 0 ? data.length : start), width, height);
+    // 1 = BT.709, 2 = unspecified, 13 = the canvas's sRGB transfer.
+    if (vui?.full || vui?.colors?.some((v, i) => v !== 1 && v !== 2 && !(i === 1 && v === 13))) {
+      throw Error('Unexpected surface AVC colour');
+    }
+  }
+}
+
+// With no HRD, FFmpeg can infer low_delay_hrd_flag=1 and reject
+// forcing fixed_frame_rate_flag=1. Keep the encoder's flag and set
+// the exact tick rate. checkSurface checks each MP4 PTS, DTS and duration.
+export function surfaceMetadata(rate) {
+  return 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2)
+    + ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0';
+}
+
+async function encodePart({ film, file, a, b, rate, config, format, signal, timeoutMs, seek, referenceAt, progress, windows, reference, d3d12, requireBackground, sharedVideo }) {
   const count = b - a;
   const checks = new Set([0, Math.floor(count / 2), count - 1, ...reference.keys()]);
   // A short cut can fall entirely between the three normal checkpoints.
@@ -276,6 +322,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       reference.set(i, await referenceAt());
       const shot = windows.find(w => i >= w.first && i < w.last);
       if (shot && !await wait(film.page.evaluate(ordinaryBackground, shot.id))) {
+        if (requireBackground) throw Error('video requires DOM presentation');
         // CSS discovered only after seeking can disqualify one cut. Keep
         // it on normal DOM presentation and retain its independent check.
         windows.splice(windows.indexOf(shot), 1);
@@ -286,11 +333,10 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
     if (windows.length) reader = await wait(film.page.evaluateHandle(createPacketReader));
     handle = await wait(film.page.evaluateHandle(mount, { config, count, keys, num: rate.num, den: rate.den, windows, reader, d3d12 }));
     const timescale = rate.num * (rate.den === 1 ? 1000 : 1);
-    // Preserve low_delay_hrd_flag on D3D12. Forcing fixed_frame_rate_flag
-    // conflicts with it. checkSurface verifies every MP4 PTS, DTS and duration.
-    const tags = d3d12 ? ':colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1:video_full_range_flag=0' : ':fixed_frame_rate_flag=1';
     writer = ffmpeg(['-f', 'h264', '-r', ffmpegRate(rate), '-i', 'pipe:0', '-an', '-c:v', 'copy',
-      '-bsf:v', 'h264_metadata=tick_rate=' + ffmpegRate(rate, 2) + tags,
+      '-bsf:v', surfaceMetadata(rate),
+      // The MP4 colr box may otherwise retain the input transfer even after the SPS is updated.
+      '-color_range', 'tv', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
       '-video_track_timescale', String(timescale), file], { input: true, signal });
     writer.done.catch(() => {});
     const pipe = writer.proc.stdin;
@@ -302,6 +348,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
       if (packet) {
         if (typeof packet !== 'string' || packet.length > 24 * 1024 * 1024) throw Error('invalid encoded output');
         const data = Buffer.from(packet, 'base64');
+        checkSurfaceColours(data, config);
         bytes += data.length;
         await wait(new Promise((resolve, reject) => pipe.write(data, err => err ? reject(err) : resolve())));
       }
@@ -313,7 +360,17 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
     await handle.dispose();
     handle = null;
     await wait(writer.done);
-    const hash = await checkSurface(file, { size: { w: config.width, h: config.height }, rate, count, reference, signal });
+    // Only closed, clocked SVG over packet video can repeat an exact seek.
+    // The canvas has been removed and all DOM video elements restored.
+    const recapture = sharedVideo && requireBackground && windows.length > 1 ? async i => {
+      signal.throwIfAborted();
+      await seek(i ? a : b - 1);
+      await seek(a + i);
+      const shot = windows.find(w => i >= w.first && i < w.last);
+      if (!shot || !await wait(film.page.evaluate(ordinaryBackground, shot.id))) throw Error('video requires DOM presentation');
+      return referenceAt();
+    } : undefined;
+    const hash = await checkSurface(file, { size: { w: config.width, h: config.height }, rate, count, reference, signal, recapture });
     return { hash, bytes, count, checks: reference.size };
   } catch (cause) {
     if (writer) { kill(writer.proc); await writer.done.catch(() => {}); }

@@ -5,10 +5,11 @@
  * cropped portrait thumbnail data URL.
  */
 import { randomBytes } from 'node:crypto';
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
+import { readStoreSync, setAsideSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{
@@ -87,13 +88,16 @@ export function beautyPresetsOf(raw) {
 const file = () => join(studioHome(), 'beauty-presets.json');
 
 /** @returns {BeautyPreset[]} */
-export function readBeautyPresets() {
-  try {
-    const raw = JSON.parse(readFileSync(file(), 'utf8'));
-    return beautyPresetsOf(Array.isArray(raw) ? raw : raw?.presets);
-  } catch {
-    return [];
-  }
+export function readBeautyPresets(forWrite = false) {
+  const text = readStoreSync(file());
+  if (text === null) return [];
+  let raw;
+  try { raw = JSON.parse(text); } catch { /* the list can still be shown as empty */ }
+  const list = Array.isArray(raw) ? raw : raw?.presets;
+  const presets = beautyPresetsOf(list);
+  /* what could not be read of it is kept beside it before the list is written anew */
+  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) setAsideSync(file());
+  return presets;
 }
 
 /** @param {BeautyPreset[]} presets */
@@ -123,7 +127,7 @@ export function saveBeautyPreset(body) {
     thumbnail: thumbnailOf(input.thumbnail),
     createdAt: new Date().toISOString(),
   };
-  const presets = writeBeautyPresets([preset, ...readBeautyPresets()]);
+  const presets = writeBeautyPresets([preset, ...readBeautyPresets(true)]);
   return { preset, presets };
 }
 
@@ -135,7 +139,7 @@ export function renameBeautyPreset(id, name) {
   if (!PRESET_ID.test(id)) throw new HttpError(400, 'Invalid preset id.');
   const nextName = cleanName(name);
   if (!nextName) throw new HttpError(400, 'Name the preset.');
-  const list = readBeautyPresets();
+  const list = readBeautyPresets(true);
   const index = list.findIndex((item) => item.id === id);
   if (index === -1) throw new HttpError(404, 'No such beauty preset.');
   const preset = { ...list[index], name: nextName };
@@ -150,7 +154,7 @@ export function renameBeautyPreset(id, name) {
  */
 export function deleteBeautyPreset(id) {
   if (!PRESET_ID.test(id)) throw new HttpError(400, 'Invalid preset id.');
-  const list = readBeautyPresets();
+  const list = readBeautyPresets(true);
   const next = list.filter((item) => item.id !== id);
   return { presets: writeBeautyPresets(next) };
 }

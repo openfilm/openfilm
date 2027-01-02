@@ -1,11 +1,14 @@
 /** Community media packs are browsed in Files. A saved pack becomes a folder in the active library. */
 import * as React from 'react';
-import { ArrowDownWideNarrow, AudioLines, Check, ChevronDown, Download, FolderOpen, Images, Layers, LoaderCircle, Maximize2, Play, Plus, SquareCheck, X } from 'lucide-react';
+import { ArrowDownWideNarrow, AudioLines, Check, ChevronDown, ChevronRight, Download, FolderOpen, History, Images, Layers, LoaderCircle, Maximize2, Play, Plus, SquareCheck, X } from 'lucide-react';
 import { useLanguage, useT, type Language } from '@/i18n';
 import { useSpaceText } from '@/i18n/library-files';
-import { askPublishKind } from '@/lib/community-share';
+import { usePackText } from '@/i18n/media-packs';
+import { withAccount } from '@/lib/sign-in-gate';
+import { showPluginsLine } from '@/lib/plugins-window';
 import { wordIn } from '@/lib/community-words';
 import { currentSpace } from '@/lib/file-spaces';
+import { useLibraryPlace } from '@/lib/library-place';
 import { isMediaPack, libraryUrl, makerName, nameOf, posterUrl, readIndex, savePack, useLibraryIndex, type LibraryIndex, type LibraryItem, type LibraryPack } from '@/lib/library';
 import { COMMUNITY, folderPlace, packPlace, showLibrarySpot } from '@/lib/library-kinds';
 import { relOf } from '@/lib/library-places';
@@ -14,8 +17,9 @@ import { useLibraryWall } from '@/lib/library-wall';
 import { refreshSaved } from '@/lib/saved';
 import { ContextMenu } from '../ContextMenu';
 import { AssetViewer } from '../viewer/AssetViewer';
-import rain from '../chat-home/sample/pictures/rain.webp?url';
-import coast from '../chat-home/sample/pictures/beach.webp?url';
+import { FormatGuide, MediaPackStart } from '../library/MediaPackStart';
+import { ContributionGuide } from './ContributionGuide';
+import artwork from './media-contribution.svg';
 import { cell } from './cell';
 import { queryCell, searchIn, useDesk } from './desk';
 import { Blank, Frame } from './Frame';
@@ -58,7 +62,8 @@ function mediaPacks(library: LibraryIndex | null, lang: Language): Pack[] {
     // Give each subject on a mixed pack's cover a chance, even if its first few files are similar.
     const images = items.filter(it => it.media !== 'audio');
     const first = sections.flatMap(s => images.find(it => s.items.includes(it.id)) ?? []);
-    const covers = images.length ? [...new Set([...first, ...images])].slice(0, 3) : items.slice(0, 1);
+    const spread = [0, 1, 2].map(i => images[Math.floor(i * images.length / 3)]!);
+    const covers = images.length ? [...new Set([...first, ...spread])].slice(0, 3) : items.slice(0, 1);
     result.push({ source, items, covers, title, author, about, search });
   }
   return result;
@@ -66,12 +71,14 @@ function mediaPacks(library: LibraryIndex | null, lang: Language): Pack[] {
 
 /* An added subscription is not a folder. Only offer Open for a copy we have actually saved in this space. */
 const copies = cell<ReadonlyMap<string, string>>(new Map(), true);
-function Save({ pack, path, full = false, selecting = false }: { pack: Pack; path: string | undefined; full?: boolean; selecting?: boolean }) {
+function Save({ pack, selecting }: { pack: Pack; selecting: boolean }) {
   const words = useSpaceText();
   const lang = useLanguage();
   const key = `${currentSpace().active.id}/${pack.source.id}`;
+  const path = copies.use().get(key);
+  const { dirs } = useLibraryWall();
   const saving = path === '';
-  const folder = path || '';
+  const folder = path && dirs.includes(relOf(path)) ? path : '';
   const label = words(saving ? 'packSaving' : folder ? 'packFolder' : 'savePack');
   const Mark = saving ? LoaderCircle : folder ? FolderOpen : Download;
   const open = (saved: string) => {
@@ -94,9 +101,9 @@ function Save({ pack, path, full = false, selecting = false }: { pack: Pack; pat
       sayError(words('packFailed'));
     } finally { refreshSaved(); }
   };
-  return <button type="button" className={full ? `${page.button} ${page.full}` : css.save} data-pack-save={pack.source.id}
+  return <button type="button" className={`${page.button} ${page.full}`} data-pack-save={pack.source.id}
     disabled={saving || selecting} title={label} aria-label={`${label} · ${pack.title}`} onClick={() => void save()}>
-    <Mark size={16} strokeWidth={1.7} aria-hidden className={saving ? css.busy : undefined} />{full && label}
+    <Mark size={15} strokeWidth={1.7} aria-hidden className={saving ? css.busy : undefined} />{label}
   </button>;
 }
 
@@ -129,7 +136,7 @@ function SortBy({ sort, onSort }: { sort: Sort; onSort: (value: Sort) => void })
   </>;
 }
 
-function Contents({ pack, query, path }: { pack: Pack; query: string; path: string | undefined }) {
+function Contents({ pack, query }: { pack: Pack; query: string }) {
   const lang = useLanguage();
   const t = useT();
   const words = useSpaceText();
@@ -180,9 +187,10 @@ function Contents({ pack, query, path }: { pack: Pack; query: string; path: stri
       <Cover pack={pack} />
       <div className={css.intro}>
         <h2>{pack.title}</h2>
-        <p className={css.by}>{[pack.author, total, pack.source.license].filter(Boolean).join('  ·  ')}</p>
+        <p className={css.by}>{[pack.author, total].join('  ·  ')}</p>
+        <License pack={pack} />
         {pack.about && <p>{pack.about}</p>}
-        <Save pack={pack} full path={path} selecting={!!picked} />
+        <Save pack={pack} selecting={!!picked} />
       </div>
     </section>
     <div className={css.tools}>
@@ -211,6 +219,11 @@ function Contents({ pack, query, path }: { pack: Pack; query: string; path: stri
       const checked = !!picked?.has(item.id);
       return <div key={item.id} className={css.tile}>
         <button className={css.file} type="button" data-pack-file={item.id} title={name} disabled={busy}
+          onKeyDown={event => {
+            if (event.key !== ' ' || event.defaultPrevented || event.nativeEvent.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+            event.preventDefault();
+            if (!event.repeat) setPreview(item.id);
+          }}
           onClick={event => picked || event.metaKey || event.ctrlKey || event.shiftKey ? toggle(index, event.shiftKey) : setPreview(item.id)}>
           <span className={css.preview}>
             <Picture item={item} />
@@ -226,9 +239,63 @@ function Contents({ pack, query, path }: { pack: Pack; query: string; path: stri
           title={words('preview')} onClick={() => setPreview(item.id)}><Maximize2 size={14} aria-hidden /></button>}
       </div>;
     })}</div> : <Blank title={t('communityAssets.noMatch')} />}
-    {at >= 0 && <AssetViewer list={files.map(item => ({ kind: 'item', item }))} lang={lang} at={at}
+    {at >= 0 && <AssetViewer quickLook list={files.map(item => ({ kind: 'item', item }))} lang={lang} at={at}
       onAt={next => setPreview(files[next]!.id)} onClose={() => setPreview(null)} about={() => pack.author} />}
   </div>;
+}
+
+function License({ pack }: { pack: Pack }) {
+  const word = usePackText();
+  const t = useT();
+  const first = pack.items[0]?.license;
+  const license = pack.source.license || (first && pack.items.every(file => file.license === first) ? first : null);
+  if (!license) return <span className={css.license}>{t('assetDrawer.licenseUnknown')}</span>;
+  const note = license === 'CC0-1.0' ? word('free') : license === 'CC-BY-4.0' ? word('credit') : '';
+  return <span className={css.license}>{[license.replaceAll('-', ' '), note].filter(Boolean).join(' · ')}</span>;
+}
+
+/** Let people sample the actual files before committing to a whole download. */
+function PackRow({ pack, type, query, open, card }: { pack: Pack; type: string; query: string; open: () => void; card: boolean }) {
+  const lang = useLanguage();
+  const word = usePackText();
+  const t = useT();
+  const [preview, setPreview] = React.useState<string | null>(null);
+  const matches = pack.items.filter(item => type === 'all' || item.media === type);
+  const found = query && matches.filter(item => fileWords(item, lang).includes(query));
+  const files = found && found.length ? found : matches;
+  const remaining = files.length >= (card ? 7 : 9) && !pack.source.cover ? files.filter(file => !pack.covers.includes(file)) : files;
+  const samples = card && remaining.length > 4
+    ? [0, 1, 2, 3].map(i => remaining[Math.round(i * (remaining.length - 1) / 3)]!)
+    : remaining.slice(0, 6);
+  const at = files.findIndex(it => it.id === preview);
+  const summary = TYPES.slice(1).flatMap(kind => {
+    const count = pack.items.filter(it => it.media === kind).length;
+    return count ? [t(`media.filter_${kind}`) + ' ' + count] : [];
+  });
+  return <article className={css.pack}>
+    {card && <button type="button" tabIndex={-1} aria-label={pack.title} className={css.album} onClick={open}><Cover pack={pack} /></button>}
+    <button type="button" data-media-pack={pack.source.id} className={css.lead} onClick={open}>
+      {!card && <Cover pack={pack} />}
+      <span className={css.copy}>
+        <b>{pack.title}</b>
+        <span className={css.author}>{pack.author} · {summary.join(' / ')}</span>
+        {pack.about && <span className={css.about}>{pack.about}</span>}
+        <License pack={pack} />
+        <span className={css.view}>{word('open')} <ChevronRight size={14} /></span>
+      </span>
+    </button>
+    {files.length > 0 && <div className={css.strip}>
+      {samples.map(item => <button type="button" key={item.id} data-pack-sample={item.id}
+        className={css.preview} title={nameOf(item.name, lang)} aria-label={nameOf(item.name, lang)} onClick={() => setPreview(item.id)}>
+        <Picture item={item} />
+        {item.media !== 'image' && <span className={css.count}>{item.media === 'video' ? <Play size={10} fill="currentColor" /> : <AudioLines size={12} />}
+          {item.durationMs ? clock(item.durationMs) : null}</span>}
+        <span className={css.peek}><Maximize2 size={15} /></span>
+      </button>)}
+    </div>}
+    {at >= 0 && <AssetViewer quickLook list={files.map(item => ({ kind: 'item', item }))} lang={lang} at={at}
+      onAt={next => setPreview(files[next]!.id)} onClose={() => setPreview(null)} about={() => pack.author} />}
+  </article>;
 }
 
 export function MediaCommunity({ id }: { id: string }) {
@@ -240,13 +307,23 @@ export function MediaCommunity({ id }: { id: string }) {
   const [failed, setFailed] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
   React.useEffect(() => { if (!index) void readIndex().then(result => setFailed(!result)); }, [index]);
+  React.useEffect(() => {
+    // Catch up after reconnecting without asking the reader to refresh the catalog.
+    const reconnect = () => { void readIndex(true, true).then(result => setFailed(!result)); };
+    window.addEventListener('online', reconnect);
+    return () => window.removeEventListener('online', reconnect);
+  }, []);
   const retry = async () => {
     setRetrying(true);
-    const result = await readIndex(true);
+    const result = await readIndex(true, true);
     setFailed(!result);
     setRetrying(false);
   };
-  const packs = React.useMemo(() => mediaPacks(index, lang), [index, lang]);
+  const replacements = id ? index?.packReplacements?.[id] : undefined;
+  const packs = React.useMemo(() => {
+    const all = mediaPacks(index, lang);
+    return replacements ? all.filter(p => replacements.includes(p.source.id)) : all;
+  }, [index, lang, replacements]);
   const [type, setType] = React.useState<typeof TYPES[number]>('all');
   const [sort, setSort] = React.useState<Sort>('latestPacks');
   const typed = queryCell.use();
@@ -254,49 +331,57 @@ export function MediaCommunity({ id }: { id: string }) {
   const previous = React.useRef('');
   const back = () => searchIn('files', previous.current, COMMUNITY);
   const pack = id ? packs.find(p => p.source.id === id) : undefined;
-  const { dirs } = useLibraryWall();
-  const folders = React.useMemo(() => new Set(dirs), [dirs]);
-  const saved = copies.use();
-  const pathOf = (one: Pack) => {
-    const path = saved.get(`${currentSpace().active.id}/${one.source.id}`);
-    return path && !folders.has(relOf(path)) ? undefined : path;
-  };
   const shown = packs.filter(p => (type === 'all' || p.items.some(it => it.media === type)) && p.search.includes(query));
   shown.sort((a, b) => sort === 'byPackName' ? a.title.localeCompare(b.title, lang, { numeric: true })
     : sort === 'byPackSize' ? b.items.length - a.items.length : (b.source.at ?? '').localeCompare(a.source.at ?? ''));
-  const publish = <button type="button" className={page.folderAdd} data-publish-pack="" title={words('publishPack')} aria-label={words('publishPack')} onClick={() => askPublishKind('pack', 'media')}>
-    <Plus size={15} strokeWidth={1.8} aria-hidden /><span>{words('publishPack')}</span>
-  </button>;
+  const word = usePackText();
+  const [starting, setStarting] = React.useState(false);
+  const embedded = useLibraryPlace() === 'film';
   const title = words('communityPacks');
-  return <Frame at={id ? packPlace(id) : `${COMMUNITY}/${type}/${sort}`} title={id && pack ? pack.title : title} order={NONE}
-    back={id ? { label: title, words: title, onBack: back } : undefined} tools={!id && packs.length ? publish : undefined}>
-    <div className={css.room} data-media-community="">
-      {!index && !failed ? <Waiting /> : !packs.length && (!index || index.away) ? (
-        <Blank title={words('packOffline')} actions={<button type="button" className={page.headAction} disabled={retrying} onClick={() => void retry()}>{words('retry')}</button>} />
-      ) : pack ? <Contents key={pack.source.id} pack={pack} query={query} path={pathOf(pack)} />
-        : id ? <Blank title={words('packGone')} />
-        : !packs.length ? <div className={css.empty}>
-          <div className={css.stack} aria-hidden><img src={rain} alt="" /><img src={coast} alt="" /></div>
-          <h2>{words('packsEmpty')}</h2><p>{words('packsHint')}</p>{publish}
-        </div> : <>
-          <div className={css.filters}>
-            <div role="group" aria-label={t('media.filter')}>
-              {TYPES.map(key => <button key={key} type="button" data-pack-type={key} aria-pressed={type === key} onClick={() => setType(key)}>{t(`media.filter_${key}`)}</button>)}
+  const publish = <button type="button" className={`${page.button} ${page.full}`} data-publish-pack=""
+    onClick={() => withAccount('publish', () => setStarting(true))}><Plus size={15} strokeWidth={2} aria-hidden />{word('contribute')}</button>;
+  const mine = <button type="button" className={css.mine} data-pack-mine="" onClick={() => showPluginsLine('publish', 'packs')}>
+    <History size={14} aria-hidden />{word('mine')}<ChevronRight size={13} aria-hidden />
+  </button>;
+  const guide = !pack && (!id || replacements) && (
+    <ContributionGuide title={word('share')} artwork={artwork} action={publish} secondary={mine} embedded={embedded} steps={[
+      { title: word('pick'), description: word('selectHint'), extra: (
+        <details className={css.requirements}>
+          <summary>{word('requirements')}<ChevronDown size={13} aria-hidden /></summary>
+          <FormatGuide />
+        </details>
+      ) },
+      { title: word('details'), description: word('detailsHint') },
+      { title: word('rights'), description: word('submitHint') },
+    ]} />
+  );
+  return <>
+    <Frame at={id ? packPlace(id) : `${COMMUNITY}/${type}/${sort}`} title={id && pack ? pack.title : title} order={NONE}
+      back={id ? { label: title, words: title, onBack: back } : undefined}>
+      <div className={css.room} data-media-community="">
+        {embedded && guide}
+        {starting && <MediaPackStart onClose={() => setStarting(false)} />}
+        {!index && !failed ? <Waiting /> : pack ? <Contents key={pack.source.id} pack={pack} query={query} />
+          : id && !replacements ? <Blank title={words('packGone')} actions={<button type="button" className={page.headAction} onClick={back}>{title}</button>} />
+          : <div className={css.results}>
+            <div className={css.filters}>
+              <div role="group" aria-label={t('media.filter')}>
+                {TYPES.map(key => <button key={key} type="button" data-pack-type={key} aria-pressed={type === key} onClick={() => setType(key)}>{t(`media.filter_${key}`)}</button>)}
+              </div>
+              {packs.length > 1 && <SortBy sort={sort} onSort={setSort} />}
             </div>
-            <SortBy sort={sort} onSort={setSort} />
-          </div>
-          {shown.length ? <div className={css.grid}>{shown.map(one => (
-            <article key={one.source.id} className={css.pack}>
-              <button type="button" data-media-pack={one.source.id} title={one.title}
-                onClick={() => { previous.current = typed; desk.go({ kind: 'files', at: packPlace(one.source.id) }); }}>
-                <Cover pack={one} />
-                <b>{one.title}</b>
-                <small>{one.author}</small>
-              </button>
-              <Save pack={one} path={pathOf(one)} />
-            </article>
-          ))}</div> : <Blank title={t('communityAssets.noMatch')} actions={<button type="button" className={page.headAction} onClick={() => { queryCell.set(''); setType('all'); }}>{t('media.clearSearch')}</button>} />}
-        </>}
-    </div>
-  </Frame>;
+            {packs.length > 0 && <p className={css.note}>{word('browse')}</p>}
+            {(!index || index.away || index.refreshFailed || failed) && <div className={css.offline} role="status" data-pack-offline="">{packs.length ? word('cached') : words('packOffline')}
+              <button type="button" className={page.headAction} disabled={retrying} onClick={() => void retry()}>{words('retry')}</button></div>}
+            {shown.length ? <div className={css.rows} data-collection={packs.length > 1 ? packs.length : undefined}>{shown.map(one => (
+              <PackRow key={one.source.id} pack={one} type={type} query={query} card={packs.length > 1}
+                open={() => { previous.current = typed; desk.go({ kind: 'files', at: packPlace(one.source.id) }); }} />
+            ))}</div> : packs.length ? <Blank title={t('communityAssets.noMatch')} actions={<button type="button" className={page.headAction}
+              onClick={() => { queryCell.set(''); setType('all'); }}>{t('media.clearSearch')}</button>} />
+            : index && !index.away && !failed && !index.refreshFailed && <div className={css.empty}><Layers size={32} strokeWidth={1.4} /><h2>{words('packsEmpty')}</h2><p>{words('packsHint')}</p></div>}
+          </div>}
+      </div>
+    </Frame>
+    {!embedded && guide}
+  </>;
 }

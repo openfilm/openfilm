@@ -1,4 +1,17 @@
-import type { HostAgent } from '@/lib/host';
+import type { HostAgent, HostAgentId } from './host.ts';
+
+/** Keep the welcome grid still during discovery. The remaining agents keep the desktop roster's order. */
+const welcomeRank: Partial<Record<HostAgentId, number>> = {
+  openfilm: 0, codex: 1, claude: 2, byok: 3, antigravity: 4, deepseek: 5,
+};
+export function welcomeAgentOrder(a: Pick<HostAgent, 'id'>, b: Pick<HostAgent, 'id'>) {
+  return (welcomeRank[a.id] ?? 6) - (welcomeRank[b.id] ?? 6);
+}
+
+/** Setup and new chats use the desktop's discovery order, independent of the welcome grid. */
+export function firstReadyLocalAgent(roster: readonly Pick<HostAgent, 'id' | 'shown' | 'status' | 'problem'>[] | null) {
+  return roster?.find(a => a.id !== 'openfilm' && a.shown && a.status === 'ready' && !a.problem)?.id;
+}
 
 /**
  * What Settings › Agents offers for an agent that is not found: Locate (the program is somewhere else), and Install,

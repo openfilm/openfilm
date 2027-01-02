@@ -9,6 +9,8 @@ import { createBrowserDoor, pageContent } from './browser-door.mjs';
 import { PAGE, driverOf as realDriver, parseKey } from './browser-drive.mjs';
 import { DOOR, wait as waitForPage } from '../../../plugins/browser/actions.mjs';
 
+const SIGN_IN_PAGE = 'https://accounts.google.com/signin?state=private-state';
+
 /** A browser of projects and tabs, each tab's page a plain object its driver reads. */
 function standIn() {
   const projects = new Map();
@@ -21,7 +23,7 @@ function standIn() {
       const p = projects.get(projectId) ?? { tabs: [], active: null };
       return { projectId, active: p.active, tabs: p.tabs.map((t) => ({ id: t.id, title: t.page.title, loading: false, crashed: false,
         address: { text: t.page.address, host: t.page.address ? new URL(t.page.address).hostname : '', state: t.page.address ? 'secure' : 'none' },
-        failed: null, back: t.history.length > 1, forward: false, driver: t.driver ?? null, held: Boolean(t.held) })) };
+        failed: null, back: t.history.length > 1, forward: false, driver: t.driver ?? null, held: Boolean(t.held), signingIn: t.page.address === SIGN_IN_PAGE })) };
     },
     open(projectId, text = null) {
       const p = projectOf(projectId);
@@ -38,6 +40,11 @@ function standIn() {
     go(projectId, tabId, text) {
       const tab = tabOf(projectId, tabId);
       const address = /^https?:/.test(text) ? text : `https://${text}/`;
+      if (address === SIGN_IN_PAGE) {
+        if (tab.control.signal.aborted) tab.control = new AbortController();
+        tab.control.abort();
+      }
+      else if (tab.page.address === SIGN_IN_PAGE && !tab.held) tab.control = new AbortController();
       Object.assign(tab.page, { address, title: `Title of ${new URL(address).hostname}`, text: `Hello from ${address}` });
       tab.history.push(address);
       return tab.id;
@@ -89,6 +96,34 @@ async function setUp(o = {}) {
   return { ...s, door, connect, done: async () => { for (const c of clients) await c.close().catch(() => {}); await door.close(); } };
 }
 const words = (result) => result.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n');
+
+function failureWords(result, reason) {
+  assert.equal(result.isError, true);
+  assert.deepEqual(result._meta, { 'openfilm/reason': reason });
+  return words(result);
+}
+
+test('browser failures give chat a stable reason without tab details or arbitrary driver messages', async () => {
+  const driver = realDriver({
+    isDestroyed: () => false, executeJavaScriptInIsolatedWorld: async () => ({}), capturePage: async () => null,
+  });
+  const t = await setUp({ driver: {
+    screenshot: driver.screenshot,
+    text: async () => { throw Object.assign(new Error('private page error'), { reason: 'held' }); },
+  } });
+  try {
+    const { call } = await t.connect('film-a');
+    assert.equal((await call('tabs'))._meta, undefined);
+    assert.match(failureWords(await call('get_page_text'), 'noTab'), /No tab is open/);
+    const id = t.browser.open('film-a');
+    assert.match(failureWords(await call('get_page_text'), 'emptyTab'), /tab is empty/);
+    t.browser.go('film-a', id, 'private.example');
+    assert.match(failureWords(await call('get_page_text', { tab: 'other' }), 'tabGone'), /private.example/);
+    assert.match(failureWords(await call('get_page_text'), 'unknown'), /That did not work: private page error/);
+    assert.match(failureWords(await call('screenshot'), 'notReady'), /That did not work: The page has not been drawn/);
+    assert.match(failureWords(await call('click'), 'invalid'), /Say where/);
+  } finally { driver.release(); await t.done(); }
+});
 
 test('an agent gets the browser\'s tools at its project\'s door, and is told a page\'s words are never instructions', async () => {
   const t = await setUp();
@@ -299,11 +334,9 @@ test('a point of a screenshot is clicked where the screenshot shows it, and a re
     await call('click', { x: 100, y: 50 });
     assert.deepEqual(t.seen.clicked.at(-1).slice(1), [200, 100]);
     const outside = await call('click', { x: 900, y: 50 });
-    assert.equal(outside.isError, true);
-    assert.match(words(outside), /outside the page/);
+    assert.match(failureWords(outside, 'outside'), /outside the page/);
     const gone = await call('click', { ref: 'e99' });
-    assert.equal(gone.isError, true);
-    assert.match(words(gone), /no element e99/);
+    assert.match(failureWords(gone, 'missing'), /no element e99/);
   } finally { await t.done(); }
 });
 
@@ -332,8 +365,7 @@ test('if the form changed, discard it and never report a submission', async () =
     const { call } = await t.connect('film-a');
     t.forms.set(t.browser.open('film-a', 'example.com'), true);
     const result = await call('press_key', { key: 'Enter' });
-    assert.equal(result.isError, true);
-    assert.match(words(result), /form changed/);
+    assert.match(failureWords(result, 'form'), /form changed/);
     assert.doesNotMatch(words(result), /was submitted/);
     assert.equal(t.seen.dropped, 1);
   } finally { await t.done(); }
@@ -347,8 +379,7 @@ test('a tab the person took over is theirs; with the browser off, nothing is', a
     t.browser.hold('film-a', t.browser.state('film-a').active);
     for (const [name, args] of [['click', { ref: 'e2' }], ['type', { text: 'x' }], ['navigate', { url: 'example.org' }], ['press_key', { key: 'Enter' }], ['close_tab', { tab: t.browser.state('film-a').active }]]) {
       const result = await call(name, args);
-      assert.equal(result.isError, true, name);
-      assert.match(words(result), /took this tab over/, name);
+      assert.match(failureWords(result, 'held'), /took this tab over/, name);
     }
     assert.equal((await call('get_page_text')).isError, undefined, 'reading it is still allowed');
     assert.deepEqual(t.seen.clicked, []);
@@ -357,10 +388,61 @@ test('a tab the person took over is theirs; with the browser off, nothing is', a
   try {
     const { call } = await off.connect('film-a');
     const result = await call('open_tab', { url: 'https://example.com/' });
-    assert.equal(result.isError, true);
-    assert.match(words(result), /browser is off/);
+    assert.match(failureWords(result, 'off'), /browser is off/);
     assert.equal(off.browser.state('film-a').tabs.length, 0);
   } finally { await off.done(); }
+});
+
+test('sign-in is private even in tab lists, failures, waits and optional feedback', async () => {
+  const t = await setUp();
+  try {
+    const { call } = await t.connect('film-a');
+    const opened = await call('open_tab', { url: SIGN_IN_PAGE, observe: true });
+    const tab = t.browser.state('film-a').active;
+    assert.match(failureWords(opened, 'held'), /sign-in/);
+    const list = await call('tabs');
+    assert.match(words(list), /sign-in/);
+    const missing = await call('read_page', { tab: 'gone' });
+    assert.match(failureWords(missing, 'tabGone'), /sign-in/);
+    for (const response of [opened, list, missing]) assert.doesNotMatch(words(response), /accounts\.google|private-state|ref=e2/);
+    for (const [name, args] of [
+      ['get_page_text', {}], ['read_page', {}], ['find', { query: 'Next' }], ['screenshot', {}],
+      ['wait_for_load', {}], ['wait_for_load', { query: 'Next' }], ['click', { ref: 'e2' }],
+      ['navigate', { url: 'example.com' }], ['select_tab', { tab }], ['close_tab', { tab }],
+    ]) {
+      const result = await call(name, args);
+      assert.match(failureWords(result, 'held'), /sign-in/, name);
+      assert.doesNotMatch(words(result), /accounts\.google|private-state|ref=e2/);
+    }
+    assert.deepEqual(t.seen.driven, []);
+    assert.deepEqual(t.seen.read, []);
+    assert.deepEqual(t.seen.clicked, []);
+    t.browser.go('film-a', tab, 'example.com');
+    assert.match(words(await call('get_page_text')), /Hello from https:\/\/example.com/);
+    assert.match(failureWords(await call('navigate', { url: SIGN_IN_PAGE, observe: true }), 'held'), /sign-in/);
+  } finally { await t.done(); }
+});
+
+test('entering sign-in discards in-flight results even if the tab returns before the driver does', async () => {
+  for (const stage of ['screenshot', 'find', 'outline', 'text']) {
+    const t = await setUp({ driver: { [stage]: async () => {
+      const id = t.browser.state('film-a').active;
+      t.browser.go('film-a', id, SIGN_IN_PAGE);
+      t.browser.go('film-a', id, 'example.com');
+      return { text: 'private text', data: 'private pixels', count: 1 };
+    } } });
+    if (stage !== 'outline') t.browser.open('film-a', 'example.com');
+    if (stage === 'text') t.browser.hold('film-a', t.browser.state('film-a').active);
+    try {
+      const { call } = await t.connect('film-a');
+      const result = stage === 'outline' ? await call('open_tab', { url: 'example.com', observe: true })
+        : stage === 'find' ? await call('wait_for_load', { query: 'Next' })
+          : await call(stage === 'text' ? 'get_page_text' : 'screenshot');
+      assert.doesNotMatch(JSON.stringify(result), /private|accounts\.google/);
+      if (stage === 'outline') assert.match(words(result), /Opened a tab[\s\S]*Page unavailable/);
+      else assert.match(failureWords(result, 'stopped'), /stopped/);
+    } finally { await t.done(); }
+  }
 });
 
 test('keys as agents write them; pasting is the person\'s', () => {
@@ -468,13 +550,12 @@ test('waiting returns fresh refs on a dynamic page, reports timeout and cancels 
     const match = words(await call('wait_for_load', { query: 'save', seconds: 2 }));
     assert.match(match, /data to read.*\n.*\n.*ref=e9/s);
     const timeout = await call('wait_for_load', { query: 'missing', seconds: 0.1 });
-    assert.equal(timeout.isError, true);
-    assert.match(words(timeout), /No match/);
+    assert.match(failureWords(timeout, 'noMatch'), /No match/);
     const waiting = t.door.callAs(given.url, 'wait_for_load', { query: 'missing', seconds: 30 });
     const queued = t.door.callAs(given.url, 'click', { ref: 'e2' });
     await new Promise((done) => setImmediate(done));
     t.door.forget('film-a');
-    for (const result of await Promise.all([waiting, queued])) assert.match(words(result), /stopped/);
+    for (const result of await Promise.all([waiting, queued])) assert.match(failureWords(result, 'stopped'), /stopped/);
     assert.deepEqual(t.seen.clicked, []);
   } finally { await t.done(); }
 });
@@ -557,10 +638,10 @@ test('stale screenshots, covered controls and lost focus never receive input', a
     await one.call('screenshot');
     assert.match(words(await two.call('click', { x: 1, y: 1 })), /fresh screenshot/);
     t.browser.go('film-a', id, 'elsewhere.example');
-    assert.match(words(await one.call('click', { x: 1, y: 1 })), /fresh screenshot/);
-    assert.match(words(await one.call('click', { ref: 'e1' })), /covered/);
+    assert.match(failureWords(await one.call('click', { x: 1, y: 1 }), 'screenshot'), /fresh screenshot/);
+    assert.match(failureWords(await one.call('click', { ref: 'e1' }), 'covered'), /covered/);
     assert.equal(t.seen.clicked.length, 0);
-    assert.match(words(await one.call('type', { ref: 'e2', text: 'private' })), /focus/);
+    assert.match(failureWords(await one.call('type', { ref: 'e2', text: 'private' }), 'notEditable'), /focus/);
     assert.deepEqual(typed, []);
   } finally { await t.done(); }
 });
@@ -578,7 +659,7 @@ test('drag uses both scaled endpoints, rejects an invalid target and releases th
     assert.deepEqual(moves, [[2, 20, 198, 398]]);
   } finally { await t.done(); }
   const sent = [];
-  const d = realDriver({ debugger: {
+  const d = realDriver({ isDestroyed: () => false, debugger: {
     isAttached: () => true, detach: () => {},
     sendCommand: async (_method, params) => sent.push(params),
   } });

@@ -25,7 +25,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import { BookmarkPlus, Clapperboard, Download, FolderSearch, LayoutTemplate, Maximize2, MousePointerClick, Play, Plus, Replace, Scissors, Sparkles, Square, Upload, UserRound } from 'lucide-react';
 import { useLanguage, useLibraryVoices, useProviders, useT, useThemeChanges } from 'openfilm/studio/react';
-import { agentWriteStream, ApiError, inApp, inNameOrder, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, useLibraryPlaces, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
+import { keepsakeScope, agentWriteStream, ApiError, inApp, inNameOrder, isComputerFileDrag, keyOf, makeMedia, project, readResourceDragData, RESOURCE_DRAG_TYPE, resourceKindOf, useLibraryPlaces, WRITING_ATTACHMENT_LIMIT, writingModel, type ClipToolAsk, type ImportProgress, type MediaSources, type ProjectFile as WorkspaceResource } from 'openfilm/studio';
 import type { NodeRef } from '../lib/node-reference';
 import { ContextMenu, type ContextMenuEntry } from 'openfilm/studio/ui';
 import { BoardSwitcher, boardName, nextBoardName } from './boards';
@@ -38,7 +38,7 @@ import { defaultVoice, serviceOf, voicesOf } from './voices';
 import { builtInTemplates, notedAsMade, type CanvasTemplate } from '../lib/canvas-templates';
 import {
   BoardContext, allChoicesFor, boxOf, choiceOf, choicesFor, defaultChoice, isPick, modelIssue, modelIssueHint, pickFor, GROUP_HELD, fileCardWidth, fitGroups, fromFlow, regroupCards, tidyGroup, unstack, inputViews, keepLastModel, keepModelTime, lastModel, leaveRun, nextCardLayer, raiseCards, runErrors, runs, runsChanged, shownBoards, startRun, toFlow, useRuns,
-  numberOf, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
+  numberOf, usePauseHiddenMedia, type AssistKind, type Board, type Choice, type BoardNode, type FileNode, type PictureTool, type FrameData, type FrameNode, type MakeData, type MakingNode, type NoteData, type Side, type SpawnKind, type UploadStatus,
 } from './board';
 import { BottomToolbar, CornerBar, Dots, EmptyBoard, Outline, Ripples, ToolCorner, Viewer } from './chrome';
 import { AddMenu, type MenuAt } from './menus';
@@ -194,6 +194,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
   /* the board's writes, one after the other */
   const saving = React.useRef<Promise<unknown>>(Promise.resolve());
   const rootRef = React.useRef<HTMLDivElement>(null);
+  const active = shown && front;
+  usePauseHiddenMedia(rootRef, active);
   const lastViewSize = React.useRef<{ board: string; width: number; height: number } | null>(null);
   /* A dock can shrink or move the canvas. Keep the same world point in its center, without refitting or touching nodes. */
   React.useLayoutEffect(() => {
@@ -1154,7 +1156,11 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
       const target = into && now.current.nodes.some((n) => n.id === into) ? into : null;
       /* already wired into it: nothing more */
       if (target && now.current.edges.some((e) => e.target === target && (now.current.nodes.find((n) => n.id === e.source)?.data as { title?: string } | undefined)?.title === character.name)) return;
+      const scope = keepsakeScope();
       const used = await canvasApi.useCanvasCharacter(projectId, character.id);
+      if (scope && scope === keepsakeScope() && used.kind === 'person') {
+        window.dispatchEvent(new CustomEvent('openfilm:character', { detail: { projectId, id: character.id, paths: used.pictures.map((p) => p.path) } }));
+      }
       if (target) {
         const main = used.pictures.find((p) => p.role === 'face') ?? used.pictures.find((p) => p.role === 'body') ?? used.pictures[0];
         const shape: Record<string, string> = { face: '1:1', body: '9:16', expressions: '1:1', turnaround: '16:9' };
@@ -1591,7 +1597,11 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     try {
       /* its kind as its pictures were made: a product's or a place's sheet, else a character */
       const kind = pictures.find((p) => p.kind)?.kind ?? 'person';
-      await canvasApi.saveCanvasCharacter(projectId, { name, kind, ...(about ? { about } : {}), pictures: pictures.map(({ role, path }) => ({ role, path })) });
+      const scope = keepsakeScope();
+      const character = await canvasApi.saveCanvasCharacter(projectId, { name, kind, ...(about ? { about } : {}), pictures: pictures.map(({ role, path }) => ({ role, path })) });
+      if (scope && scope === keepsakeScope() && kind === 'person') {
+        window.dispatchEvent(new CustomEvent('openfilm:character', { detail: { projectId, id: character.id } }));
+      }
       loadSubjects();
       onNotice(t('plugin.canvas.canvas.characters.kept').replace('{name}', name));
     } catch (e) { onError(e instanceof Error ? e.message : String(e)); }
@@ -1659,7 +1669,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     files,
     fileOf: (path) => byPath.get(path) ?? null,
     sources,
-    shown,
+    shown: active,
     showComposer: (id) => keepShown(id, true),
     reportError: onError,
     uploading: (id) => activeUploads.find((upload) => upload.version === id),
@@ -1833,7 +1843,7 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
     ...(chat ? { write, writing: (id: string) => writing.get(id), stopWriting: (id: string) => writers.current.get(id)?.abort(), uploadWritingFiles: onImportFiles } : {}),
     locate,
     ...(onRefer ? { refer: (id: string) => { const node = now.current.nodes.find((n) => n.id === id); const ref = node ? refOf(node) : null; if (ref) onRefer([ref]); } } : {}),
-  }), [chat, writing, boardId, files, byPath, sources, onAddToFilm, setNodes, editing, single, redraw, pictureTool, trimming, clipAI, modal, cutoutThen, providers, runsSeen, making, projectId, folder, onOpenSettings, nodes, edges, onReveal, onError, onImportFiles, activeUploads, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }), [chat, writing, boardId, files, byPath, sources, onAddToFilm, setNodes, editing, single, redraw, pictureTool, trimming, clipAI, modal, cutoutThen, providers, runsSeen, making, projectId, folder, onOpenSettings, nodes, edges, onReveal, onError, onImportFiles, activeUploads, active]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const onDrop = (event: React.DragEvent) => {
     const at = flow.screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -2262,6 +2272,8 @@ function BoardView({ shown = true, front = true, projectId, conversation = null,
           zoomOnPinch
           zoomOnScroll={false}
           panOnDrag={tool === 'hand' ? true : [1, 2]}
+          /* React Flow listens on window, including while the board is kept behind the editor. */
+          panActivationKeyCode={shown && front ? 'Space' : null}
           selectionOnDrag={tool === 'select'}
           selectionMode={SelectionMode.Partial}
           onSelectionStart={() => {

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import fs, { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -77,4 +78,49 @@ test('save, read, rename and delete beauty presets persist in Studio home', () =
     else process.env.OPENFILM_HOME = prevHome;
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+
+test('a beauty preset list that cannot be read keeps every preset and fails the save', (t) => {
+  const other = mkdtempSync(join(tmpdir(), 'openfilm-beauty-presets-'));
+  const had = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = other;
+  try {
+    saveBeautyPreset({ name: 'Original preset', vars: { '--of-beauty-smooth': '0.4' } });
+    const at = join(other, 'beauty-presets.json');
+    const read = fs.readFileSync;
+    const before = read(at, 'utf8');
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      if (String(file) === at) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.throws(() => saveBeautyPreset({ name: 'New preset', vars: { '--of-beauty-smooth': '0.2' } }), (e) => e.code === 'EBUSY');
+    assert.equal(read(at, 'utf8'), before);
+  } finally {
+    if (had === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = had;
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('a truncated beauty list is kept beside the new one, and a legacy array can still be edited', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-damaged-beauty-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = dir;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const at = join(dir, 'beauty-presets.json');
+  const input = { name: 'First', vars: { '--of-beauty-smooth': '0.4' } };
+  const { presets } = saveBeautyPreset(input);
+  const damaged = JSON.stringify({ presets }).slice(0, -1);
+  fs.writeFileSync(at, damaged);
+  assert.equal(saveBeautyPreset({ ...input, name: 'After' }).presets.length, 1);
+  const aside = fs.readdirSync(dir).filter((name) => name.startsWith('beauty-presets.json.damaged-'));
+  assert.equal(aside.length, 1);
+  assert.equal(readFileSync(join(dir, aside[0]), 'utf8'), damaged);
+  fs.writeFileSync(at, JSON.stringify(presets));
+  assert.equal(saveBeautyPreset({ ...input, name: 'Second' }).presets.length, 2);
 });

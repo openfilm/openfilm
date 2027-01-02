@@ -6,13 +6,14 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { chromium } from 'playwright-core';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
+import { signedInDesktop } from './community-account.mjs';
 
 const card = {
   id: '2026-12-01-demo', title: { en: 'After sunset' }, text: { en: 'Make a short film.' },
   image: null, from: '2026-12-01', until: '2026-12-31', link: 'openfilm://community/examples',
 };
 
-test('desktop events on a quiet home, including guests, without interrupting another dialog', { timeout: 90_000 }, async t => {
+test('desktop events wait for a signed-in, quiet home without interrupting another dialog', { timeout: 90_000 }, async t => {
   const scratch = await mkdtemp(join(tmpdir(), 'of-home-event-'));
   const old = { ...process.env };
   let browser, studio;
@@ -30,8 +31,8 @@ test('desktop events on a quiet home, including guests, without interrupting ano
   delete process.env.OPENFILM_API_KEY;
   studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
   browser = await chromium.launch({ headless: true });
-  for (const scenario of ['modal', 'corner', 'live']) {
-    const popup = scenario === 'live' ? 'modal' : scenario;
+  for (const scenario of ['guest', 'modal', 'corner', 'live']) {
+    const popup = scenario === 'corner' ? 'corner' : 'modal';
     const page = await browser.newPage({ viewport: { width: 1260, height: 850 }, locale: 'en-US' });
     page.setDefaultTimeout(12_000);
     const errors = [];
@@ -54,7 +55,7 @@ test('desktop events on a quiet home, including guests, without interrupting ano
         },
       };
     }, popup === 'modal' ? 'chat' : 'studio');
-    let claims = 0;
+    let checks = 0, claims = 0;
     let published = scenario !== 'live';
     let announce;
     if (scenario === 'live') await page.routeWebSocket('**/api/events*', socket => {
@@ -62,17 +63,30 @@ test('desktop events on a quiet home, including guests, without interrupting ano
     });
     const event = { ...card, popup };
     await page.route('**/api/news', r => r.fulfill({ json: { news: published ? [event] : [] } }));
-    await page.route('**/api/news/events', r => r.fulfill({ json: { events: published ? [event] : [] } }));
+    await page.route('**/api/news/events', r => {
+      checks++;
+      return r.fulfill({ json: { events: published ? [event] : [] } });
+    });
     await page.route('**/api/news/events/*', r => {
       if (r.request().method() === 'GET') return r.fulfill({ json: { active: published } });
       assert.equal(r.request().method(), 'POST');
       assert.equal(new URL(r.request().url()).pathname, '/api/news/events/' + event.id);
       return r.fulfill({ json: { claimed: ++claims === 1 } });
     });
+    if (scenario !== 'guest') await signedInDesktop(page);
     await page.goto(studio.origin + '/?key=' + studio.key);
     await page.locator('[data-desktop-home]').waitFor();
-    const guest = await page.evaluate(async () => (await fetch('/api/community/notifications/unread')).json());
-    assert.equal(guest.signedIn, false);
+    if (scenario === 'guest') {
+      const status = await page.evaluate(async () => (await fetch('/api/community/notifications/unread')).status);
+      assert.equal(status, 403);
+      await page.waitForTimeout(2300);
+      assert.equal(checks, 0);
+      assert.equal(claims, 0);
+      assert.equal(await page.locator('[data-event-popup]').count(), 0);
+      assert.deepEqual(errors, []);
+      await page.close();
+      continue;
+    }
     if (scenario === 'live') {
       await page.waitForResponse(r => new URL(r.url()).pathname === '/api/news/events');
       assert.equal(claims, 0);
@@ -105,7 +119,7 @@ test('desktop events on a quiet home, including guests, without interrupting ano
     }
     await notice.waitFor({ state: 'detached' });
     if (scenario === 'modal') {
-      // Closing a popup leaves the public event in the guest's notification center.
+      // Closing a popup leaves the public event in the member's notification center.
       if (!await page.locator('[data-project-sidebar]').isVisible()) await page.locator('[data-project-sidebar-trigger]').click();
       await page.getByRole('button', { name: /^Notifications/ }).click();
       await page.locator('[data-notifications-tab="updates"]').click();

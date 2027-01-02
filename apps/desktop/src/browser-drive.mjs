@@ -14,6 +14,8 @@
  * Reads no Electron module (the tab's WebContents is given), so the door's tests can stand a page in for it.
  */
 
+import { signingIn } from './browser-signin.mjs';
+
 /** The isolated world the app's script runs in: none of the page's, nor Electron's own (999). */
 export const WORLD = 1077;
 /** the longest side of a screenshot, in its pixels (the page's own pixels when it is smaller) */
@@ -423,6 +425,15 @@ export function parseKey(combo, { mac = process.platform === 'darwin' } = {}) {
   return { ...def, modifiers, commands };
 }
 
+/** Only the driver's own failures may supply a reason for the chat. */
+export class DriverError extends Error {
+  /** @param {'tabGone' | 'timeout' | 'covered' | 'moved' | 'notReady'} reason @param {string} message */
+  constructor(reason, message) {
+    super(message);
+    this.reason = reason;
+  }
+}
+
 /**
  * The driver of one tab's page. `contents`: its WebContents (or what stands in for it in a test).
  * @param {any} contents
@@ -433,9 +444,14 @@ export function driverOf(contents) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let idle = null;
   const dbg = contents.debugger;
+  function checkPage() {
+    if (contents.isDestroyed()) throw new DriverError('tabGone', 'The tab is gone.');
+    if (signingIn.has(contents)) throw new DriverError('notReady', 'Leave sign-in to the person.');
+  }
 
   /** The DevTools protocol on the page, attached the first time and let go once the agent leaves it a while. */
   async function cdp(/** @type {string} */ method, /** @type {any} */ params = {}) {
+    checkPage();
     if (!dbg.isAttached()) {
       attaching ??= (async () => {
         try { dbg.attach('1.3'); } catch (error) { if (!dbg.isAttached()) throw error; }
@@ -443,6 +459,7 @@ export function driverOf(contents) {
         await dbg.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
       })().finally(() => { attaching = null; });
       await attaching;
+      checkPage();
     }
     if (idle) clearTimeout(idle);
     idle = setTimeout(() => { try { if (dbg.isAttached()) dbg.detach(); } catch { /* gone */ } }, 120_000);
@@ -452,10 +469,10 @@ export function driverOf(contents) {
 
   /** One of the isolated world's functions, with its arguments. */
   async function page(/** @type {string} */ fn, /** @type {any} */ args = {}) {
-    if (contents.isDestroyed()) throw new Error('The tab is gone.');
+    checkPage();
     /* a page that goes somewhere else meanwhile may never answer */
     let timer;
-    const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new Error('The page did not answer (it may be loading). Wait for it, then try again.')), PAGE_MS); });
+    const late = new Promise((_, fail) => { timer = setTimeout(() => fail(new DriverError('timeout', 'The page did not answer (it may be loading). Wait for it, then try again.')), PAGE_MS); });
     try {
       return await Promise.race([contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: `${PAGE};globalThis.__openfilmDrive.${fn}(${JSON.stringify(args)})` }], false), late]);
     } finally { clearTimeout(timer); }
@@ -499,7 +516,7 @@ export function driverOf(contents) {
       for (let n = 1; n <= count; n++) {
         if (ref) {
           const p = await page('point', { ref, scroll: false });
-          if (p.over || p.x !== x || p.y !== y) throw new Error('The target moved or was covered. Read the page again before clicking.');
+          if (p.over || p.x !== x || p.y !== y) throw new DriverError(p.over ? 'covered' : 'moved', 'The target moved or was covered. Read the page again before clicking.');
         }
         check();
         await mouse({ type: 'mousePressed', x, y, button, clickCount: n, buttons: button === 'left' ? 1 : button === 'right' ? 2 : 4, modifiers });
@@ -538,8 +555,9 @@ export function driverOf(contents) {
      */
     async screenshot({ hidden = false } = {}) {
       const size = await page('view');
+      checkPage();
       const image = await contents.capturePage(undefined, { stayHidden: hidden, stayAwake: true });
-      if (!image || image.isEmpty()) throw new Error('The page has not been drawn yet. Wait for it to load, then try again.');
+      if (!image || image.isEmpty()) throw new DriverError('notReady', 'The page has not been drawn yet. Wait for it to load, then try again.');
       const width = Math.max(1, Number(size?.width) || image.getSize().width);
       const height = Math.max(1, Number(size?.height) || image.getSize().height);
       const fit = Math.min(1, SHOT_MOST / Math.max(width, height));

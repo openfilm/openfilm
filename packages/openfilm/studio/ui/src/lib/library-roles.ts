@@ -7,10 +7,9 @@
 import * as React from 'react';
 import { api } from '@/api';
 import { kept } from './sidebar-state';
+import type { RoleKind, RoleSubtype, SubjectType } from './subject-types';
 
-export type RoleKind = 'person' | 'object' | 'place';
-type RoleSubtype = 'product' | 'style' | 'other' | 'avatar';
-export type SubjectType = RoleKind | RoleSubtype;
+export type { RoleKind, SubjectType } from './subject-types';
 export const SUBJECT_TYPES: readonly SubjectType[] = ['person', 'avatar', 'place', 'object', 'product', 'style', 'other'];
 export function subjectFields(type: SubjectType): { kind: RoleKind; subtype: RoleSubtype | null } {
   if (type === 'person' || type === 'place' || type === 'object') return { kind: type, subtype: null };

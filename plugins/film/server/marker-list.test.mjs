@@ -5,7 +5,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { captions, markers } from '../actions.mjs';
-import { filmHtml } from '../lib/film-doc.mjs';
+import { clipSpan, filmHtml, filmSecondOf } from '../lib/film-doc.mjs';
+import { filmWords } from './captions.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'of-marker-list-'));
 after(() => rmSync(root, { recursive: true, force: true }));
@@ -118,4 +119,50 @@ test('a word wholly before a trim, even within rounding tolerance, is absent fro
   assert.deepEqual(data.rows.map((r) => r.text), ['好']);
   const placed = await markers({}, { cwd });
   assert.equal(placed.data.timelines[0].markers[0].said.after, '好');
+});
+
+test('captions --timeline and markers keep words sharing a timestamp in order, once across a cut', async () => {
+  const cwd = join(root, 'shared');
+  put('shared/film.html', film([{ clips: [
+    { id: 'a', src: 'vo.mp3', time: [0, 1] },
+    { id: 'b', src: 'vo.mp3', time: [1, 1.75], at: 2, speed: 2 },
+  ] }]));
+  put('shared/vo.mp3', '');
+  put('shared/vo.vtt', 'WEBVTT\n\n00:00:00.500 --> 00:00:01.800\n'
+    + '我<00:00:00.500>们<00:00:00.500>在<00:00:00.700>这<00:00:00.850>里'
+    + '<00:00:01.000>明<00:00:01.000>天<00:00:01.350>再<00:00:01.500>见\n');
+  put('shared/.openfilm/markers.json', [{ id: 'cut', t: 2 }]);
+  const { data } = await captions({ timeline: true }, { cwd });
+  assert.deepEqual(data.rows, [
+    { startMs: 500, endMs: 1000, text: '我们在这里' },
+    { startMs: 2000, endMs: 2375, text: '明天再见' },
+  ]);
+  const placed = await markers({}, { cwd });
+  assert.deepEqual(placed.data.timelines[0].markers[0].said, { before: '我们在这里', after: '明天再见' });
+});
+
+test('timeline text keeps a number before a shared mark and the last word before timed punctuation', async () => {
+  const cwd = join(root, 'punctuation');
+  put('punctuation/film.html', film([{ clips: [{ id: 'sample', src: 'voice.wav', time: [0, 5] }] }]));
+  put('punctuation/voice.wav', '');
+  put('punctuation/voice.vtt', 'WEBVTT\n\n00:00:01.000 --> 00:00:04.000\n' +
+    '15<00:00:01.000>个<00:00:01.300>，<00:00:02.000>到<00:00:02.200>了<00:00:02.200>。\n');
+  const words = async (timeline) => (await captions({ timeline }, { cwd })).data.rows.map(r => r.text).join('');
+  assert.equal(await words(false), '15个，到了。');
+  assert.equal(await words(true), await words(false));
+});
+
+test('a speed curve can round several words to one millisecond without moving their neighbors or reviving trimmed words', async () => {
+  const cwd = join(root, 'curve');
+  const clip = { id: 'v', src: 'vo.mp4', at: 4, time: [1, 4], speed: 2, speedCurve: [[1, 1], [2.2, 1], [2.8, 4], [4, 4]] };
+  put('curve/vo.mp4', '');
+  put('curve/vo.vtt', 'WEBVTT\n\n00:00:00.970 --> 00:00:00.995\n前<00:00:00.970>面\n\n'
+    + '00:00:03.000 --> 00:00:03.800\n<00:00:03.000>一<00:00:03.001>二<00:00:03.002>三<00:00:03.003>四<00:00:03.500>五\n');
+  const { words } = await filmWords(cwd, { tracks: [{ clips: [clip] }] });
+  const span = clipSpan(clip, 4);
+  const at = (s) => Math.round((4 + filmSecondOf(span, s)) * 1000);
+  assert.equal(words.map((w) => w.text).join(''), '一二三四五');
+  assert.deepEqual(words.map((w) => w.startMs), [3, 3.001, 3.002, 3.003, 3.5].map(at));
+  assert.ok(words.every((w) => w.endMs > w.startMs));
+  assert.equal(words.at(-1).endMs, at(3.8));
 });

@@ -1,7 +1,6 @@
-import { type OutsideStep, declarations, declared, filmApi, withDeclarations } from '@openfilm/film/page';
-import { chainOf, withChain } from 'openfilm/color';
+import { type OutsideStep, declarations, filmApi } from '@openfilm/film/page';
 import { ApiError } from 'openfilm/studio';
-import type { ColorBase, ColorFile, ColorWrite } from './clip-color.ts';
+import { recoveredColorStyle, type ColorBase, type ColorFile, type ColorWrite } from './clip-color.ts';
 import { writeColorFiles } from './color-files.ts';
 
 export type PendingColorEdit = { clip: string; before: string | null; value: string | null };
@@ -16,7 +15,9 @@ export type PendingColorWrite = {
   base: ColorBase[];
 };
 type CurrentFilm = { rev: string; tracks: readonly { clips: readonly { id: string; style?: string | null }[] }[] };
-type Bind = (edits: { clip: string; prop: 'style'; value: string | null }[], step: OutsideStep | null) => Promise<string | null>;
+type Binding = { clip: string; prop: 'style'; value: string | null };
+/** Return null only after confirming the binding in the saved film. */
+type Bind = (edits: Binding[], step: OutsideStep | null) => Promise<string | null>;
 export type ColorWriteRecovery =
   | { state: 'done' | 'recovered' }
   | { state: 'blocked' | 'failed'; why: string };
@@ -131,26 +132,34 @@ export function readColorWriteRecovery(projectId: string): PendingColorWrite | n
   } catch { return null; }
 }
 
-const styleOf = (film: CurrentFilm, id: string): string | null | undefined => {
+const styleOf = (film: Pick<CurrentFilm, 'tracks'>, id: string): string | null | undefined => {
   const clip = film.tracks.flatMap((track) => track.clips).find((candidate) => candidate.id === id);
   return clip ? clip.style ?? null : undefined;
 };
+
+const styleKey = (style: string | null): string => JSON.stringify(declarations(style ?? '').sort(([a], [b]) => a.localeCompare(b)));
+
+function hasBindings(film: Pick<CurrentFilm, 'tracks'>, edits: Binding[]): boolean {
+  return edits.every(({ clip, value }) => {
+    const style = styleOf(film, clip);
+    return style !== undefined && styleKey(style) === styleKey(value);
+  });
+}
+
+/** The editor can show an optimistic edit while the saved film has been rebased. */
+export async function confirmColorBinding(projectId: string, edits: Binding[]): Promise<string | null> {
+  const saved = await filmApi.film(projectId);
+  return saved.rev && saved.doc && saved.value && !saved.filmMissing && hasBindings(saved.value, edits)
+    ? null : 'The saved film does not contain the recovered color edit.';
+}
 
 /**
  * Finish only the interrupted file+style transaction. A different film revision, a changed target, or a file that is
  * neither its recorded base nor the requested bytes is left alone for the person to inspect.
  */
-function preserveCurrentDeclarations(current: string | null | undefined, pending: string | null): string | null {
-  if (!current || !pending) return pending;
-  const next = withChain(current, chainOf(pending));
-  return withDeclarations(next ?? '', { '--of-match-file': declared(pending, '--of-match-file') ?? null }) || null;
-}
-
-const styleKey = (style: string | null | undefined): string => JSON.stringify([...declarations(style ?? '')].sort(([a], [b]) => a.localeCompare(b)));
-
 export async function resumeColorWrite(pending: PendingColorWrite, current: CurrentFilm, bind: Bind): Promise<ColorWriteRecovery> {
-  const edits = pending.edits.map(({ clip, value }) => ({ clip, prop: 'style' as const, value: preserveCurrentDeclarations(styleOf(current, clip), value) }));
-  const stylesDone = pending.edits.every(({ clip }, index) => styleKey(styleOf(current, clip)) === styleKey(edits[index].value));
+  const edits = pending.edits.map(({ clip, before, value }) => ({ clip, prop: 'style' as const, value: recoveredColorStyle(before, value) }));
+  const stylesDone = hasBindings(current, edits);
   if (!stylesDone) {
     if (current.rev !== pending.rev) return { state: 'blocked', why: 'The timeline changed after the interrupted color save.' };
     if (pending.edits.some(({ clip, before }) => styleOf(current, clip) !== before)) return { state: 'blocked', why: 'A clip changed after the interrupted color save.' };
@@ -199,7 +208,7 @@ export async function resumeColorWrite(pending: PendingColorWrite, current: Curr
   }
   let failed: string | null;
   try { failed = await bind(edits, step); } catch (error) { failed = error instanceof Error ? error.message : String(error); }
-  if (failed) {
+  if (failed !== null) {
     // The edit receipt can be lost after the server bound it. Keep the bytes and the journal; reopening reconciles
     // that case instead of rolling back a file that the saved film may already name.
     return { state: 'failed', why: failed };

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { basename, join, relative, sep } from 'node:path';
 import { readFilmFile } from '../lib/film-doc.mjs';
 import { compoundOuter } from './parts.mjs';
+import { patchProjectSettings, PROJECT_SETTINGS_FILE, readProjectSettings } from './project-settings.mjs';
 import { locate } from '../lib/shared.mjs';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
 import {
@@ -172,6 +173,63 @@ test('made the main one: the two films swap places, files named from where each 
   assert.equal(readFileSync(join(root, '.openfilm', 'settings.json'), 'utf8'), '{"fps":25}\n');
   assert.equal(readFileSync(join(root, v, '.openfilm', 'settings.json'), 'utf8'), '{"fps":30}\n');
   assert.deepEqual((await listTimelines(root)).map((t) => [t.folder, t.name, t.main]), [[v, 'Wide', false], ['', 'Vertical', true]], 'each tab where it was, under its name');
+});
+
+for (const mode of ['commit', 'rollback', 'rollback on a blank timeline']) {
+  test(`both timelines keep concurrent settings edits through a swap ${mode}`, { timeout: 10000 }, async (t) => {
+    const fail = mode !== 'commit';
+    const blank = mode === 'rollback on a blank timeline';
+    const folder = await createTimeline(root, { name: 'Other', from: blank ? null : '' });
+    const other = join(root, folder);
+    if (!blank) await patchProjectSettings(other, { fps: 24 });
+    const trackNames = [{ name: 'Voice', index: 0, clips: [] }];
+    const trackHeights = [{ height: 70, index: 1, clips: [] }];
+    let edits;
+    // An unlocked PATCH can finish during the swap. A locked one must wait until we let the swap continue.
+    const editBoth = async () => {
+      edits = Promise.all([patchProjectSettings(root, { trackNames }), patchProjectSettings(other, { trackHeights })]);
+      let timer;
+      try { await Promise.race([edits, new Promise((done) => { timer = setTimeout(done, 200); })]); }
+      finally { clearTimeout(timer); }
+    };
+    if (fail) {
+      const rename = fs.rename;
+      t.mock.method(fs, 'rename', async (from, to) => {
+        if (to === join(root, '.openfilm/timelines.json')) {
+          await editBoth();
+          throw Object.assign(new Error('disk full'), { code: 'ENOSPC' });
+        }
+        return rename(from, to);
+      });
+    } else {
+      const read = fs.readFile;
+      t.mock.method(fs, 'readFile', async (file, ...rest) => {
+        const bytes = await read(file, ...rest);
+        if (!edits && file === join(root, PROJECT_SETTINGS_FILE)) await editBoth();
+        return bytes;
+      });
+    }
+    syncBuiltinESMExports();
+    try {
+      const swap = makeMainTimeline(root, folder);
+      if (fail) await assert.rejects(swap, { code: 'ENOSPC' });
+      else await swap;
+      assert.ok(edits);
+    } finally {
+      t.mock.restoreAll();
+      syncBuiltinESMExports();
+      await edits;
+    }
+    assert.deepEqual(await readProjectSettings(root), { fps: fail ? 30 : 24, trackNames });
+    assert.deepEqual(await readProjectSettings(other), blank ? { trackHeights } : { fps: fail ? 24 : 30, trackHeights });
+  });
+}
+
+test('a swap refuses to lock the same settings folder twice through a link', async () => {
+  const folder = await createTimeline(root, { name: 'Link' });
+  await fs.symlink(join(root, '.openfilm'), join(root, folder, '.openfilm'), 'junction');
+  await assert.rejects(makeMainTimeline(root, folder), { status: 409 });
+  assert.equal(readFileSync(join(root, 'film.html'), 'utf8'), FILM);
 });
 
 test('a timeline drawn alone (look, render, its export) is served from the project, whose files it names', async () => {

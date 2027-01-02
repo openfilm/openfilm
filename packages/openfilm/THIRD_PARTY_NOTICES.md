@@ -23,9 +23,12 @@ The editor uses **BlockNote** (MPL-2.0, including Emojibase and CLDR notices), *
 **Mantine** and **Shiki** (MIT) and **Hls.js** (Apache-2.0). See the beginning of the license text file for
 the exact editable BlockNote and ELK sources and instructions. Desktop also uses **Lexical** (MIT).
 
-The editor and chat display provider marks adapted from **Lobe Icons** (MIT, © 2023 LobeHub). Some marks
-come directly from provider brand assets, including Devin, Keenable, Inworld and Cartesia. All names and
-trademarks remain the property of their respective owners. See the [asset references](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/lib/provider-marks.ts).
+The editor and chat display provider and model marks adapted from **Lobe Icons** (MIT, © 2023 LobeHub). Some marks
+come directly from brand assets, including Devin, Keenable, Inworld, Cartesia and [Wan](https://wan.video/). AtomCode's is the
+[icon of its VS Code extension](https://github.com/atomgit-atomcode/atomcode/blob/853ad7f1943ebcc1129064d84807fe92e6e15406/extensions/vscode/resources/icon.svg)
+(MIT, © 2026 Yubang Xu), in one color with its strokes converted to outlines. All names and
+trademarks remain the property of their respective owners. See the [provider marks](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/lib/provider-marks.ts)
+and [model marks](https://github.com/openfilm/openfilm/blob/main/packages/openfilm/studio/ui/src/components/models/ModelMark.tsx).
 
 Studio's editor (`studio/ui/dist`) bundles:
 
@@ -37,6 +40,9 @@ Studio's editor (`studio/ui/dist`) bundles:
 - The **landscapes** behind Chat's home (`studio/ui/src/components/chat-home/walls`, with the page of each), from Wikimedia
   Commons: CC0 1.0 Universal, by samsommer, liu qiaojun, Romain Guy, Samuel Zeller and Quentin Leclercq; the one of Lake
   McDonald in the public domain, by Glacier National Park (U.S. National Park Service).
+- The **photographs of makers at work** in the New Year festival (`studio/ui/src/components/festival/art/stills/makers-*.webp`,
+  with the page of each in `festival/Makers-photography.md`), from Unsplash: Unsplash License
+  (https://unsplash.com/license), not MIT.
 - **Remix Icon** marks for LinkedIn and WeChat Channels: Apache License 2.0, © Remix Design (https://github.com/Remix-Design/RemixIcon).
 - **React Flow** (`@xyflow/react`, `@xyflow/system`), the canvas: MIT License, © webkid GmbH; with **zustand** (MIT License,
   © Paul Henschel), **classcat** (MIT License, © Jorge Bucaran) and the **d3** modules it uses (d3-drag, d3-selection,
@@ -53,6 +59,7 @@ The connectors use product marks to identify the applications they work with.
 - **Godot** icon by the Godot Engine contributors, from the [Godot press kit](https://godotengine.org/press/),
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The SVG uses a scalable viewBox.
 - **Unity** and **Unreal Engine** marks from [Simple Icons](https://simpleicons.org/) (CC0 1.0), on square backgrounds.
+- **LibTV** icon from the [official LibTV plugin](https://github.com/liblib-ai/marketplace/blob/main/plugins/libtv/assets/libtv-icon.svg).
 - **After Effects** and **Premiere Pro** icons from [Adobe](https://www.adobe.com/creativecloud/video.html),
   **Houdini** badge from [SideFX](https://www.sidefx.com/company/press/) and **CapCut** icon from the Cut editor.
   Product names and marks belong to their respective owners.

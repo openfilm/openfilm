@@ -1,26 +1,27 @@
 /** Taking part in an activity of the Community: from its card on the home to a film's publish page with its tag on it, or with such a film and its post elsewhere, until it closes; and who won. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 import { openProject } from '../../packages/openfilm/studio/server/projects.mjs';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 import { startStudio } from '../../packages/openfilm/studio/server/server.mjs';
 
 /** Studio with these activities, as they are tried on this computer, and its home open in a browser. @param {(root: string) => Promise<unknown[]>} written @param {(page: import('playwright-core').Page, studio: any) => Promise<void>} run */
-async function onTheHome(written, run) {
+async function onTheHome(written, run, editorDir = process.env.OPENFILM_TEST_EDITOR_DIR) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-activity-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'EXAMPLES_INDEX'].map((name) => `OPENFILM_${name}`), saved = new Map(names.map((name) => [name, process.env[name]]));
   for (const name of names) process.env[name] = join(scratch, name);
   let studio, browser;
   try {
-    await mkdir(process.env.OPENFILM_HOME, { recursive: true });
+    await signedInStudio(scratch, saved);
     // Live campaigns would otherwise displace these fixtures or keep the ended cards off the home page.
     await writeFile(process.env.OPENFILM_EXAMPLES_INDEX, JSON.stringify({ version: 1, news: [], examples: [] }));
     const own = await written(join(process.env.OPENFILM_LIBRARY, 'Walk')), ids = new Set(own.map((/** @type {any} */ one) => one.id));
     await writeFile(join(process.env.OPENFILM_HOME, 'activities.json'), JSON.stringify(own));
-    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
+    studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir });
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
     const page = await browser.newPage({ viewport: { width: 1400, height: 900 }, locale: 'en-US', reducedMotion: 'reduce' }), errors = [];
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 10_000);
@@ -40,6 +41,7 @@ async function onTheHome(written, run) {
       const res = await route.fetch();
       return route.fulfill({ json: { activities: (await res.json()).activities.filter((/** @type {any} */ one) => ids.has(one.id)) } });
     });
+    await signedInDesktop(page);
     await page.goto(`${studio.origin}/?key=${studio.key}`);
     await run(page, studio);
     assert.deepEqual(errors, []);
@@ -69,6 +71,38 @@ test('a film published for an activity has its tag in its description already', 
     assert.equal(await page.locator('[data-film-field="about"] textarea').inputValue(), '#citywalk ');
     assert.deepEqual(await page.locator('[data-film-about-tag]').allInnerTexts(), ['#citywalk']);
   });
+});
+
+test('an activity pressed in a window older than the files under it: the window loads itself anew and shows it', { timeout: 120_000 }, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'of-activity-built-')), at = join(root, 'ui'), next = join(root, 'next');
+  const built = process.env.OPENFILM_TEST_EDITOR_DIR ?? new URL('../../packages/openfilm/studio/ui/dist', import.meta.url).pathname;
+  try {
+    for (const to of [at, next]) await cp(built, to, { recursive: true, filter: (from) => !from.endsWith('.map') });
+    /* the same pages built again: each file under another name, and named so in the others */
+    const files = (await readdir(join(next, 'assets'))).filter((name) => /-[\w-]{8}\.(?:js|css)$/.test(name));
+    const renamed = new Map(files.map((name) => [name, name.replace(/[\w-](?=\.(?:js|css)$)/, (last) => (last === 'a' ? 'b' : 'a'))]));
+    const names = /[\w.-]+-[\w-]{8}\.(?:js|css)/g;
+    await Promise.all([join(next, 'index.html'), ...files.map((name) => join(next, 'assets', name))].map(async (file) => {
+      await writeFile(file, (await readFile(file, 'utf8')).replace(names, (name) => renamed.get(name) ?? name));
+    }));
+    await Promise.all([...renamed].map(([from, to]) => rename(join(next, 'assets', from), join(next, 'assets', to))));
+
+    await onTheHome(async () => [{ id: 'city-walk', title: { en: 'City walk' }, from: '2026-01-01', activity: { reward: { en: '500 credits' }, tag: 'citywalk' } }], async (page) => {
+      const card = page.locator('[data-home-activity="city-walk"]');
+      await card.waitFor();
+      let loaded = 0;
+      page.on('load', () => { loaded += 1; });
+      await rename(at, join(root, 'before'));
+      await rename(next, at);
+      await card.click();
+      await page.locator('[data-activity-page="city-walk"]').waitFor();
+      assert.equal(loaded, 1);
+      assert.equal(await page.getByText('This page couldn’t be shown.').count(), 0);
+      /* and it stays, once the account was read */
+      await page.waitForTimeout(1500);
+      assert.equal(await page.locator('[data-activity-page="city-walk"]').count(), 1);
+    }, at);
+  } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 }); }
 });
 
 test('once a film is shared for an activity that asks for its post too, its page leads back to hand both in', { timeout: 120_000 }, async () => {
@@ -143,9 +177,10 @@ test('a film shared here is handed in with its post elsewhere, others in their p
     await field.fill('v.test/video/2'); await field.press('Enter');
     await stands.filter({ hasText: 'Snow' }).filter({ hasText: 'v.test/video/2' }).waitFor();
     assert.deepEqual(sent, [{ film: 'example:mika/rain', link: 'https://v.test/abc/' }, { film: 'example:mika/snow', link: 'https://v.test/video/2' }]);
-    assert.equal(await page.locator('[data-activity-films]').count(), 0, 'the films made for it wait until it has closed');
+    assert.equal(await page.locator('[data-activity-films]').count(), 0, 'entries are hidden during submissions');
     await page.locator('[data-activity-state="judging"]').waitFor({ timeout: 60_000 });
-    await page.locator('[data-activity-films]').waitFor();
+    await page.locator('[data-activity-schedule] [aria-current=step]').waitFor();
+    assert.equal(await page.locator('[data-activity-films], [data-activity-winners]').count(), 0, 'entries wait for the published results');
     assert.equal(await page.locator('[data-activity-join]').count(), 0);
     /* none is on now: the home has the last few, and one that is over says who won, the first prize first */
     await page.goto(`${studio.origin}/?key=${studio.key}`);

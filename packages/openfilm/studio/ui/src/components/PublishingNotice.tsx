@@ -1,7 +1,7 @@
 /**
  * A share on its way, in the desktop sidebar above the account, once its publish page is left (River, 2026-12-03: "点击
  * 发布等半天也不知道在干嘛"): what goes, its step and how far, a bar; a press goes back to its page. Failed, it says why,
- * and Go on sends what the service still lacks (Studio's `community/share/<id>/again`); its × puts it away. On its way,
+ * and a pack reopens its draft for review. Other shares send what the service still lacks (Studio's `community/share/<id>/again`); its × puts it away. On its way,
  * its × cancels it, asked once more (Studio's `community/share/<id>/cancel`; River, 2026-12-06: "所有发布类型都可以后台
  * 异步（也可以中途取消等等操作）"). A publish page is left as soon as its share is on its way: a notice says it goes on
  * here. As one ends done while the window is in front, its card says so for a moment (uploaded; a post listed at once:
@@ -80,7 +80,7 @@ export function PublishingNotice() {
       known.set(job.id, job.state);
       sawShare(job.id, job.state);
       const title = job.title || t('publishProgress.untitled');
-      if (job.state === 'done') shareDone(job.id);
+      if (job.state === 'done') shareDone(job.id, job.submission);
       if (job.state === 'failed') shareDropped(job.id);
       if (!before && !first && !ended(job.state) && !followed.has(job.id) && !document.hidden) {
         toast.show(t('publishProgress.backgroundToast').replace('{title}', title));
@@ -132,6 +132,10 @@ function ShareCard({ job, onChange }: { job: Listed; onChange: () => void }) {
   const place = sharePlaces()[job.id];
   const title = job.title || t('publishProgress.untitled');
   const back = place ? () => openPlugins({ line: place.line, sub: place.sub ?? null }) : undefined;
+  // Files in a pack can change on disk. Reopen the exact draft so the contributor sees what
+  // will be uploaded and confirms the license again. Never replay a pack with no known source.
+  const review = place?.line.startsWith('pack-publish:') ? back
+    : !place && job.kind === 'pack' ? () => openPlugins({ line: 'publish', sub: 'packs' }) : undefined;
   const again = () => {
     setGoing(true);
     void shareApi.again(job.id).then(({ job: next }) => { if (place) keepSharePlace(next, place); tellShares(); }, () => {}).finally(() => { setGoing(false); onChange(); });
@@ -158,7 +162,9 @@ function ShareCard({ job, onChange }: { job: Listed; onChange: () => void }) {
           : stoppable && !asking ? <button type="button" className={styles.close} onClick={() => setAsking(true)} aria-label={t('publishProgress.cancel')} title={t('publishProgress.cancel')} data-publishing-cancel=""><X size={13} aria-hidden /></button> : null}
       </div>
       {failed ? (
-        <button type="button" className={styles.again} onClick={again} disabled={going} data-publishing-again=""><RotateCcw size={13} aria-hidden />{t('publishProgress.again')}</button>
+        <button type="button" className={styles.again} onClick={review ?? again} disabled={going} data-publishing-again="">
+          <RotateCcw size={13} aria-hidden />{t(review ? (back ? 'publishProgress.back' : 'publish.toWorks') : 'publishProgress.again')}
+        </button>
       ) : <Bar share={share} />}
       {asking && stoppable ? <AskCancel onCancel={cancel} onKeep={() => setAsking(false)} /> : null}
     </section>

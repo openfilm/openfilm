@@ -25,6 +25,7 @@ import { Check, CircleHelp, Download, ExternalLink, KeyRound, Loader2, Plus, Ref
 import { useLanguage, useT } from '@/i18n';
 import { BYOK_EFFORTS, studioHost, type HostAgent, type HostAgentDiagnosis, type HostAgentId, type HostAgentUsage, type HostByokEffort, type HostByokEffortLevel, type HostByokFormat, type HostOwnModel } from '@/lib/host';
 import { parseContextLength } from '@/lib/context-length';
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import { PROVIDER_SITES } from '@/lib/providers';
 import { accountOrg, maskedAgentEmail, missingActions, ownModelError, ownNetwork, switchOffer } from '@/lib/agent-row';
 
@@ -65,7 +66,7 @@ export function useHostAgents(): HostAgent[] | null {
 
 /** The person's own agents (the app's AGENTS), in the roster's order. */
 const OWN: readonly HostAgentId[] = ['codex', 'claude', 'copilot', 'cursor', 'opencode', 'codebuddy', 'qwen', 'kimi', 'minimax', 'deepseek', 'antigravity',
-  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao', 'zcode'];
+  'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'doubao', 'zcode', 'atomcode'];
 const MORE_ORDER: Partial<Record<HostAgentId, number>> = { antigravity: 0, deepseek: 1 };
 /** whose maker's mark is its company's */
 export function AgentMark({ id, size = 20 }: { id: HostAgentId; size?: number }) {
@@ -129,6 +130,7 @@ function UsageBar({ window: w }: { window: HostAgentUsage['windows'][number] }) 
 
 export function AgentsSection() {
   const t = useT();
+  const signedIn = Boolean(useKeepsakeScope());
   const agents = useHostAgents();
   const codexUsage = useCodexUsage(agents);
   const host = studioHost?.agents;
@@ -147,7 +149,9 @@ export function AgentsSection() {
   /* the agent whose account the person is switching: asked first, or told where it switches */
   const [switching, setSwitching] = React.useState<HostAgentId | null>(null);
   if (!host) return null;
-  const offerSwitch = (agent: HostAgent) => switchOffer(agent, { switchAccount: Boolean(host.switchAccount) });
+  // The OpenFilm model can be ready with an environment key alone, or while sign-out propagates.
+  const offerSwitch = (agent: HostAgent) => agent.id === 'openfilm' && !signedIn ? null
+    : switchOffer(agent, { switchAccount: Boolean(host.switchAccount) });
   const refreshAgents = () => {
     setRefreshing(true);
     setRefreshError(null);
@@ -245,6 +249,7 @@ export function AgentsSection() {
 
   /* whose sign-in it is: an account's organization, email and plan as the program says them, or how it signs in */
   const accountLine = (agent: HostAgent) => {
+    if (agent.id === 'openfilm' && !signedIn) return null;
     /* Codex says its email and plan only to its app server: the usage's answer, when it has come */
     const told = agent.id === 'codex' ? codexUsage?.account : undefined;
     const a = agent.account;
@@ -476,7 +481,7 @@ export function AgentsSection() {
         connectionStatus={dialogStatus(openfilmAgent)}
         connectionError={error?.id === 'openfilm' ? error.text : openfilmAgent.error}
         actions={openfilmAgent.status === 'ready' ? <>
-          <SettingsLinkButton href={`https://${PROVIDER_SITES.openfilm}/account`}>{t('settings.providers.account')}<ExternalLink size={12} /></SettingsLinkButton>
+          {signedIn ? <SettingsLinkButton href={`https://${PROVIDER_SITES.openfilm}/account`}>{t('settings.providers.account')}<ExternalLink size={12} /></SettingsLinkButton> : null}
           <SettingsButton variant="quiet" disabled={busy === 'openfilm'} title={t('settings.agents.openfilmDisconnect')}
             onClick={() => act('openfilm', () => host.disconnect('openfilm'))}>{t('settings.providers.disconnect')}</SettingsButton>
         </> : action(openfilmAgent)} /> : null}
@@ -621,7 +626,9 @@ function Offer({ chosen, dim, title, onClick, children }: { chosen: boolean; dim
  * on, and its context length (empty: 128K). Checked before it is kept. The model services running on this computer
  * are offered under the address, and the models at an address on the person's own machines under the model.
  */
-export function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; models: HostOwnModel[]; onDone: () => void }) {
+export function OwnModelForm({ model, models, onDone, compact = false }: {
+  model?: HostOwnModel; models: HostOwnModel[]; onDone: () => void; compact?: boolean;
+}) {
   const t = useT();
   const host = studioHost?.agents;
   const [name, setName] = React.useState(model?.name ?? '');
@@ -680,6 +687,27 @@ export function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; 
       : here ? t('settings.agents.keyNotNeeded') : t('settings.agents.keyPlaceholder');
   const offers = 'flex flex-wrap items-center gap-1.5 pl-[100px]';
   const label = (text: string) => <span className="w-[92px] shrink-0 text-[13px] text-[var(--text-muted)]">{text}</span>;
+  const tuning = (
+    <>
+      <div className="flex items-start gap-2">
+        <span className="flex h-8 items-center">{label(t('settings.agents.efforts'))}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <EffortPicker value={effort} onChange={setEffort} />
+          <p className="text-[12.5px] leading-relaxed text-[var(--text-faint)]">{t('settings.agents.effortHint')}</p>
+        </div>
+      </div>
+      <div className="flex items-start gap-2">
+        <span className="flex h-10 items-center">{label(t('settings.agents.context'))}</span>
+        <div className="flex min-w-0 flex-1 flex-col gap-2">
+          <SettingsField value={contextText} onChange={(e) => setContextText(e.target.value)} inputMode="numeric" placeholder="128000"
+            aria-label={t('settings.agents.context')} aria-invalid={!context} className="font-mono placeholder:font-sans" spellCheck={false} />
+          <p className={context ? 'text-[12.5px] leading-relaxed text-[var(--text-faint)]' : 'text-[12.5px] leading-relaxed text-[var(--err)]'}>
+            {t(context ? 'settings.agents.contextHint' : 'settings.agents.contextBad')}
+          </p>
+        </div>
+      </div>
+    </>
+  );
   return (
     <form className="flex flex-col gap-2.5 rounded-[8px] border border-[var(--border-strong)] p-3" onSubmit={(e) => { e.preventDefault(); if (!state.busy) save(); }}>
       <div className="flex items-center gap-2">
@@ -725,23 +753,12 @@ export function OwnModelForm({ model, models, onDone }: { model?: HostOwnModel; 
           placeholder={keyHint} aria-label={t('settings.agents.key')} />
       </div>
       {inClear ? <p className="pl-[100px] text-[12.5px] leading-relaxed text-[var(--warn)]">{t('settings.agents.keyInClear')}</p> : null}
-      <div className="flex items-start gap-2">
-        <span className="flex h-8 items-center">{label(t('settings.agents.efforts'))}</span>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <EffortPicker value={effort} onChange={setEffort} />
-          <p className="text-[12.5px] leading-relaxed text-[var(--text-faint)]">{t('settings.agents.effortHint')}</p>
-        </div>
-      </div>
-      <div className="flex items-start gap-2">
-        <span className="flex h-10 items-center">{label(t('settings.agents.context'))}</span>
-        <div className="flex min-w-0 flex-1 flex-col gap-2">
-          <SettingsField value={contextText} onChange={(e) => setContextText(e.target.value)} inputMode="numeric" placeholder="128000"
-            aria-label={t('settings.agents.context')} aria-invalid={!context} className="font-mono placeholder:font-sans" spellCheck={false} />
-          <p className={context ? 'text-[12.5px] leading-relaxed text-[var(--text-faint)]' : 'text-[12.5px] leading-relaxed text-[var(--err)]'}>
-            {t(context ? 'settings.agents.contextHint' : 'settings.agents.contextBad')}
-          </p>
-        </div>
-      </div>
+      {compact ? <details>
+        <summary className="cursor-pointer text-[13px] text-[var(--text-muted)]">
+          {t('settings.agents.efforts')} · {t('settings.agents.context')}
+        </summary>
+        <div className="mt-2.5 flex flex-col gap-2.5">{tuning}</div>
+      </details> : tuning}
       {state.error ? <p className={settingsError}>{state.error}</p> : null}
       <div className="flex justify-end gap-1.5">
         <SettingsButton variant="quiet" onClick={onDone}>{t('settings.agents.cancel')}</SettingsButton>

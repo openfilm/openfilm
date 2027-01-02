@@ -358,6 +358,10 @@ test("what is the person's own say: their security and their money", () => {
   assert.equal(personsSay(['prefs'], 'PATCH'), false);
   assert.equal(personsSay(['community', 'share'], 'POST'), false);
   assert.equal(personsSay(['plugins', 'canvas', 'boards'], 'POST'), false);
+  /* The private screening list, progress and movie need Studio's own key. */
+  assert.equal(personsSay(['plugins', 'film', 'festival', 'screening-projects'], 'GET'), true);
+  assert.equal(personsSay(['plugins', 'film', 'festival', 'screening-export', 'id'], 'POST'), true);
+  assert.equal(personsSay(['plugins', 'film', 'festival', 'screening-export', 'id'], 'GET'), true);
   assert.equal(personsSay(['canvas'], 'POST'), false);
   /* a plugin's route at the path of one of those is refused as Studio's own is */
   assert.equal(personsSay(['plugins', 'canvas', 'providers', 'openai', 'key'], 'PUT'), true);

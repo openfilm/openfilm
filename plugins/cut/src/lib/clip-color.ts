@@ -62,6 +62,20 @@ const layerStyleProps = (number: number): string[] => [...FINISH_KEYS.map((k) =>
 
 const LAYER_STYLE = Array.from({ length: LAYERS }, (_, i) => layerStyleProps(i + 1)).flat();
 
+/** A journal may omit unrelated styles. Only replay the changes a color write can make. */
+export function recoveredColorStyle(before: string | null, value: string | null): string | null {
+  const old = new Map(declarations(before ?? ''));
+  const next = new Map(declarations(value ?? ''));
+  const set: Record<string, string | null> = {};
+  for (const prop of ['--of-lut', binding('shot'), binding('match'), '--of-local', ...LAYER_STYLE]) {
+    if (old.get(prop) !== next.get(prop)) set[prop] = next.get(prop) ?? null;
+  }
+  // A library filter moved into the chain loses only its old SVG grade, not the other CSS filters.
+  const filter = old.get('filter');
+  if (filter != null && filter !== next.get('filter') && withGrade(filter, null) === (next.get('filter') ?? null)) set.filter = next.get('filter') ?? null;
+  return withDeclarations(before ?? '', set) || null;
+}
+
 function layerStyle(clip: ColorClip, to: (number: number) => number | null = (n) => n): Record<string, string> {
   const said = new Map(declarations(clip.style ?? ''));
   return Object.fromEntries(Array.from({ length: LAYERS }, (_, i) => i + 1).flatMap((n) => {

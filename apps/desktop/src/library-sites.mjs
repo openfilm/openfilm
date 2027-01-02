@@ -6,6 +6,9 @@
  * the one in front goes. A tab that has been nowhere is a new one: the page shows the websites there are in it.
  */
 
+import { googleAccountHost } from './browser-policy.mjs';
+import { profileAddress } from './profile-browser.mjs';
+
 /** What the browser calls them, where it asks whose tabs they are. */
 export const SITES = 'library:sites';
 /** What can be asked for of a tab: the one named, or the one in front. */
@@ -58,7 +61,10 @@ export function registerLibrarySites({ ipcMain, fromPage, browser, tabOf, placeA
     else if (what === 'reload') web.reload(SITES, tab.id);
     else if (what === 'stop') web.stop(SITES, tab.id);
     else if (what === 'keep') web.keep(SITES, tab.id);
-    else if (what === 'outside' && /^https?:\/\//i.test(tab.address.text)) openOutside(tab.address.text);
+    else if (what === 'outside' && /^https?:\/\//i.test(tab.address.text)) {
+      const url = googleAccountHost(tab.address.host) ? profileAddress(tab.address.text) : tab.address.text;
+      if (url) openOutside(url);
+    }
   };
   function tell() { if (page && !page.isDestroyed()) page.send('desktop:sites', now()); }
 

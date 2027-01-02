@@ -272,3 +272,24 @@
 .verifiedButton:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .verifiedCard { position: absolute; top: calc(100% + 8px); left: 50%; z-index: 30; display: flex; flex-direction: column; gap: 6px; width: 300px; padding: 14px 16px; transform: translateX(-50%); border: 1px solid var(--menu-border); border-radius: 14px; background: var(--menu-bg); box-shadow: var(--menu-shadow); color: var(--text-muted); font-size: 13.5px; font-weight: 400; letter-spacing: 0; line-height: 1.5; text-align: start; white-space: normal; }
 .verifiedCard b { display: flex; align-items: center; gap: 6px; color: var(--text); font-size: 15px; font-weight: 700; }
+
+/* Keep the entire collection beside the works. On smaller surfaces the same shelf wraps below the biography. */
+.profile:has([data-creator-badges]) { container: creator / inline-size; max-width: 1300px; }
+@container creator (min-width: 840px) {
+  .profileTop { grid-column: 1 / -1; }
+  .profileBand { aspect-ratio: 5.5 / 1; }
+  .profileWho { grid-column: 1; grid-row: 2 / span 2; min-width: 0; padding: 8px 0 0 8px; overflow-wrap: anywhere; }
+  .profileStats { gap: 8px 16px; font-size: 14px; }
+  .profileTabs, .profileBody { grid-column: 2; min-width: 0; margin-top: 0; }
+  .profileBody { container: works / inline-size; }
+  .profileTabs button[role='tab'] { padding-inline: 13px; }
+}
+.profile:has([data-creator-badges]) { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: auto auto 1fr; align-items: start; }
+.page:has(> .profile [data-creator-badges]) { container: creator-page / inline-size; }
+@container creator-page (min-width: 912px) {
+  .profile:has([data-creator-badges]) { grid-template-columns: minmax(246px,26%) minmax(0,1fr); column-gap: clamp(28px,4cqi,56px); }
+}
+@container works (max-width: 650px) {
+  .resources, .creatorPosts { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; }
+  .rows { grid-template-columns: minmax(0,1fr); }
+}

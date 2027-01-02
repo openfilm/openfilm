@@ -23,6 +23,7 @@ import { landInFilm } from './column-drops';
 import { largeCell, useDesk } from './desk';
 import { folderName, useFolders } from './folders';
 import { landFiles, named } from './landing';
+import { dropAudio } from './material-in';
 import { newBrand } from './new-brand';
 import { morePhotosOf, newRole } from './new-role';
 import { fromBrowser, landWeb } from './web-in';
@@ -55,6 +56,10 @@ export function useTakesIn(spot: LibrarySpot, root: React.RefObject<HTMLElement 
   const takeIn = (data: DataTransfer, on: Element) => {
     if (browsing) return false;
     const web = fromBrowser(data);
+    if (!web && (spot.kind === 'sound' || spot.kind === 'music') && isMediaFileDrop(data)) {
+      void dropAudio(spot.kind, data);
+      return true;
+    }
     const { files, folders: dirs } = dropped(data);
     if (!web && !files.length && !dirs.length) return false;
     /* over one of the folders above the wall: into it */

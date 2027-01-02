@@ -25,3 +25,5 @@ export function riskyDownload(name: string): boolean;
 export function downloadName(name: string): string;
 export function popupGate(opts?: { burst?: number; withinMs?: number; most?: number; now?: () => number }): (tabsNow: number) => boolean;
 export function plainUserAgent(userAgent: string): string;
+export function googleSignIn(address: string): boolean;
+export function googleAccountHost(hostname: string): boolean;

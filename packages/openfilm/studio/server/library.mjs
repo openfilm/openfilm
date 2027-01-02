@@ -28,6 +28,7 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'node:url';
 import { catalogNow, comingCommunity, communityCatalog, communityHere, communityReady, fetchCommunity, isCommunity, refreshCommunity, streamCommunity, useCommunityCache } from './community-library.mjs';
+import { combinedFootage, footagePacks } from './community-footage.mjs';
 import { ASSET_FOLDERS, assetsRoot, setSharedPref, sharedHome, sharedPref } from '../../src/locations.mjs';
 import { downloadModel, libraryHost } from '../../src/model-download.mjs';
 import { SKILL_UID } from '../../src/skills.mjs';
@@ -318,6 +319,12 @@ function read(name, empty) {
 /** @type {{ parts: unknown[], index: unknown } | null} */
 let merged = null;
 
+function hasSplitFootage() {
+  const { packs } = communityCatalog();
+  return !packs.some(p => p.id === combinedFootage && !p.retired) &&
+    footagePacks.every(id => packs.some(p => p.id === id && !p.retired));
+}
+
 /**
  * The library's index: the editor's own (library/index.json) and the Community's things, its packs (the Community's
  * every one, each a group of every category it has things in) and its starter packs. A pack the Community no longer
@@ -338,7 +345,9 @@ export function libraryIndex() {
   const groups = { ...(own.groups ?? {}) };
   for (const [cat, list] of Object.entries(community.groups)) groups[cat] = [...(groups[cat] ?? []), ...list.filter((g) => !out.has(g.id))];
   /* `away`: nothing of the Community's has come yet, so that a page can say so instead of being empty */
-  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter, ...(communityHere() ? {} : { away: true }) } };
+  merged = { parts, index: { ...own, groups, items, packs: packsOf(items, out), starter: community.starter,
+    ...(hasSplitFootage() ? { packReplacements: { [combinedFootage]: footagePacks } } : {}),
+    ...(communityHere() ? {} : { away: true }) } };
   return merged.index;
 }
 
@@ -389,7 +398,10 @@ export function libraryAdded() {
 /** What is kept as in the library, every id, even one the catalog read now does not know. */
 const installedStored = () => {
   const ids = sharedPref(INSTALLED);
-  return Array.isArray(ids) ? [...new Set(ids.filter((id) => typeof id === 'string' && id.length < 300))] : [];
+  if (!Array.isArray(ids)) return [];
+  const expanded = ids.includes(combinedFootage) && hasSplitFootage()
+    ? ids.flatMap(id => id === combinedFootage ? footagePacks : [id]) : ids;
+  return [...new Set(expanded.filter((id) => typeof id === 'string' && id.length < 300))];
 };
 
 export function setLibraryAdded(/** @type {unknown} */ ids) {
@@ -417,8 +429,8 @@ export const libraryVoices = () => read('voices.json', { version: 1, providers: 
 /**
  * The voices with those the services add of their own (contract.mjs `libraryVoices`: Doubao's podcast pairs, `pair`,
  * its two `members`): a pair's id is its two voices' ("a+b"), as `openfilm media get tts --voice` takes it. The voices of
- * a model a newer one took the place of (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, a
- * dialogue still speaks them, and a film that has one keeps it.
+ * a model taken down (`legacy`: Doubao TTS 2.0's) are listed apart: no list of voices offers them, Doubao's podcast model
+ * still speaks them in a dialogue, and alone each is spoken by a TTS 3.0 voice (`now`: another one of the library).
  * @param {{ voices: { legacy?: boolean }[] }} voices @param {readonly { libraryVoices?: Record<string, unknown>[] }[]} services
  */
 export function withPairs(voices, services) {
@@ -499,11 +511,16 @@ export const SAVED_STAR = /^saved:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4
 /** A connector starred, by its plugin's id or its skill's uid; and one of the person's own voices, by its identity. */
 const TOOL_STAR = /^(?:connector:[\w.-]{1,80}(?:\/[\w.-]{1,80})?|own-voice:[\w-]{1,80})$/;
 
+/** A voice starred whose model was taken down is, from then on, the one that speaks for it (voices.json `now`). */
+const voiceNow = () => new Map((/** @type {{ voices: { provider: string, id: string, now?: string }[] }} */ (libraryVoices())).voices
+  .flatMap((v) => v.now ? [/** @type {const} */ ([voiceKey(v), voiceKey({ provider: v.provider, id: v.now })])] : []));
+
 /** Keep skill stars by UID so they survive going offline or moving between Installed and Discover. */
 function favoriteIds(/** @type {unknown} */ ids) {
   if (!Array.isArray(ids)) return [];
   const known = starrable();
-  return [...new Set(ids.filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || TOOL_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
+  const now = voiceNow();
+  return [...new Set(ids.map((id) => now.get(id) ?? id).filter((id) => typeof id === 'string' && (known.has(id) || SAVED_STAR.test(id) || TOOL_STAR.test(id) || (id.startsWith('skill:') && SKILL_UID.test(id.slice(6))))))].map(String);
 }
 
 export function libraryFavorites() {

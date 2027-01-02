@@ -58,8 +58,8 @@ import { ShareButton } from '../ShareButton';
 import { SocialMark, useLeave } from './SocialLinks';
 import styles from './FilmPage.module.css';
 
-/* how tall its 说明 is folded (FilmPage.module.css `.readme[data-folded]`) */
-const README_FOLDED = 240;
+/* how tall what is said of it is folded, its description and its 说明 together (FilmPage.module.css `.told[data-folded]`) */
+const TOLD_FOLDED = 240;
 
 /** A part of a film pointed at in the chat: none for the whole film. */
 export type FilmPart = { from: number; to: number; segment?: string } | null;
@@ -125,7 +125,7 @@ function useFilmReadme(id: string, title: string, given?: { body: string; pictur
   }, [id, given, language, fromRead, fromIndex]);
   const shown = React.useMemo(() => {
     if (!said) return null;
-    /* the article it goes with (lib/film-readme), shown as its card over the rest */
+    /* the article it goes with (lib/film-readme), shown as its card under the rest */
     const { body, post } = splitReadme(said.body);
     const { blocks } = parseDoc(body);
     const plain = (text: string) => text.replace(/[`*_~]/g, '').trim().toLowerCase();
@@ -161,33 +161,6 @@ function FollowButton({ name, say }: { name: string; say: (text: string) => void
     <button type="button" className={following ? styles.following : styles.follow} onClick={toggle} data-film-follow={following ? 'on' : 'off'}>
       {following ? t('communityHome.following') : <><Plus size={15} strokeWidth={2.2} aria-hidden />{t('communityHome.follow')}</>}
     </button>
-  );
-}
-
-/** Its words, folded to two lines while there are more of them, all of them a press away. */
-function Words({ children }: { children: React.ReactNode }) {
-  const t = useT();
-  const words = React.useRef<HTMLParagraphElement>(null);
-  const [long, setLong] = React.useState(false);
-  const [open, setOpen] = React.useState(false);
-  React.useLayoutEffect(() => {
-    const el = words.current;
-    if (!el || open) return undefined;
-    const measure = () => setLong(el.scrollHeight > el.clientHeight + 2);
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, [children, open]);
-  return (
-    <div className={styles.words}>
-      <p ref={words} className={styles.description} data-folded={open ? undefined : ''}>{children}</p>
-      {long ? (
-        <button type="button" className={styles.unfold} onClick={() => setOpen(!open)} aria-expanded={open} data-film-words-toggle="">
-          {t(open ? 'film.showLess' : 'collection.expand')}{open ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
-        </button>
-      ) : null}
-    </div>
   );
 }
 
@@ -372,30 +345,28 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
     return () => seen.disconnect();
   }, []);
 
-  /* its description folded to its first lines, faded, Show more under it while there is more (River, 2026-12-06: the new
-     Show more was worse than the old one, which held the text too): the box as it was before 6a095260f. Folded only when what is cut is
-     more than a couple of lines (one that nearly fits is shown whole), measured on its words as they are, not on the
-     cut box, so pictures that come in later fold it too (River, 2026-12-06: "还没展开说明等按钮"); while folded the
-     whole of it opens it. */
+  /* The description and the longer notes share one fold, with the description first.
+     Measure the full content again as images load. If more than a couple of lines would
+     be hidden, fade the last visible lines and let the whole preview open the rest. */
   const [folded, setFolded] = React.useState(true);
   const [foldable, setFoldable] = React.useState(false);
-  const readmeBox = React.useRef<HTMLElement>(null);
-  const readmeWords = React.useRef<HTMLDivElement>(null);
+  const about = React.useRef<HTMLElement>(null);
+  const told = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => { setFolded(true); }, [film.id]);
   React.useLayoutEffect(() => {
-    const words = readmeWords.current;
-    if (!words) { setFoldable(false); return undefined; }
-    const measure = () => setFoldable(words.offsetHeight > README_FOLDED + 48);
+    const words = told.current;
+    if (!words) return undefined;
+    const measure = () => setFoldable(words.offsetHeight > TOLD_FOLDED + 48);
     measure();
     const seen = new ResizeObserver(measure);
     seen.observe(words);
     return () => seen.disconnect();
-  }, [readme]);
+  }, [film, readme]);
   const shut = folded && foldable;
   const fold = (next: boolean) => {
     setFolded(next);
     /* folded again from far down: back to where the box starts, not left below it */
-    const box = readmeBox.current, root = scroller.current;
+    const box = about.current, root = scroller.current;
     if (next && box && root && box.getBoundingClientRect().top < root.getBoundingClientRect().top + 64) {
       root.scrollTo({ top: root.scrollTop + box.getBoundingClientRect().top - root.getBoundingClientRect().top - 72 });
     }
@@ -562,71 +533,76 @@ export function FilmPage({ film, films, onRemix, onReference, onExplain, onUseKe
             </div>
             {beside ? null : maker}
 
-            <section ref={readmeBox} className={styles.about} data-film-about="" data-shut={shut || undefined}
+            <section ref={about} className={styles.about} data-film-about="" data-shut={shut || undefined}
               onClick={shut ? (e) => { if (!(e.target as Element).closest('button, a, input, [role="button"]')) setFolded(false); } : undefined}>
               <p className={styles.facts} data-film-facts="">
                 {headline.map((f) => <b key={f}>{f}</b>)}
                 {facts.map((f) => <span key={f}>{f}</span>)}
               </p>
-              {film.description ? <Words key={film.id}><SaidIn words={film.words} field="description" text={film.description}
-                draw={(text) => shownParts(text, film.description ?? '').map((part, i) => (part.tag ? tagged(part.tag, part.text, i) : part.text))} /></Words> : null}
-              {/* its tags that are not in its description, as films shared before 2026-12-27 have them */}
-              {tagsApart.length ? <p className={styles.group} data-film-tags="">{tagsApart.map((tag) => tagged(tag, `#${tag}`))}</p> : null}
-              {/* the models it was made with, each the way to the films made with it (not yet listed: only named) */}
-              {film.models?.length ? (
-                <p className={styles.group} data-film-models="">
-                  <span className={styles.groupName}>{t('film.madeWith')}</span>
-                  {film.models.map((m) => (pending
-                    ? <span key={m} className={styles.model} data-film-model={m}><ModelMark name={m} size={14} />{m}</span>
-                    : <button key={m} type="button" className={styles.model} title={t('film.madeWithFind').replace('{model}', m)} data-film-model={m}
-                      onClick={() => { askFilms({ model: m }); showPluginsLine('examples'); }}><ModelMark name={m} size={14} />{m}</button>))}
-                </p>
-              ) : null}
-              {/* the same film where its maker posted it elsewhere, each the way there (SocialLinks useLeave) */}
-              {elsewhere.length ? (
-                <p className={styles.group} data-film-elsewhere="">
-                  <span className={styles.groupName}>{t('film.elsewhere')}</span>
-                  {elsewhere.map(({ href, platform }) => (
-                    <button key={href} type="button" className={styles.model} title={href} data-film-elsewhere-link={platform.id} onClick={() => leave.visit(href)}>
-                      <SocialMark platform={platform} size={15} />{platformName(platform, language)}
-                    </button>
-                  ))}
-                </p>
-              ) : null}
-              {/* what it loads from other sites as it plays, so whoever makes it their own knows what the network is for */}
-              {film.network?.length ? (
-                <p className={styles.network} data-film-network="">
-                  {t('film.remixNetwork').replace('{libs}', () => librariesSaid(film.network ?? [], { lib: t('filmPublish.networkLib'), site: t('filmPublish.networkSite') }, language))}
-                </p>
-              ) : null}
-
-              {/* its 说明, folded with more under it: the whole of it opens it */}
-              {/* the article it was written up in: in sight folded or not, the one way on from the box (lib/film-readme) */}
-              {readme?.post ? <div className={styles.readmeArticle}><PostLinkCard post={readme.post} /></div> : null}
-              {readme?.blocks.length ? (
-                <>
-                  {readme.languages.length ? (
-                    <p className={styles.readmeLanguages} data-film-readme-languages="">
-                      {[...readme.languages.map((l) => ({ code: l as string | null, name: spokenName(l, language) ?? l })), { code: null, name: t('film.readmeOriginal') }].map((v) => (
-                        <button key={v.code ?? 'own'} type="button" aria-pressed={(readme.language ?? null) === v.code} onClick={() => setReadmeIn(v.code)}>{v.name}</button>
+              {/* what is said of it, folded as one with more under it: the whole of it opens it */}
+              <div className={styles.told} data-folded={shut || undefined} data-film-told="">
+                <div ref={told}>
+                  {film.description ? (
+                    <p className={styles.description} data-film-description=""><SaidIn words={film.words} field="description" text={film.description}
+                      draw={(text) => shownParts(text, film.description ?? '').map((part, i) => (part.tag ? tagged(part.tag, part.text, i) : part.text))} /></p>
+                  ) : null}
+                  {/* its tags that are not in its description, as films shared before 2026-12-27 have them */}
+                  {tagsApart.length ? <p className={styles.group} data-film-tags="">{tagsApart.map((tag) => tagged(tag, `#${tag}`))}</p> : null}
+                  {/* the models it was made with, each the way to the films made with it (not yet listed: only named) */}
+                  {film.models?.length ? (
+                    <p className={styles.group} data-film-models="">
+                      <span className={styles.groupName}>{t('film.madeWith')}</span>
+                      {film.models.map((m) => (pending
+                        ? <span key={m} className={styles.model} data-film-model={m}><ModelMark name={m} size={14} />{m}</span>
+                        : <button key={m} type="button" className={styles.model} title={t('film.madeWithFind').replace('{model}', m)} data-film-model={m}
+                          onClick={() => { askFilms({ model: m }); showPluginsLine('examples'); }}><ModelMark name={m} size={14} />{m}</button>))}
+                    </p>
+                  ) : null}
+                  {/* the same film where its maker posted it elsewhere, each the way there (SocialLinks useLeave) */}
+                  {elsewhere.length ? (
+                    <p className={styles.group} data-film-elsewhere="">
+                      <span className={styles.groupName}>{t('film.elsewhere')}</span>
+                      {elsewhere.map(({ href, platform }) => (
+                        <button key={href} type="button" className={styles.model} title={href} data-film-elsewhere-link={platform.id} onClick={() => leave.visit(href)}>
+                          <SocialMark platform={platform} size={15} />{platformName(platform, language)}
+                        </button>
                       ))}
                     </p>
                   ) : null}
-                  <div className={styles.readme} data-folded={shut || undefined} data-film-readme="">
-                    <div ref={readmeWords}><ArticleBody blocks={readme.blocks} picture={readme.picture} /></div>
-                  </div>
-                  {/* opened out before the rest of it is read: the lines it will be in */}
-                  {readmeMore && !shut ? <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div> : null}
-                  {foldable ? (
-                    <button type="button" className={styles.toggle} onClick={() => fold(!folded)} aria-expanded={!folded} data-film-readme-toggle="">
-                      {folded ? t('film.showMore') : t('film.showLess')}{folded ? <ChevronDown size={15} aria-hidden /> : <ChevronUp size={15} aria-hidden />}
-                    </button>
+                  {/* what it loads from other sites as it plays, so whoever makes it their own knows what the network is for */}
+                  {film.network?.length ? (
+                    <p className={styles.network} data-film-network="">
+                      {t('film.remixNetwork').replace('{libs}', () => librariesSaid(film.network ?? [], { lib: t('filmPublish.networkLib'), site: t('filmPublish.networkSite') }, language))}
+                    </p>
                   ) : null}
-                </>
-              ) : reading ? (
-                /* its 说明 being read (the first time it is opened): the lines it will be in, still */
-                <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div>
+
+                  {/* then its 说明, the long part */}
+                  {readme?.blocks.length ? (
+                    <>
+                      {readme.languages.length ? (
+                        <p className={styles.readmeLanguages} data-film-readme-languages="">
+                          {[...readme.languages.map((l) => ({ code: l as string | null, name: spokenName(l, language) ?? l })), { code: null, name: t('film.readmeOriginal') }].map((v) => (
+                            <button key={v.code ?? 'own'} type="button" aria-pressed={(readme.language ?? null) === v.code} onClick={() => setReadmeIn(v.code)}>{v.name}</button>
+                          ))}
+                        </p>
+                      ) : null}
+                      <div className={styles.readme} data-film-readme=""><ArticleBody blocks={readme.blocks} picture={readme.picture} /></div>
+                    </>
+                  ) : reading ? (
+                    /* being read (the first time it is opened): the lines it will be in, still */
+                    <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div>
+                  ) : null}
+                </div>
+              </div>
+              {/* opened out before the rest of it is read: the lines it will be in */}
+              {readmeMore && !shut ? <div className={styles.readmeReading} aria-hidden data-film-readme-reading=""><i /><i /><i /></div> : null}
+              {foldable ? (
+                <button type="button" className={styles.toggle} onClick={() => fold(!folded)} aria-expanded={!folded} data-film-told-toggle="">
+                  {folded ? t('film.showMore') : t('film.showLess')}{folded ? <ChevronDown size={15} aria-hidden /> : <ChevronUp size={15} aria-hidden />}
+                </button>
               ) : null}
+              {/* the article it was written up in: in sight folded or not, the one way on from the box (lib/film-readme) */}
+              {readme?.post ? <div className={styles.readmeArticle}><PostLinkCard post={readme.post} /></div> : null}
             </section>
 
             {held ? <CollectionStrip collection={held.collection} order={held.order} film={film} films={films} now={playingNow} /> : null}

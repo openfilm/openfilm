@@ -1,0 +1,28 @@
+.awards { container: awards / inline-size; font-size: 14px; color: inherit; text-align: left; }
+.awards h3 { font-size: clamp(20px, 2.2vw, 27px); line-height: 1.35; font-weight: 600; letter-spacing: -.025em; }
+.awards h3 span { opacity: .5; font-weight: 400; }
+.awards h3 strong { font-weight: inherit; white-space: nowrap; }
+.awards p { font-size: 13px; line-height: 1.75; margin-top: 14px; color: color-mix(in srgb,currentColor 67%,transparent); text-wrap: pretty; }
+.awards table { width: 100%; border-collapse: collapse; margin: 18px 0 8px; font: inherit; font-variant-numeric: tabular-nums; }
+.awards :is(td,th) { padding: 14px 0; font-weight: 450; line-height: 1.4; text-align: right; border-bottom: 1px solid color-mix(in srgb,currentColor 11%,transparent); }
+.awards :is(td, th + th) { padding-left: 10px; }
+.awards th:first-child { text-align: left; }
+.awards thead th { font-weight: 400; font-size: 12px; opacity: .65; vertical-align: bottom; }
+.awards tbody td { white-space: nowrap; }
+.awards tbody td:last-child { font-weight: 600; }
+.awards td[colspan] { text-align: center; opacity: .6; }
+.awards:lang(en) h3 { font-size: clamp(19px, 4.25cqw, 26px); text-wrap: balance; }
+.awards:lang(en) p { line-height: 1.6; }
+.awards:lang(en) th { text-wrap: balance; }
+.awards:lang(en) tbody th { font-weight: 500; }
+.awards:lang(en) thead span { white-space: nowrap; }
+@container awards (width < 510px) {
+  .awards table { font-size: 12px; }
+  .awards thead th { font-size: 11px; }
+  .awards :is(td, th + th) { padding-left: 6px; }
+  .awards:lang(en) th { text-wrap: pretty; }
+}
+@container awards (width < 365px) {
+  .awards :is(td, th + th) { padding-left: 4px; }
+  .awards th { overflow-wrap: anywhere; }
+}

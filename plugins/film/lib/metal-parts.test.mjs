@@ -5,7 +5,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { holdsQuality } from 'openfilm/kernel/encoders';
-import { metalExecutable } from 'openfilm/kernel/macos-metal';
+import { metalExecutable, readable } from 'openfilm/kernel/macos-metal';
+import { metalParams } from './metal.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { nativeTogether, render } from './render.mjs';
 
@@ -29,6 +30,33 @@ test('as many native parts at once as the picture and the free memory allow', ()
   assert.equal(nativeTogether(hd, 18, { available: GB }), 1, 'memory short: one after another, never none');
   assert.equal(nativeTogether(uhd, 18, { available: 32 * GB }), 2);
   assert.equal(nativeTogether(uhd, 18, { available: 3.5 * GB }), 1);
+});
+
+test('automatic Metal reads preroll across a lossless trim and only the strict job demands VideoToolbox', native, async t => {
+  const dir = scratch(t, 'of-metal-preroll-'), source = join(dir, 'source.mp4'), trim = join(dir, 'trim.mp4');
+  ffmpeg(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=25:d=2', '-c:v', 'libx264', '-g', '50', '-bf', '3',
+    '-sc_threshold', '0', ...bt709, source]);
+  // The first visible frame is ten frames after the first (and only) sync sample.
+  ffmpeg(['-ss', '0.4', '-i', source, '-c', 'copy', trim]);
+  assert.deepEqual([...await readable([source, trim])], [source, trim]);
+  const exe = await metalExecutable();
+  const params = metalParams({ box: [0, 0, 320, 180], position: [0.5, 0.5], scale: 1, opacity: 1,
+    blend: 'normal', filter: 'none', clip: 'none', mask: 'none' });
+  const draw = (file, start, requireHardwareDecoder) => {
+    const times = Array.from({ length: 8 }, (_, i) => start + i * 40000);
+    const input = JSON.stringify({ width: 320, height: 180, requireHardwareDecoder,
+      movies: [{ file, times }], frames: times.map(() => [{ movie: 0, params, matrix: 709 }]) });
+    const result = spawnSync(exe, [], { input, maxBuffer: 2 ** 23, env: { ...process.env, OPENFILM_VT_AUDIT: '1' } });
+    assert.equal(result.status, 0, String(result.stderr));
+    assert.equal(result.stdout.length, 320 * 180 * 4 * times.length);
+    assert.equal(String(result.stderr).includes('UsingHardwareAcceleratedVideoDecoder=true'), !!requireHardwareDecoder);
+    return result.stdout;
+  };
+  const original = draw(source, 400000);
+  assert.ok(draw(trim, 0).equals(original), 'the cut starts on the same eight pictures');
+  const strict = await readable([source, trim], undefined, true);
+  assert.ok(!strict.has(trim), 'the hardware reader cannot start before the edit');
+  if (strict.has(source)) draw(source, 400000, true);
 });
 
 test('footage a phone turned a quarter, a half or three is composed natively, as the browser shows it', native, async t => {

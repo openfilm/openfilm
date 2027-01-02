@@ -17,14 +17,14 @@ const wordsOf = (input) => (Array.isArray(input.target) ? input.target.map(Strin
 
 /** The pictures it draws are said by their paths, and given whole (`pictures`) to an agent that cannot open a path. @param {Record<string, unknown>} input @param {Context} context */
 export async function look(input, { run, say, cwd }) {
-  const answer = await runFilmCommand('look', wordsOf(input), optionsOf(input, ['check', 'count', 'frames', 'full', 'loudness', 'apply']), { run, say, cwd });
+  const answer = await runFilmCommand('look', wordsOf(input), optionsOf(input, ['check', 'count', 'frames', 'full', 'loudness', 'apply', 'noStudio']), { run, say, cwd });
   const files = /** @type {{ files?: string[] }} */ (answer).files;
   return files?.length ? { ...answer, pictures: files } : answer;
 }
 
 /** @param {Record<string, unknown>} input @param {Context} context */
 export const render = (input, { run, say, cwd, signal }) => runFilmCommand('render', wordsOf(input),
-  optionsOf(input, ['out', 'fps', 'hdr', '4k', 'scale', 'blur', 'samples', 'shutter', 'alpha', 'workers', 'subtitles', 'loudness', 'review']), { run, say, cwd, signal });
+  optionsOf(input, ['out', 'fps', 'hdr', '4k', 'scale', 'blur', 'samples', 'shutter', 'alpha', 'workers', 'subtitles', 'loudness', 'review', 'noStudio']), { run, say, cwd, signal });
 
 export { exportFilm, history } from './lib/export-command.mjs';
 

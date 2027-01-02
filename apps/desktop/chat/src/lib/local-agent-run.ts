@@ -33,11 +33,10 @@ import { withLocalReferences } from '../studio-refs';
 import { translate } from '@/i18n';
 import { isEmptyBackgroundTurn, opensUnprompted } from '@/lib/unprompted';
 import { baseName, titleFile } from '@/lib/step-file';
+import { browserAction, browserFailure, type BrowserAction, type BrowserFailure } from '@/lib/browser-step';
 import { reduceTranscript, type TranscriptItem, type TranscriptPlanEntry } from '@/lib/agent-transcript';
 import {
   desktopBridge,
-  type AccessChoice,
-  type AccessRequest,
   type LocalAgentAnswer,
   type LiveInput,
   type LocalAgentEvent,
@@ -65,6 +64,7 @@ export function isLocalAgentTurnId(id: string): boolean {
 export interface LocalActivity {
   act: AgentAct;
   external?: boolean;
+  browserAction?: BrowserAction;
   query?: string;
   /** File name / command, see TranscriptItem.detail. */
   detail?: string;
@@ -104,7 +104,7 @@ function filesDetail(files: string[]): string | undefined {
 }
 
 /** The command it runs, without the `bash -lc '…'` wrapper. */
-function commandDetail(title: string, rawInput: Record<string, unknown>): string | undefined {
+function commandActivity(title: string, rawInput: Record<string, unknown>): LocalActivity {
   const raw = rawInput.command;
   /* Codex sends argv: ["/bin/zsh", "-lc", "ls mg"]; the real command is the last entry */
   const argv = Array.isArray(raw) ? raw.map(String) : null;
@@ -118,13 +118,16 @@ function commandDetail(title: string, rawInput: Record<string, unknown>): string
      same for every command, so a column of them is the same truncated path. Show what actually runs. */
   command = command.replace(/^cd\s+(?:"[^"]*"|'[^']*'|\S+)\s*(?:&&|;)\s*/, '').trim();
   /* Before the command is known, Claude Code's title is just "Terminal": it says nothing, so show nothing */
-  if (!command || (!argv && typeof raw !== 'string' && /^terminal$/i.test(command))) return undefined;
+  const activity: LocalActivity = { act: 'command.run' };
+  if (!command || (!argv && typeof raw !== 'string' && /^terminal$/i.test(command))) return activity;
+  const browser = browserAction(command, argv);
+  if (browser) return { ...activity, detail: 'openfilm browser', browserAction: browser };
   /* Tool arguments can contain a signed URL, a credential or text typed into a page.
      Show only the executable and, for the app's command, the subcommand. */
   const [program, action] = command.split(/\s+/, 2);
   const name = baseName(program!);
-  if (!/^[\w.-]+$/.test(name)) return undefined;
-  return clipDetail(name === 'openfilm' && action && /^[\w-]+$/.test(action) ? `${name} ${action}` : name);
+  if (!/^[\w.-]+$/.test(name)) return activity;
+  return { ...activity, detail: clipDetail(name === 'openfilm' && action && /^[\w-]+$/.test(action) ? `${name} ${action}` : name) };
 }
 
 /** The words actually searched for in titles like "Search for 'x' in path" or "Web search: x". */
@@ -192,7 +195,7 @@ export function localToolActivity(
     case 'move':
       return { act: 'files.edit', ...detail(filesDetail(files)) };
     case 'execute':
-      return { act: 'command.run', ...detail(commandDetail(name, input)) };
+      return commandActivity(name, input);
     case 'fetch':
       return /search/i.test(name)
         ? { act: 'research.search', ...(searchedFor(name, input) ? { query: searchedFor(name, input)! } : {}) }
@@ -226,6 +229,15 @@ const LOOK_ONLY = new Set<AgentAct>(['files.read', 'files.search', 'research.sea
 
 type AcpUpdate = Extract<LocalAgentEvent, { kind: 'update' }>['update'];
 
+/** Pi sends text blocks, Codex sends formatted output, and some adapters stream terminal data before the status. */
+function browserResult(update: AcpUpdate): string {
+  const raw = update.rawOutput as Record<string, unknown> | undefined;
+  const meta = update._meta as { terminal_output?: { data?: unknown }; terminal_output_delta?: { data?: unknown } } | undefined;
+  return [toolResultText(update.content, Array.isArray(raw) ? { content: raw } : raw), raw?.formatted_output, raw?.stdout, raw?.stderr, raw?.output,
+    meta?.terminal_output?.data, meta?.terminal_output_delta?.data]
+    .filter((s): s is string => typeof s === 'string').join('\n').slice(-16384);
+}
+
 function messagePhase(update: AcpUpdate): TranscriptItem['phase'] {
   type Phase = { phase?: unknown };
   const meta = update._meta as { openfilm?: Phase; codex?: Phase; jetbrains?: { air?: Phase } } | undefined;
@@ -248,14 +260,13 @@ export interface LocalTranscriptStore {
 }
 
 export interface LocalRunState {
-  /** The running session can accept and acknowledge both kinds of user input. */
-  liveInput?: false | Record<string, unknown>;
+  /** The desktop can queue a follow-up even when the agent cannot take a correction mid-reply. */
+  liveInput?: false | { prefs: Record<string, unknown>; steer: boolean };
   preparingInput?: boolean;
   thinking: boolean;
   /** Goes up by one after each tool call: the film may have changed, so the picture should be re-evaluated. */
   revision: number;
   /** The question it asked the user (Claude Code's AskUserQuestion, Codex's request_user_input), waiting for an answer, or null. */
-  access?: AccessRequest | null;
   question: { requestId: string; callId: string; questions: LocalAgentQuestion[]; closed?: boolean } | null;
   error: string | null;
   /** live timeout state: drawn as one compact status row in place of StatusLine (not the big Notice card) */
@@ -275,6 +286,8 @@ export class LocalAgentTurn {
   /* ACP sends deltas. Give the shared reducer whole snapshots so even a repeated space survives. */
   private paragraph?: { id?: string; phase?: TranscriptItem['phase']; text: string };
   interrupted = false;
+  /** The UI also settles refusals and truncated replies as ready. Only end_turn permits another prompt. */
+  stopReason?: string;
 
   constructor(readonly turnId: string, readonly agent: LocalAgentId, readonly turnNo: number, saved: TranscriptItem[] = []) {
     this.items = saved;
@@ -305,8 +318,9 @@ export class LocalAgentTurn {
 
   /** The active model and effort stay fixed for the lifetime of a prompt, including across reloads. */
   enableInput(info?: LocalAgentSessionInfo): void {
-    this.patch({ liveInput: info?.steering && info.followUp && desktopBridge()?.localAgents?.steer
-      ? keptPrefs(info.configOptions ?? [], {}) : false });
+    // Steering alone can pre-empt the reply or start a detached prompt if the agent just finished.
+    this.patch({ liveInput: info && desktopBridge()?.localAgents?.steer
+      ? { prefs: keptPrefs(info.configOptions ?? [], {}), steer: Boolean(info.steering && info.followUp) } : false });
   }
 
   /** When its last update arrived (see drain). */
@@ -322,7 +336,7 @@ export class LocalAgentTurn {
     this.part += 1;
   }
 
-  /** Commit context changes only when Pi actually consumes the input, even if its RPC returns later. */
+  /** Commit context changes only on delivery, even if the RPC returns later. */
   readonly onDelivery = new Map<string, () => void>();
   /** Drafts stay off the saved transcript. Only undelivered follow-ups can be edited again. */
   readonly queuedDrafts = new Map<string, unknown>();
@@ -332,6 +346,12 @@ export class LocalAgentTurn {
     this.onDelivery.delete(id);
     this.items = this.items.filter(item => item.id !== `input:${id}`);
     this.emit();
+  }
+
+  /** How a message written while this ran stands: null when it has no row here yet. */
+  inputStateOf(id: string): 'steer' | 'followUp' | 'unsent' | 'unknown' | 'sent' | null {
+    const row = this.items.find((item) => item.id === `input:${id}`);
+    return row ? row.inputState ?? 'sent' : null;
   }
 
   /** Pending inputs can arrive ahead of the rest of an answer. Delivery is the conversation boundary. */
@@ -400,7 +420,7 @@ export class LocalAgentTurn {
   }
 
   /** Each call's first title, kind and input: later updates often carry only the fields that changed. */
-  private calls = new Map<string, { title?: string; kind?: string; rawInput?: unknown; tool?: string }>();
+  private calls = new Map<string, { title?: string; kind?: string; rawInput?: unknown; tool?: string; browserAction?: BrowserAction; failure?: BrowserFailure }>();
   private thoughtNo = 0;
   private openThought: string | null = null;
 
@@ -505,11 +525,20 @@ export class LocalAgentTurn {
         ...(ask ? { ask: { question: ask.question, options: ask.options } } : {}),
       });
     }
-    if (!settled) this.calls.set(callId, { title, kind, rawInput, tool });
+    /* CodeBuddy reports each call first as `other` under the tool's name, and what it is once its input is whole. Without
+       taking that up, every step of its stayed unnamed, and one that failed said only that a tool call did. */
+    const named = item?.act === 'working' && !item.external && activity && !activity.external && activity.act !== 'working' ? activity : null;
+    if (named) {
+      patch.act = named.act;
+      if (named.query) patch.query = named.query;
+    }
+    const browser = activity?.external || item?.external ? undefined : activity?.browserAction ?? first?.browserAction;
+    const failure = browser && status !== 'completed' ? browserFailure(browser, browserResult(update)) ?? first?.failure : undefined;
+    if (!settled) this.calls.set(callId, { title, kind, rawInput, tool, browserAction: browser, failure });
     if (activity?.external && !item?.external) {
       patch.external = true;
       patch.detail = patch.query = undefined;
-    } else if (!item?.external && activity?.detail && activity.detail !== item?.detail && (!item || item.act === activity.act)) {
+    } else if (!item?.external && activity?.detail && activity.detail !== item?.detail && (!item || named || item.act === activity.act)) {
       patch.detail = activity.detail;
     }
     if (item?.ask && !item.ask.status && status === 'completed') {
@@ -523,9 +552,13 @@ export class LocalAgentTurn {
       const asset = tool && status === 'completed' ? publicActivityResult(tool, toolResultText(update.content, update.rawOutput)) : null;
       this.items = reduceTranscript(this.items, { type: 'agent-act-done', callId, ...(asset ? { asset } : {}) });
       patch.outcome = status;
+      if (browser && status === 'failed') {
+        patch.browserFailure = failure ?? { action: browser, reason: 'unknown' };
+        patch.detail = undefined;
+      }
     }
     if (Object.keys(patch).length) this.patchItem(id, patch);
-    return settled && !LOOK_ONLY.has(item?.act ?? activity?.act ?? 'working');
+    return settled && !LOOK_ONLY.has(patch.act ?? item?.act ?? activity?.act ?? 'working');
   }
 
   /**
@@ -551,7 +584,7 @@ export class LocalAgentTurn {
     const finalStall = stall && !this.interrupted
       ? { ...stall, phase: 'stopped' as const, manualStopped: this.state.stall?.manualStopped }
       : null;
-    this.state = { ...this.state, thinking: false, question: null, access: null, stall: finalStall };
+    this.state = { ...this.state, thinking: false, question: null, stall: finalStall };
     this.emit();
   }
 
@@ -730,8 +763,6 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
       turn.patch({ stall: wait ? { ...wait, phase: 'waiting' } : null });
     }
   }
-  else if (event.kind === 'access') turn.patch({ access: event as Extract<LocalAgentEvent, { kind: 'access' }> });
-  else if (event.kind === 'access-answer' && turn.state.access?.requestId === event.requestId) turn.patch({ access: null });
   else if (event.kind === 'question') turn.ask(event.requestId as string, event.toolCallId as string | null, event.questions as LocalAgentQuestion[]);
   else if (event.kind === 'question-answer') {
     const q = turn.state.question;
@@ -739,8 +770,8 @@ function dispatch(turn: LocalAgentTurn, event: Record<string, unknown> & { kind:
   }
 }
 
-/** A turn that ended because the model could write no more, not because it was done, says so in its last row. */
-function sayCut(turn: LocalAgentTurn, stopReason: string | undefined): void {
+function recordStop(turn: LocalAgentTurn, stopReason: string | undefined): void {
+  turn.stopReason = stopReason;
   if (stopReason === 'max_tokens') turn.notice('agent.answerCut');
 }
 
@@ -784,7 +815,7 @@ function listen(): void {
       const waiter = doneWaiters.get(event.key);
       if (waiter) {
         doneWaiters.delete(event.key);
-        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'end_turn' } : event);
+        waiter(event.ok ? { ok: true, stopReason: event.stopReason ?? 'unknown' } : event);
       }
       return;
     }
@@ -801,7 +832,6 @@ function listen(): void {
     }
     if (turn?.interrupted) {
       if (event.kind === 'input' && !event.state) turn.input(event.id, event.text);
-      else if (event.kind === 'access') void bridge.answerAccess?.(event.key, event.requestId, null);
       else if (event.kind === 'question') void bridge.answerQuestion?.(event.key, event.requestId, null);
       return;
     }
@@ -813,7 +843,7 @@ function listen(): void {
       /* The turn has ended or belongs to another window: dismiss a question left with no listener,
          unless it is a turn still running from before this page reloaded (the shell still holds it): then
          the question goes back into the conversation for the person to answer */
-      if (event.kind === 'question' || event.kind === 'access') void denyUnlessHeld(event);
+      if (event.kind === 'question') void denyUnlessHeld(event);
       return;
     }
     /* Match agents.mjs SPOKE for updates. Session metadata alone does not mean the prompt was accepted. */
@@ -822,13 +852,12 @@ function listen(): void {
   });
 }
 
-async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'question' | 'access' }>): Promise<void> {
+async function denyUnlessHeld(event: Extract<LocalAgentEvent, { kind: 'question' }>): Promise<void> {
   const bridge = desktopBridge()?.localAgents;
   if (!bridge) return;
   const held = await bridge.running?.().then((list) => list.some((r) => r.key === event.key && !r.done), () => false);
   if (held) return;
-  if (event.kind === 'access') void bridge.answerAccess?.(event.key, event.requestId, null);
-  else void bridge.answerQuestion?.(event.key, event.requestId, null);
+  void bridge.answerQuestion?.(event.key, event.requestId, null);
 }
 
 export function localAgentTurn(turnId: string): LocalAgentTurn | null {
@@ -1014,7 +1043,7 @@ export async function runLocalAgentTurn({
     }
     if (!r.unsent) started(turn);
     turn.model = r.model ?? null;
-    sayCut(turn, r.stopReason);
+    recordStop(turn, r.stopReason);
     return { stopReason: r.stopReason, unsent: r.unsent };
   } finally {
     startedHooks.delete(turn);
@@ -1112,7 +1141,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
     }
     let finished: RecoveredLocalTurn['finished'];
     if (r.done) {
-      if (r.done.ok) sayCut(turn, r.done.stopReason);
+      if (r.done.ok) recordStop(turn, r.done.stopReason);
       turn.seal(undefined, r.done.ok ? undefined : r.done.stall);
       finished = Promise.resolve(r.done);
     } else {
@@ -1128,7 +1157,7 @@ export async function recoverLocalAgentTurns(projectId: string): Promise<Recover
         }, () => {});
       }).then(async (result) => {
         if (!turn.interrupted) await drain(turn);
-        if (result.ok) sayCut(turn, result.stopReason);
+        if (result.ok) recordStop(turn, result.stopReason);
         turn.seal(undefined, result.ok ? undefined : result.stall);
         turnByKey.delete(r.key);
         if (current === turn) current = null;
@@ -1204,16 +1233,6 @@ export async function answerLocalAgentQuestion(turnId: string, answers: Record<s
     if (t === turn) await bridge.answerQuestion?.(key, pending.requestId, answers);
   }
   if (turn.state.question?.requestId === pending.requestId) turn.answered(pending.callId, answerText(pending.questions, answers));
-}
-
-// Keep the card until the host acknowledges this exact request, including after a reload.
-export async function answerLocalAgentAccess(turnId: string, requestId: string, choice: AccessChoice): Promise<boolean> {
-  const turn = turns.get(turnId);
-  if (!turn || turn.state.access?.requestId !== requestId) return false;
-  for (const [key, current] of turnByKey) {
-    if (current === turn) return Boolean((await desktopBridge()?.localAgents?.answerAccess?.(key, requestId, choice))?.ok);
-  }
-  return false;
 }
 
 function answerText(questions: LocalAgentQuestion[], answers: Record<string, LocalAgentAnswer> | null): string | null {
@@ -1318,7 +1337,7 @@ export async function recoverLoggedTurns(projectId: string): Promise<number> {
       } else dispatch(turn, event);
     }
     const done = [...events].reverse().find((e) => e.kind === 'done') as ({ ok: true; stopReason?: string } | LocalAgentFailure) | undefined;
-    if (done?.ok) sayCut(turn, done.stopReason);
+    if (done?.ok) recordStop(turn, done.stopReason);
     turn.seal(done ? 'unsent' : 'unknown');
     const patch = !done ? { status: 'error' as const, error: INTERRUPTED }
       : done.ok === false ? { status: 'error' as const, error: String(done.error ?? INTERRUPTED), modelConnection: done.modelConnection }
@@ -1396,7 +1415,7 @@ export function useRunningLocalTurns(): RunningLocalTurn[] {
  */
 export function useWaitingLocalTurns(list: readonly RunningLocalTurn[]): ReadonlySet<string> {
   const read = React.useCallback(() => list
-    .filter((r) => { const state = localAgentTurn(r.id)?.state; return Boolean(state?.question || state?.access); })
+    .filter((r) => Boolean(localAgentTurn(r.id)?.state.question))
     .map((r) => r.sessionId).sort().join('\n'), [list]);
   const [key, setKey] = React.useState(read);
   React.useEffect(() => {

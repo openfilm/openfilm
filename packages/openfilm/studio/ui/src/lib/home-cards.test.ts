@@ -1,18 +1,41 @@
 import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
+import { usedConnectors } from './connector-uses.ts';
 import { MODELS, offerNow, offerSaid, offersFirst, rowsOf } from './home-cards.ts';
-import { isThing } from './home-page.ts';
+import { isThing, partsOf } from './home-page.ts';
 import { SCENES } from './scene-cards.ts';
 
 const covers = new Set(readdirSync(new URL('../components/chat-home/covers/', import.meta.url)).filter((name) => name.endsWith('.webp')).map((name) => name.slice(0, -5)));
 
 test('each row is the console\'s, or the app\'s own where it says nothing', () => {
   const ours = rowsOf(null);
-  assert.equal(ours.tools[0]!.id, 'scene:follow-video');
   for (const { id } of [...ours.tools, ...ours.models]) assert.ok(isThing(id), id);
   assert.deepEqual(rowsOf({ tools: [{ id: 'scene:book' }], models: null }), { tools: [{ id: 'scene:book' }], models: ours.models, activities: null });
+  const custom = [{ id: 'connector:jianying' }, { id: 'connector:libtv' }] as const;
+  assert.deepEqual(rowsOf({ tools: custom }).tools, custom);
   assert.deepEqual(rowsOf({ activities: ['b', 'a'] }).activities, ['b', 'a']);
+});
+
+test('the default tools alternate available skills and connectors with their own covers', () => {
+  const tools = rowsOf(null).tools.map(card => card.id);
+  const connectors = usedConnectors();
+  assert.deepEqual(tools, [
+    'scene:follow-video', 'connector:blender', 'scene:footage-to-film', 'connector:notion',
+    'scene:package-talk', 'connector:davinci-resolve', 'scene:clean-talk', 'connector:shutterstock',
+    'scene:add-captions', 'connector:figma', 'scene:make-shorter', 'connector:feishu',
+    'scene:product-ad', 'connector:libtv', 'scene:translate-video', 'connector:jianying',
+  ]);
+  assert.equal(new Set(tools).size, tools.length);
+  for (const [i, tool] of tools.entries()) {
+    const { kind, id } = partsOf(tool);
+    assert.equal(kind, i % 2 === 0 ? 'scene' : 'connector', tool);
+    if (kind === 'scene') assert.ok(SCENES.some(scene => scene.id === id && !scene.archived), tool);
+    else {
+      assert.ok(connectors.has(id), tool);
+      assert.ok(covers.has(`ground-${id}`), tool);
+    }
+  }
 });
 
 test('the app\'s own row of models has those with a lower price first, and one the console wrote is as it was written', () => {

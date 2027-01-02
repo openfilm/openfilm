@@ -46,31 +46,21 @@ import { join } from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import * as acp from '@agentclientprotocol/sdk';
 import { DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager, createAgentSession, createWriteToolDefinition } from '@earendil-works/pi-coding-agent';
-import { EnvHttpProxyAgent, install, setGlobalDispatcher } from 'undici';
 import { agentSessionsDir, openLog } from './chat-store.mjs';
-import { piShell } from './pi-shell.mjs';
-import { piPermissions } from './pi-permissions.mjs';
 import { WRITE_DESCRIPTION, staleWrites } from './stale-writes.mjs';
+import { deepSeekPause, freeDeepSeekTurn } from './deepseek-offer.mjs';
+import { modelLine } from './model-line.mjs';
+import { summarizeCommandErrors } from './pi-command-errors.mjs';
 import { connectionDetails, observeModelTransport } from './model-transport.mjs';
 import { videoTool, videoTurn } from './video-read-tool.mjs';
-import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, contextUsed, effortOption, fitImages, isBalanceError, isModelConnectionError, modelOption, modelsJson, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
+import { canReadVideo, IMAGE_BUDGET, THINKING, TOO_LARGE, WAIT_MINUTES, agentTools, connectionRetry, contextUsed, effortOption, fitImages, isBalanceError, isLineFailure, isModelConnectionError, modelOption, modelsJson, providerOf, rateLimitRetry, retryNotice, stopReason, toolCall, toolContent } from './pi-config.mjs';
 
 /* stdout is the protocol's: anything else Pi or a library prints goes to stderr */
 console.log = console.info = console.warn = console.debug = (...args) => process.stderr.write(`${args.map(String).join(' ')}\n`);
 
 /* some services think quietly for minutes before they answer: wait that long for a byte (Node's fetch stops at 5
-   minutes), with fetch and its connections from one undici, as Pi's own command line sets them */
+   minutes), with fetch and its connections from one undici, as Pi's own command line sets them (model-line.mjs) */
 const WAIT_MS = WAIT_MINUTES * 60_000;
-/* environment.mjs passes on the person's proxy; a plain Agent would silently bypass it. The connection to the model
-   stays open a minute between requests, pinged every 15 s so a proxy or a router keeps it (undici closes one idle
-   for 4 s): a request after a tool that ran longer (a look, a search, a render) needs no new connection first, which
-   took about 2 s on a far or proxied route, and every connection error the agent-loop bench saw was on a new one. */
-setGlobalDispatcher(new EnvHttpProxyAgent({
-  headersTimeout: WAIT_MS, bodyTimeout: WAIT_MS, proxyTunnel: true,
-  keepAliveTimeout: 60_000, h2Options: { pingInterval: 15_000 },
-  connect: { autoSelectFamilyAttemptTimeout: 2000 },
-}));
-install();
 
 /* Studio's notes (what the person changed in the project meanwhile) reach the model in the results of this agent's
    steps (openfilm-studio-notes below), not in what its `openfilm` commands print, which a step may cut with tail or
@@ -90,14 +80,18 @@ const CUT_AGAIN = 'Still no action or answer. Change approach. State a single co
 const CUT_STEP = '<openfilm_note>Your last answer reached the output limit in the middle of a step, so the step was not run. '
   + 'Do not send it again whole: make it in parts, for a long file its first part with write and the rest added with edit.</openfilm_note>';
 
+/* after this many requests cut off in a row the next goes with half of its pictures, never under this many bytes of them */
+const CUT_UPLOADS = 2;
+const LIGHT_PICTURES = 2 * 1024 * 1024;
+
 const config = JSON.parse(process.env.OPENFILM_PI ?? '{}');
-const shell = config.answerOnly ? null : piShell(config.sandbox);
 const VERSION = '1.1.0';
 /** @type {import('./pi-config.mjs').OwnModel[]} */
 const models = Array.isArray(config.models) ? config.models : [];
 const videoModel = models.find(canReadVideo);
 const byId = new Map(models.map((m) => [m.id, m]));
 const startModel = byId.has(config.model) ? config.model : models[0]?.id;
+const line = modelLine({ waitMs: WAIT_MS, own: models.filter((m) => m.keyEnv === 'OPENFILM_ACCOUNT_KEY').map((m) => m.baseUrl) });
 
 mkdirSync(config.agentDir, { recursive: true });
 const modelsPath = join(config.agentDir, 'models.json');
@@ -198,10 +192,6 @@ async function open(client, cwd, resumeId) {
   settingsManager.getRetrySettings = () => ({ ...retrySettings(), ...limited });
   /* the session's id, once it has one: the questions `ask` puts are the session's */
   let sessionId = null;
-  const permissions = await piPermissions({
-    cwd,
-    cancelled: () => config.answerOnly || entry.cancelled || !entry.active,
-  });
   /* the pictures a request carries at most (pi-config.mjs IMAGE_BUDGET), and those the last one carried (bytes) */
   let imageBudget = IMAGE_BUDGET;
   const omittedImages = new Set();
@@ -219,6 +209,8 @@ async function open(client, cwd, resumeId) {
   let imagesPruned = 0;
   let imagePruneReason = null;
   let toldAboutImages = false;
+  /* requests in a row whose connection was lost before any answer to them */
+  let cutUploads = 0;
   /* answers in a row cut at the model's output limit (openfilm-cut-answers below) */
   let cuts = 0;
   const send = (update) => {
@@ -256,24 +248,23 @@ async function open(client, cwd, resumeId) {
           return fitted.messages === event.messages ? undefined : { messages: fitted.messages };
         });
       } },
-      /* One gate for Pi tool calls, followed by the existing whole-file conflict check. */
-      { name: 'openfilm-permissions', hidden: true, factory: (pi) => {
+      /* Its tools run with full access, as every agent's do (agents.mjs `full`). Nothing runs for a turn the person has
+         stopped, and a whole file is not written over what changed meanwhile (stale-writes.mjs). */
+      { name: 'openfilm-tools', hidden: true, factory: (pi) => {
         /* Pi's own write, told the rule before it meets it (Pi's way to change a built-in tool: one of its name) */
         pi.registerTool({ ...createWriteToolDefinition(cwd), description: WRITE_DESCRIPTION });
         const guard = staleWrites();
         pi.on('tool_call', async (event, ctx) => {
-          // Permission must precede even the stale-write check, which can return the current bytes.
-          try {
-            const refusal = await permissions.check(event);
-            if (refusal) return refusal;
-            if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
-            const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
-            return why ? { block: true, reason: why } : undefined;
-          } catch {
-            return { block: true, reason: 'Unable to verify permission. The action was not run.' };
-          }
+          const stopped = () => config.answerOnly || entry.cancelled || !entry.active;
+          if (stopped()) return { block: true, reason: 'The person stopped this turn. The action was not run.' };
+          if (event.toolName !== 'write' || typeof event.input?.path !== 'string') return undefined;
+          const why = await guard.refuse(event.input.path, ctx?.cwd || cwd);
+          if (stopped()) return { block: true, reason: 'The person stopped this turn. The action was not run.' };
+          return why ? { block: true, reason: why } : undefined;
         });
         pi.on('tool_result', async (event, ctx) => {
+          // Shorten a new result once, before Pi saves it. Never rewrite earlier requests.
+          if (event.toolName === 'powershell' || event.toolName === 'bash') return summarizeCommandErrors(event.content);
           if (event.isError || !['read', 'edit', 'write'].includes(event.toolName) || typeof event.input?.path !== 'string') return undefined;
           await guard.saw(event.input.path, ctx?.cwd || cwd);
           return undefined;
@@ -339,6 +330,9 @@ async function open(client, cwd, resumeId) {
         });
       } },
       { name: 'openfilm-log', hidden: true, factory: (pi) => {
+        pi.on('before_provider_headers', (event) => {
+          if (entry.freeDeepSeek) event.headers['x-openfilm-free-offer'] = 'ny27';
+        });
         pi.on('context_with_system', (event) => {
           const startedAt = Date.now();
           transport.attempt = { startedAt, wire: null };
@@ -358,7 +352,6 @@ async function open(client, cwd, resumeId) {
           const model = byId.get(entry?.model);
           return { model, key: model && keys[model.keyEnv], turn: entry?.videoTurn };
         },
-        confirm: (params) => client.createElicitation({ sessionId, ...params }),
       })) }] : []),
       { name: 'openfilm-ask', hidden: true, factory: (pi) => pi.registerTool(askTool(client, () => sessionId)) },
     ],
@@ -370,10 +363,7 @@ async function open(client, cwd, resumeId) {
     ...(startEffort !== 'auto' ? { thinkingLevel: startEffort } : {}),
     resourceLoader, sessionManager, settingsManager,
     // Pi also uses this list as the allowlist for later model switches.
-    ...(shell ? {
-      tools: agentTools(process.platform, videoModel),
-      customTools: [shell.tool(cwd, permissions, request => client.requestPermission({ sessionId, ...request }))],
-    } : { noTools: 'all' }),
+    ...(config.answerOnly ? { noTools: 'all' } : { tools: agentTools(process.platform, videoModel) }),
   });
   // Use Pi's retry loop so a retry starts after the last completed tool result.
   const retryable = session._isRetryableError.bind(session);
@@ -382,6 +372,7 @@ async function open(client, cwd, resumeId) {
     const error = String(message.errorMessage ?? '');
     /* Never retry balance/budget refusals even if a numeric credit count in the JSON body looks like 500/429. */
     if (isBalanceError(error)) return false;
+    if (byId.get(entry.model)?.keyEnv === 'OPENFILM_ACCOUNT_KEY' && deepSeekPause(error)) return false;
     if (isModelConnectionError(error)) {
       // A second answer could repeat text that was already streamed to the chat.
       return !message.content.some((block) => block.type === 'text' && block.text);
@@ -401,8 +392,9 @@ async function open(client, cwd, resumeId) {
   if (!now.id) await use(entry, onModel, entry.effort);
   else if (videoModel) session.setActiveToolsByName(agentTools(process.platform, byId.get(onModel)));
   sessionId = session.sessionId;
-  entry.newTurn = (sources) => {
-    permissions.newTurn(sources);
+  entry.newTurn = (freeOnly) => {
+    // Keep the offer through tool calls and network retries, even across midnight.
+    entry.freeDeepSeek = freeDeepSeekTurn(byId.get(entry.model), freeOnly);
     toldAboutImages = false;
     cuts = 0;
     entry.active = true;
@@ -422,8 +414,7 @@ async function open(client, cwd, resumeId) {
           messageId = randomUUID();
           spoke = false;
         }
-        const { inputId, sources } = entry.inputIds.get(event.message) ?? {};
-        if (inputId) permissions.attach(sources);
+        const inputId = entry.inputIds.get(event.message);
         if (inputId) send({ sessionUpdate: 'user_message_chunk', messageId: inputId, content: { type: 'text', text: '' },
           _meta: { openfilm: { inputId } } });
         break;
@@ -445,9 +436,23 @@ async function open(client, cwd, resumeId) {
           _meta: { openfilm: { phase } } });
         /* the turn's last answer: Pi drops one too long for the model from the conversation as it tries to recover */
         entry.answer = message;
-        limited = message.stopReason === 'error' ? rateLimitRetry(message.errorMessage, transport.attempt?.wire?.retryAfterMs) : null;
+        limited = message.stopReason === 'error'
+          ? rateLimitRetry(message.errorMessage, transport.attempt?.wire?.retryAfterMs) ?? connectionRetry(message.errorMessage) : null;
         entry.modelConnection = message.stopReason === 'error' && isModelConnectionError(message.errorMessage)
           ? connectionDetails(transport, message, entry.retries) : null;
+        if (message.stopReason === 'error' && isLineFailure(message.errorMessage)) line.renew();
+        /* a heavy request cut off before any answer again and again (whether the whole of it was up cannot be told from
+           here: what the system has taken in counts as sent): a line this poor may never carry it whole, so fewer
+           pictures go. OpenFilm's own service has them already (sent-pictures.mjs): its requests are light */
+        if (entry.modelConnection && entry.modelConnection.phase !== 'streaming' && transport.attempt?.wire?.sending
+          && transport.attempt.wire.bytes > LIGHT_PICTURES) cutUploads += 1;
+        else if (message.stopReason !== 'error') cutUploads = 0;
+        if (cutUploads >= CUT_UPLOADS && imagesSent > LIGHT_PICTURES) {
+          cutUploads = 0;
+          imageBudget = Math.max(LIGHT_PICTURES, Math.floor(imagesSent / 2));
+          imageHeadroom = 1;
+          saveImageContext();
+        }
         /* refused as too large: the request tried again (see below) carries half of its pictures */
         if (message.stopReason === 'error' && TOO_LARGE.test(String(message.errorMessage ?? '')) && imagesSent > 0) {
           imageBudget = Math.floor(imagesSent / 2);
@@ -612,9 +617,11 @@ function steer(params) {
   const message = { role: 'user', content: [{ type: 'text', text }, ...images], timestamp: Date.now() };
   const outcome = behavior === 'followUp' ? 'queued' : 'injected';
   if (typeof messageId === 'string' && messageId) {
-    entry.inputIds.set(message, { inputId: messageId, sources: params._meta?.openfilm?.sources });
+    entry.inputIds.set(message, messageId);
     entry.receipts.set(messageId, outcome);
   }
+  // A queued follow-up may add a free-only requirement to a running turn, never remove one.
+  entry.freeDeepSeek ||= freeDeepSeekTurn(byId.get(entry.model), params._meta?.openfilm?.freeOnly);
   entry.session.agent[behavior](message);
   return { outcome };
 }
@@ -626,7 +633,7 @@ function recall({ sessionId, messageId }) {
   if (!entry?.active || entry.cancelled || entry.receipts.get(messageId) !== 'queued') return { ok: false };
   const { agent } = entry.session;
   const { steeringMode, followUpMode } = agent;
-  const idOf = message => entry.inputIds.get(message)?.inputId;
+  const idOf = message => entry.inputIds.get(message);
   // Pi's public peek returns only the next batch, giving steering priority. Temporarily
   // set aside that queue and restore the same objects and modes before yielding to Pi.
   let steering = [];
@@ -670,8 +677,10 @@ async function resumeTurn(session, id) {
     session._omitRecoveryAttempt(last);
     last = session.agent.state.messages.at(-1);
   }
-  // Start the session's managed run with no new user message. Calling the underlying
-  // agent directly skips the session's post-run retry, compaction and cancellation.
+  // A resume skips before_agent_start. Use the same prompt here so Pi does not
+  // append the working directory and invalidate the cached conversation.
+  session._runSystemPromptOptions = { ...session._baseSystemPromptOptions, forceSystemPrompt: config.systemPrompt };
+  // Keep Pi's retry, compaction and cancellation without adding a user message.
   await session._runAgentPrompt([]);
 }
 
@@ -705,7 +714,7 @@ const connection = new acp.AgentSideConnection((client) => ({
     entry.overflow = null;
     entry.modelConnection = null;
     entry.retries = 0;
-    entry.newTurn(meta.sources);
+    entry.newTurn(meta.freeOnly);
     if (videoModel) entry.videoTurn = videoTurn(params.prompt);
     try {
       await observeModelTransport(session.model.baseUrl, entry.transport, async () => {
@@ -717,6 +726,8 @@ const connection = new acp.AgentSideConnection((client) => ({
         }
       });
       const last = entry.answer ?? [...session.messages].reverse().find((m) => m.role === 'assistant');
+      /* stopped while it waited to try again: the person's stop, not the failure before it */
+      if (entry.cancelled && last?.stopReason === 'error') return { stopReason: 'cancelled' };
       return { stopReason: stopReason(entry.overflow && last?.stopReason !== 'aborted' ? { stopReason: 'error', errorMessage: entry.overflow } : last, entry.overflow ? null : entry.modelConnection) };
     } finally {
       entry.videoTurn = null;
@@ -756,11 +767,6 @@ const connection = new acp.AgentSideConnection((client) => ({
   },
 }), acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));
 
-// The sandbox runtime also handles SIGTERM to clean up proxies. Still exit when the host stops the session.
-await Promise.race([connection.closed, new Promise(done => {
-  process.once('SIGTERM', done);
-  process.once('SIGINT', done);
-})]);
+await connection.closed;
 for (const { session } of sessions.values()) session.dispose();
-await shell?.close();
 process.exit(0);

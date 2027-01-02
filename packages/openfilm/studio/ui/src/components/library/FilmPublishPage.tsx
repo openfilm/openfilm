@@ -49,7 +49,7 @@ import { showPluginsLine } from '@/lib/plugins-window';
 import { makerName } from '@/lib/library';
 import { sizeOf, useFilms, type FilmChapter, type FilmExample } from '@/lib/film-pages';
 import { elsewhereShown } from '@/lib/film-elsewhere';
-import { tagParts, tagsIn, withoutTags, withTags } from '@/lib/film-tags';
+import { entryTags, tagParts, tagsIn, withoutTags, withTags } from '@/lib/film-tags';
 import { workUrl } from '@/lib/work-links';
 import { exampleEntry } from '@/lib/community-social';
 import { WORDS_LANGUAGES, filmWordsLanguage } from '@/lib/film-language';
@@ -290,7 +290,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
   /* the film it is: the one edited, else the one the project was shared as (its next version), else one of its own */
   /* A playback-only submission is a new listing. Never replace or rebind a shared project. */
   const playbackOnly = Boolean(projectId && !editing && d.videoOnly === true);
-  const repairable = film?.problem === 'remix-outside' || film?.problem === 'remix-missing';
+  /* a clip's own file can be picked again here; a colour file is one its style names, set again in the inspector */
+  const repairable = (film?.problem === 'remix-outside' || film?.problem === 'remix-missing') && !/\.(?:ctf|clf|cube)$/i.test(film.file ?? '');
   const of = playbackOnly ? null : editing ?? (film?.shared ? { owner: film.shared.owner ?? me ?? '', name: film.shared.name } : null);
   const ofKey = of ? `${of.owner}/${of.name}` : '';
   /* a film edited, as the Community lists it: its video, poster and chapters while no project replaces them (null: not
@@ -472,7 +473,8 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
   /* its chapters: as the person left them, else as its timeline gives them (its video kept, as the Community has them) */
   const timeline = playbackOnly ? [] : film?.chapters ?? (keeps ? listing?.segments ?? [] : []);
   const chapters = d.chapters ?? timeline;
-  const tags = tagsIn(about);
+  const writtenTags = tagsIn(about);
+  const tags = entryTags(writtenTags, entry);
   const spoken = d.spoken === 'same' ? words : d.spoken;
 
   /* the parts chosen, and how much goes besides its render (which has a gigabyte of its own, and one larger is sent made
@@ -708,7 +710,7 @@ export function FilmPublishPage({ projectId, editing = null, suggested = null, e
               <small className={styles.count}>{d.title.trim().length} / 80</small>
             </label>
             <label className={styles.field} data-over={tooLong || undefined} data-film-field="about">
-              <span className={styles.label}>{t('filmPublish.aboutLabel')}<em>{t('filmPublish.required')}</em></span>
+              <span className={styles.label}>{t('filmPublish.aboutLabel')}{tags !== writtenTags && <b data-film-entry-tag={entry ?? undefined}> #{entry}</b>}<em>{t('filmPublish.required')}</em></span>
               <Words className={styles.aboutInput} value={d.about} onChange={(next) => edit({ about: next })} placeholder={t('filmPublish.aboutPlaceholder')} max={tooLong ? undefined : ABOUT_MAX} lines />
               <small className={styles.count} data-short={written < 10 || aboutFull || undefined}>{about.length} / {ABOUT_MAX}</small>
             </label>

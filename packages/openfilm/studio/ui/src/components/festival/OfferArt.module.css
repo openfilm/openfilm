@@ -1,0 +1,45 @@
+.offer {
+  position: absolute; z-index: -1; pointer-events: none;
+  inset: 0; width: 100%; display: flex; align-items: center; justify-content: center;
+  container-type: inline-size;
+}
+.offer[data-offer=sale] { width: 90%; margin-inline: auto; z-index: 0; }
+[data-festival-cover=sale] .offer { width: 79%; margin: 0 3% 0 auto; }
+.offer :is(b, span, small, div) { line-height: 1; }
+.ticket, .pass {
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+  box-shadow: inset 0 1px 1px #fffc, inset 0 -1px 1px #2210053d, 0 2cqw 4cqw #10060129, 0 10cqw 12cqw #10060147;
+  display: flex; flex-direction: column; justify-content: space-between; text-shadow: none;
+}
+.ticket {
+  color: #351e14; width: 32%; aspect-ratio: .8; padding: 4cqw 3.5cqw;
+  background: linear-gradient(135deg, #d08349, #f8c489 30%, #d7844c 100%); border-radius: 2cqw;
+  transform: translate(7%, -7%) rotate(-9deg); transform-origin: bottom;
+}
+.ticket + .ticket {
+  background: linear-gradient(130deg, #f8dfb9, #fff8e8 50%, #e5c292); transform: translate(-14%, 5%) rotate(7deg);
+}
+.ticket > span, .pass > div { display: flex; align-items: center; gap: 1.15cqw; font-weight: 600; font-size: 3cqw; }
+.ticket svg, .pass svg { height: 4cqw; width: 4cqw; }
+.offer .ticket b { font-size: 14cqw; font-weight: 500; letter-spacing: -.08em; }
+.offer .ticket:lang(en) b { font-size: 11cqw; }
+.offer .ticket small { font-size: 3.6cqw; color: inherit; font-weight: 500; letter-spacing: -.02em; margin-left: 1.3cqw; }
+.offer .ticket:lang(en) small { display: block; margin: .9cqw 0 0 .6cqw; }
+.perf { border-top: 1px dashed #452f1c70; height: 4.2cqw; }
+.pass {
+  width: 64%; aspect-ratio: 1.62; padding: 4.3cqw 5cqw; border-radius: 3.2cqw;
+  background: linear-gradient(115deg, #f8dfac, #fffaed 43%, #f2c587);
+  color: #942514; transform: translate(0, -2%) rotate(-8deg); overflow: clip;
+}
+.pass::after {
+  content: ''; inset: 0; position: absolute;
+  background: repeating-radial-gradient(ellipse at 108% 115%, transparent 0 1.5cqw, currentColor 1.6cqw 1.7cqw);
+  opacity: .24; mask-image: linear-gradient(100deg, transparent 50%, black);
+}
+.pass b { font-size: 15cqw; letter-spacing: -.055em; font-weight: 500; margin-top: auto; }
+.pass span { font-size: 3cqw; margin-top: 1.5cqw; }
+.offer[data-offer=thanks] .pass {
+  color: #ffe2ab; background: linear-gradient(120deg, #181814 10%, #403e36 42%, #1b1b19 70%, #100f0e);
+  border: 1px solid #e2c99999; transform: translateX(0) rotate(6deg);
+}
+.offer[data-offer=thanks] .pass::after { mask-image: linear-gradient(100deg, transparent 43%, black); }

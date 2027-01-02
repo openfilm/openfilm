@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { applyOps } from '@openfilm/film';
+import { planColorFilterActionFromFilm } from 'openfilm/kernel/color-ledger-params';
 import { adjustOf, chainOf, lutParts, mixProtectedCubeText, withAdjust } from 'openfilm/color';
 import { adjustWrite, canWriteColorFiles, lutAmountWrite, prepareColorWrite, readLut } from '../src/lib/clip-color.ts';
 import { matchWrite, savedMatch } from '../src/lib/match-layer.ts';
@@ -117,4 +119,22 @@ test('a 70% filter reuses identical mixes and skips occupied names without losin
   assert.equal(await prepare(), next);
   files.set(next, black);
   assert.ok(!files.has(await prepare()));
+});
+
+test('a shared AI correction precedes the inherited manual grade on both sides of a split', () => {
+  const style = '--of-lut: url(looks/in-rec709.ctf) url(looks/shot-a.ctf) url(looks/out-rec709.ctf)';
+  const shot = { src: 'assets/a.mp4', id: 'a', at: 0, time: [0, 4], style };
+  const film = applyOps({ tracks: [{ clips: [shot] }] }, [
+    { op: 'split', clip: 'a', left: { end: 2 }, right: { at: 2, start: 2, end: 4 }, rightId: 'b' },
+  ]);
+  const plan = planColorFilterActionFromFilm(film, { entries: {} }, {
+    actor: { type: 'agent' },
+    action: { kind: 'add', clipIds: ['a', 'b'], filterId: 'shared', baseParams: { adjust: { contrast: 50 } } },
+  });
+  assert.ok(plan.ok, plan.error);
+  for (const id of ['a', 'b']) {
+    assert.deepEqual(chainOf(plan.styles.find(s => s.id === id).style),
+      ['looks/in-rec709.ctf', plan.layerPath, 'looks/shot-a.ctf', 'looks/out-rec709.ctf'],
+      `clip ${id} must keep the same grade order across the cut`);
+  }
 });

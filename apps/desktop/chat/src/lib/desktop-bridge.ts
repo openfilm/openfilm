@@ -15,7 +15,7 @@ export type DesktopAgentId = 'claude' | 'codex' | 'cursor' | 'copilot' | 'openco
 
 /** The chat's agents: the person's own (Codex, Claude Code, Qwen Code, …), and the app's own on their own key. */
 export type LocalAgentId = 'openfilm' | 'claude' | 'codex' | 'copilot' | 'cursor' | 'opencode' | 'codebuddy' | 'qwen' | 'kimi' | 'minimax' | 'deepseek' | 'antigravity'
-  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'byok';
+  | 'qoder' | 'grok' | 'kiro' | 'mimo' | 'devin' | 'muse' | 'hermes' | 'doubao' | 'zcode' | 'atomcode' | 'byok';
 
 /** One agent as the app's roster has it (apps/desktop/src/agent-roster.mjs; Studio's lib/host.ts HostAgent). */
 export interface RosterAgent {
@@ -25,6 +25,8 @@ export interface RosterAgent {
   /** 'offline', 'unavailable': the app's own (apps/desktop src/openfilm-agent.mjs), while OpenFilm's service cannot be
    *  reached or turns it away; it is asked again */
   status: 'ready' | 'off' | 'sign-in' | 'waiting' | 'missing' | 'key' | 'checking' | 'offline' | 'unavailable';
+  /** A detected CLI can be signed in but unable to read its configuration. */
+  problem?: string;
   install?: string | null;
   setupRequired?: string | null;
   configurationRevision?: number;
@@ -78,6 +80,8 @@ export interface ModelConnectionFailure {
   requestId?: string;
   code?: string;
   elapsedMs?: number;
+  /** what the request weighed on its way */
+  bytes?: number;
   retries: number;
   partial: boolean;
 }
@@ -99,6 +103,7 @@ export interface LocalStall {
 export type LocalAgentFailure = { ok: false; error: string; code?: string; balance?: Balance; modelConnection?: ModelConnectionFailure; stall?: LocalStall; sessionClosed?: boolean };
 
 export type LiveInput = {
+  offer?: LocalAgentTurnMeta['offer'];
   turnId: string;
   messageId: string;
   behavior: 'steer' | 'followUp';
@@ -110,11 +115,6 @@ export type LiveInput = {
   sources?: LocalAgentTurnMeta['sources'];
 };
 
-export type AccessChoice = 'once' | 'session' | null;
-export type AccessRequest = { requestId: string } & (
-  | { scope: 'application'; title?: string; tool?: string; target: string; identity: string; path: string }
-  | { scope: 'unsandboxed'; command: string; reason?: string }
-);
 export type AppTarget = {
   id: string; handle: string; conversation?: string; target: string; identity: string; path: string;
   active: boolean; paused: boolean; session: boolean;
@@ -122,8 +122,6 @@ export type AppTarget = {
 
 /** session/update as is (ACP's SessionUpdate); the UI picks what to draw by `sessionUpdate`. */
 export type LocalAgentEvent =
-  | ({ key: string; kind: 'access' } & AccessRequest)
-  | { key: string; kind: 'access-answer'; requestId: string }
   | { key: string; kind: 'input'; id: string; text: string; state?: LiveInput['behavior'] | 'unsent' | 'unknown'; draft?: unknown }
   | { key: string; kind: 'input-recalled'; id: string }
   | { key: string; kind: 'update'; update: { sessionUpdate: string } & Record<string, unknown> }
@@ -141,6 +139,8 @@ export interface PromptImage { data: string; mimeType: string }
 
 /** What the page hands the shell with a prompt, so a reloaded page can put the running turn back. */
 export interface LocalAgentTurnMeta {
+  /** Time of the original send, before waiting for attachments, another turn or an agent connection. */
+  offer?: { submittedAt: number; freeOnly?: true; paidResume?: true };
   /** Explicit attachments only, outside the prompt text. Read access lasts for this turn. */
   sources?: Array<{ kind: 'file' | 'folder'; path: string }>;
   turnId: string;
@@ -263,7 +263,7 @@ export interface DesktopBridge {
     copyReport?(): Promise<{ ok: boolean }>;
   };
   /** Studio's Settings, on Agents (or Providers). */
-  openSettings?(section?: 'agents' | 'providers'): void;
+  openSettings?(section?: 'agents' | 'providers' | 'account'): void;
   /** Studio's language, whenever it changes (its <html lang>). */
   onLanguage?(listener: (language: string) => void): () => void;
   localAgents?: {
@@ -298,7 +298,6 @@ export interface DesktopBridge {
     cancel(key: string, turnId?: string): Promise<{ ok: true }>;
     setOption(key: string, configId: string, value: unknown): Promise<{ ok: boolean; error?: string; result?: { configOptions?: LocalAgentSessionInfo['configOptions'] } }>;
     /** Answers its question; null = skip. Older shells lack it (and never ask). */
-    answerAccess?(key: string, requestId: string, choice: AccessChoice): Promise<{ ok: boolean }>;
     targets?(): Promise<AppTarget[]>;
     controlTarget?(handle: string, action: 'pause' | 'resume' | 'revoke'): Promise<boolean>;
     onTargetsChanged?(cb: () => void): () => void;

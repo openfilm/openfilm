@@ -6,7 +6,7 @@
 import { gradeZh } from './i18n/color-ledger.zh-CN.mjs';
 import { planSerialEdit, scaleLinkedLuts } from './color-ledger-steps.mjs';
 import {
-  ADJUST_KEYS, ADJUST_RANGE, PLAIN_CURVE, RGB_CURVES, chainOf, curvesOf, hueCurvesOf, hslOf, newCtf, ownLayer, pageStages, partsOf, validateCurve, wheelsOf, primaryWheelsOf, withPrimaryWheels,
+  ADJUST_KEYS, ADJUST_RANGE, PLAIN_CURVE, RGB_CURVES, chainOf, curvesOf, hueCurvesOf, hslOf, newCtf, ownIn, pageStages, partsOf, validateCurve, wheelsOf, primaryWheelsOf, withPrimaryWheels,
   withAdjust, withChain, withCurves, withHueCurves, withHsl, withLayer, withWheels,
 } from './color/index.mjs';
 
@@ -264,7 +264,7 @@ export function removeLayerUrls(style, urls) {
   return withChain(style, chainOf(style).filter((u) => !urls.includes(u)));
 }
 
-/** Insert layer URLs before ownLayer (preserving order) and linked screen URLs after output. */
+/** A split or copied clip can still wear the original shot's manual layer. Keep screen URLs after output. */
 export function insertBundleIntoStyle(style, layerUrls, afterUrls, clipId) {
   const moved = new Set([...layerUrls, ...afterUrls]);
   const filtered = chainOf(style).filter((u) => !moved.has(u));
@@ -273,8 +273,8 @@ export function insertBundleIntoStyle(style, layerUrls, afterUrls, clipId) {
   const p = partsOf(base);
   const target = new Set(layerUrls);
   const others = p.layers.filter((u) => !target.has(u));
-  const oi = others.indexOf(ownLayer(clipId));
-  const at = oi >= 0 ? oi : others.length;
+  const manual = ownIn(others, clipId);
+  const at = manual == null ? others.length : others.indexOf(manual);
   const orderedLayers = [...others.slice(0, at), ...layerUrls, ...others.slice(at)];
   const after = [...p.after.filter((u) => !afterUrls.includes(u)), ...afterUrls];
   return withChain(style, [...(p.input ? [p.input] : []), ...orderedLayers, ...(p.output ? [p.output] : []), ...after]);

@@ -18,6 +18,14 @@ function addition(item: SavedTurn['items'][number]): string | undefined {
   if (item.ask?.status === 'answered' && item.ask.answer) return [item.ask.question, item.ask.answer].join(' ');
 }
 
+/** An external agent takes each delivered follow-up as a separate prompt, even on a shared journal. */
+export function interruptedPrompt({ turn, items }: SavedTurn): string {
+  const last = items.findLastIndex(item => item.kind === 'input' && !item.inputState && !!item.text);
+  const originalRequest = last < 0 ? turn.prompt : items[last].text;
+  const partialReply = items.slice(last + 1).filter(item => item.kind === 'text').map(item => item.text).join('\n\n').slice(-8_000);
+  return JSON.stringify({ originalRequest, partialReply });
+}
+
 /** Group by speaker, including only additions the running agent actually received. */
 function dialogue({ turn, items }: SavedTurn): string[] {
   const lines: string[] = [];
@@ -64,9 +72,9 @@ export function videoHandoff(history: SavedTurn[], instruction: string): string 
   const withoutMedia = (text: string) => text.replace(/data:(?:video|audio|image)\/[^\s)]+/gi, '…');
   const plain = (text: string) => withoutMedia(text).replace(/\[(\d+: [^\]]*)\]\([^()]*\)/g, '[$1]');
   /* Long replies must not crowd out the task. Reserve half for the person's requests, keeping both ends. */
-  const requests = history.map(({ turn }) => {
+  const requests = history.map(({ turn, items }) => {
     const quotes = readChatQuotes((turn as TurnChatQuotes).chatQuotes) ?? [];
-    return plain([turn.prompt, ...quotes.map(q => `> ${q.quotedText}\n${q.comment}`)].filter(Boolean).join('\n'));
+    return plain([turn.prompt, ...quotes.map(q => `> ${q.quotedText}\n${q.comment}`), ...items.map(addition)].filter(Boolean).join('\n'));
   }).filter((text, i, all) => text && text !== all[i - 1]).join('\n\n');
   const end = SO_FAR_MAX / 4;
   const task = requests.length > end * 2 ? `${requests.slice(0, end)}\n…\n${requests.slice(-end)}` : requests;

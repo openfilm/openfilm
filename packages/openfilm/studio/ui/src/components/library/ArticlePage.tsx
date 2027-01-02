@@ -558,7 +558,7 @@ export function ArticlePage({ owner, name }: { owner: string; name: string }) {
         {openFilmProject ? <button type="button" className={styles.project} onClick={openFilmProject} data-article-project=""><FolderOpen size={14} aria-hidden />{t('articles.openProject')}</button> : null}
       </figcaption>
     </figure>
-  ) : withCover ? <PostPageCover src={tutorialsApi.cover({ owner, name, version: listed?.version })} look={listed?.look} /> : null;
+  ) : withCover ? <PostPageCover src={tutorialsApi.cover(listed ?? { owner, name })} look={listed?.look} /> : null;
   const words = (
     <article className={styles.article} lang={got?.language} data-article-steps={doc?.steps || undefined}
       style={{ '--step-before': JSON.stringify(stepWord[0] ?? ''), '--step-after': JSON.stringify(stepWord[1] ?? '') } as React.CSSProperties}>

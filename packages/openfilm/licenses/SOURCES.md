@@ -66,7 +66,9 @@ values. The list below distinguishes the model cards, the ONNX conversions and t
 ### Other credits
 
 - Provider and agent marks adapted from [Lobe Icons](https://github.com/lobehub/lobe-icons/tree/c71762f85b4eb965f369de91a1063cd5cebbd623)
-  (MIT, © 2023 LobeHub). Social marks from [Remix Icon 4.6.0](https://github.com/Remix-Design/RemixIcon/tree/v4.6.0)
+  (MIT, © 2023 LobeHub). AtomCode's mark from its
+  [VS Code extension](https://github.com/atomgit-atomcode/atomcode/blob/853ad7f1943ebcc1129064d84807fe92e6e15406/extensions/vscode/resources/icon.svg)
+  (MIT, © 2026 Yubang Xu). Social marks from [Remix Icon 4.6.0](https://github.com/Remix-Design/RemixIcon/tree/v4.6.0)
   (Apache-2.0, © Remix Design) and [Simple Icons](https://github.com/simple-icons/simple-icons/tree/15.0.0) (CC0).
   OpenFilm extracts paths, scales marks and adjusts colors for its UI. Brands belong to their owners.
 - [Feather](https://github.com/feathericons/feather/blob/v4.29.2/LICENSE) (MIT, Cole Bemis) for portions of

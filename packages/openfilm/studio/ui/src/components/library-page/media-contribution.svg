@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 244 110" fill="none">
+  <defs>
+    <linearGradient id="paper" x2="0" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#dae1e9"/>
+    </linearGradient>
+    <linearGradient id="sky" x2=".22" y2="1">
+      <stop stop-color="#477baf"/><stop offset=".56" stop-color="#afdaea"/><stop offset="1" stop-color="#ffecce"/>
+    </linearGradient>
+    <linearGradient id="tide" x2=".2" y2="1">
+      <stop stop-color="#3d92aa"/><stop offset=".65" stop-color="#88d1d5"/><stop offset="1" stop-color="#d1ebe4"/>
+    </linearGradient>
+    <linearGradient id="sound" x2=".35" y2="1">
+      <stop stop-color="#c9caff"/><stop offset=".45" stop-color="#868bd0"/><stop offset="1" stop-color="#464470"/>
+    </linearGradient>
+    <linearGradient id="sunset" x2="0" y2="1">
+      <stop stop-color="#69517e"/><stop offset=".38" stop-color="#dd7773"/><stop offset=".74" stop-color="#ffb26e"/><stop offset="1" stop-color="#ffe1a4"/>
+    </linearGradient>
+    <linearGradient id="ocean" x2="0" y2="1">
+      <stop stop-color="#e99364"/><stop offset=".5" stop-color="#a35956"/><stop offset="1" stop-color="#4e3547"/>
+    </linearGradient>
+    <radialGradient id="light">
+      <stop stop-color="#fff7bc" stop-opacity=".94"/><stop offset="1" stop-color="#ffb85b" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="film"><rect width="102" height="68" rx="8"/></clipPath>
+    <filter id="shadow" x="-30%" y="-40%" width="160%" height="200%">
+      <feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#070912" flood-opacity=".36"/>
+    </filter>
+  </defs>
+  <g transform="translate(25 29) rotate(-14 41 29)" filter="url(#shadow)">
+    <rect width="82" height="58" rx="5" fill="url(#paper)"/>
+    <path d="M3 3h76v34H3z" fill="url(#sky)"/>
+    <path d="M3 34h76v19H3z" fill="url(#tide)"/>
+    <path d="m3 33 10-2 7-5 7-1 6 2 6-4 12 4 7-3 12 10H3" fill="#56798f"/>
+    <path d="m3 30 12-6 3-5 5-2 7 9 6 2 8 5 6 2H3" fill="#32586a"/>
+    <path d="M3 36h17l6 2-19 3 14-1 13-4 22-1M15 50l12-3 11-.4 12-3M35 51l13-2" stroke="white" stroke-width=".8" opacity=".9"/>
+    <path d="m3 17 9 2 4 7 7 1 2 4 7 4-5 2-12 1-5 4-7 2z" fill="#1e3c4a"/>
+    <path d="M3 19v-5l5 1 2 3 3 1 6 7 6 2 1 5-8-4-2 3-4-8-4-1z" fill="#426655"/>
+    <path d="M20 11q3-.7 4 1.4 1.2-2 4-1.8m4 5q2-.3 3 1 1-1.7 3-1.5" stroke="#284757" stroke-width=".9" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(137 28) rotate(14 41 29)" filter="url(#shadow)">
+    <rect width="82" height="58" rx="7" fill="url(#sound)"/>
+    <rect x=".5" y=".5" width="81" height="57" rx="6.5" stroke="white" stroke-opacity=".38"/>
+    <path d="M8 29h66" stroke="#fff" opacity=".38"/>
+    <path d="M23 22v14m3-10v6m3-11v16m3-20v24m3-21v18m3-13v8m3-6v4m3-11v18m3-24v30m3-27v24m3-19v14m3-9v4m3-10v16m3-13v10m3-7v4m3-3v2m3-1v1" stroke="#fff" stroke-width="1.65" stroke-linecap="round"/>
+  </g>
+  <g transform="translate(71 15)" filter="url(#shadow)">
+    <g clip-path="url(#film)">
+      <path d="M0 0h102v44H0z" fill="url(#sunset)"/>
+      <circle cx="72" cy="38" r="33" fill="url(#light)"/>
+      <circle cx="72" cy="38" r="5" fill="#fffbd8"/>
+      <path d="m2 15 27 2 8 2-17-1zm27-4 21 1 3 1h-9zm44 10 22-4 9 1-5 2z" fill="#ffbd86" opacity=".52"/>
+      <path d="M0 43h102v25H0z" fill="url(#ocean)"/>
+      <path d="m0 27 16 3 8 5 11 2 15 6H0m102-13-9 4-9 7-6 2h24" fill="#80454a"/>
+      <path d="m0 21 10 5 8 8 9 4 4 4 9 3H0m102-10-8 4-5 5h13" fill="#4d3444"/>
+      <path d="M15 46h64m-26 3h41m-64 2h30m16 3h14m-57 4h44m-4 3h13" stroke="#ffb272" opacity=".6" stroke-width=".6"/>
+      <path d="M68 44h9m-11 1.5h8m-4 1h7m-9 1.7h7m-5 1.5h3m-8 2h12m-9 2h5m-2 2h8m-13 4h6m-1 3h4" stroke="#ffdf90" stroke-width=".8" stroke-linecap="round"/>
+      <path d="m0 40 5 3 5 6 12 1 8 7 13 4 3 7H0m102-17-9 5-7 1-8 8-13 3h37" fill="#2b2435"/>
+      <circle cx="51" cy="34" r="13" fill="#281821" fill-opacity=".4" stroke="white" stroke-opacity=".85"/>
+      <path d="M48 29.5a.9.9 0 0 1 1.4-.75l7 4.5a.91.91 0 0 1 0 1.5l-7 4.5a.9.9 0 0 1-1.4-.75z" fill="white"/>
+    </g>
+    <rect x=".5" y=".5" width="101" height="67" rx="7.5" stroke="white" stroke-opacity=".44"/>
+  </g>
+</svg>

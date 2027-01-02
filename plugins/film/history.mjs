@@ -35,8 +35,8 @@ function clipsOf(/** @type {string} */ text) {
  * @typedef {{ added: number, removed: number, edited: number }} Counts
  * @typedef {{ scenes: Counts, sounds: Counts, stage: boolean, other: boolean, changed: boolean }} FilmSummary
  *   what changed, as the film tells it: its scenes (the clips with a picture) and its sounds, each added, removed or
- *   edited (moved, trimmed, restyled, or its file changed); `stage`: the picture's size; `other`: files no clip names
- *   changed that a page may draw with (its shared code, a font, a picture): the picture may look different though no
+ *   edited (moved, trimmed, restyled, or its file changed); `stage`: the picture's size; `other`: timed grades or changes
+ *   to files no clip names that a page may draw with (its shared code, a font, a picture): the picture may look different though no
  *   clip did. Notes, scripts and Studio's markers change nothing of the picture: `changed` is false for them alone.
  */
 
@@ -94,7 +94,7 @@ export const history = {
     for (const [id, clip] of now.clips) if (was.clips.has(id) && changed.has(clip.file)) edited.add(id);
     for (const id of edited) tally(now.clips.get(id)).edited += 1;
     const files = new Set([...now.clips.values()].map((clip) => clip.file));
-    summary.other = paths.some((path) => path !== FILM_FILE && !files.has(path) && PICTURE.test(path) && !path.startsWith(`${TOOL_DIR}/`));
+    summary.other = diff.colorLayers === true || paths.some((path) => path !== FILM_FILE && !files.has(path) && PICTURE.test(path) && !path.startsWith(`${TOOL_DIR}/`));
     return { ...summary, changed: summary.stage || summary.other || [summary.scenes, summary.sounds].some((c) => c.added || c.removed || c.edited) };
   },
   /* the film is lost: film.html is not there, and the version checked out holds one (a project with no film yet has

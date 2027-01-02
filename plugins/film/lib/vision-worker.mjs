@@ -19,7 +19,7 @@ function finished(frame, analysis, settings, side, texture, draft) {
 }
 self.onmessage = ({ data }) => {
   queue = queue.then(async () => {
-    const { id, frame, src, time, settings, exact = false, playing = false, policy = 'auto', still = false, sourceVersion, sourceSize, frameSize } = data;
+    const { id, frame, src, time, settings, exact = false, playing = false, policy = 'auto', still = false, sourceVersion, sourceSize, frameSize, sdr = false } = data;
     try {
       if (data.type === 'clear') {
         memory = new AnalysisCache(64 * 1024 * 1024); clearFrameAnalysis(); await clearAnalysisCache();
@@ -37,7 +37,9 @@ self.onmessage = ({ data }) => {
         } }, [bitmap]);
         return;
       }
-      const identity = sourceVersion ?? src;
+      // Without a file stamp (including a live grade), a repeated URL cannot identify a still after reload.
+      const source = sourceVersion ?? (data.stillId ? `${src}\0still:${data.stillId}` : src);
+      const identity = `${source}${sdr ? '\0sdr' : ''}`;
       const shape = sourceSize ?? `${frame.width}/${frame.height}`;
       const version = hasBeauty(settings) ? FACE_VERSION : MATTE_VERSION;
       const hqKey = `${version}\0${identity}\0${time.toFixed(6)}\0${shape}\0${analysisVariant(settings)}\0quality`;

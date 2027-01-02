@@ -22,7 +22,7 @@ import {
   clearResourceDrag, dragPicture, keyAction, setResourceDragData, type MediaSources,
   type ProjectFile as WorkspaceResource,
 } from 'openfilm/studio';
-import { CLEAR, isTypingTarget, KIND_ICON, MediaPreview } from 'openfilm/studio/ui';
+import { CLEAR, isTypingTarget, KIND_ICON, MediaPreview, projectTakesKey } from 'openfilm/studio/ui';
 
 /** A file's in and out marks (its own seconds), kept while Studio is open: back on a file, its marks are there. */
 export type SourceMarks = { in: number | null; out: number | null };
@@ -44,12 +44,42 @@ export const partMarked = (path: string, durationMs = 0): SourceRange | null => 
 /** What the source's keys and its bar's buttons do. */
 export type SourceAction = 'mark-in' | 'mark-out' | 'clear-range' | 'insert-source' | 'overwrite-source' | 'refer';
 
+type SourceRoot = React.RefObject<HTMLDivElement | null>;
+
+function sourceTakesKey(e: KeyboardEvent, root: SourceRoot, withinDialog?: boolean) {
+  if (e.defaultPrevented || e.isComposing || isTypingTarget(e.target)) return false;
+  if (withinDialog) return true;
+  return projectTakesKey(e, root.current) && !(e.target as Element | null)?.closest?.('[role="dialog"], [role="menu"]');
+}
+
+/** A clip and a page preview share the same transport shortcuts. */
+function useTransportKeys(root: SourceRoot, { withinDialog, onClose }: SourcePreviewProps, toggle: (() => void) | null) {
+  React.useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!sourceTakesKey(e, root, withinDialog)) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (document.fullscreenElement) void document.exitFullscreen(); else onClose();
+        return;
+      }
+      const action = keyAction(e);
+      const run = action === 'preview-fullscreen' ? () => toggleFullscreen(root.current) : action === 'play-pause' ? toggle : null;
+      if (!run) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (!e.repeat) run();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [root, onClose, toggle, withinDialog]);
+}
+
 /**
  * The source's keys while it is up (before the editor's own: these are the source monitor's): I / O mark, X lets the
  * marks go, `,` / `.` put the part marked on the film (by default; lib/keymap), ⌘L puts it in the chat. Not while
  * typing. `act` does the same for its bar's buttons; it says whether it did anything.
  */
-function useSourceKeys(path: string, time: number, duration: number, { onPlace, onRefer, marking = true }: SourcePreviewProps) {
+function useSourceKeys(root: SourceRoot, path: string, time: number, duration: number, { onPlace, onRefer, marking = true }: SourcePreviewProps) {
   const [marks, setMarksState] = React.useState<SourceMarks>(() => marksByPath.get(path) ?? { in: null, out: null });
   React.useEffect(() => { setMarksState(marksByPath.get(path) ?? { in: null, out: null }); }, [path]);
   const setMarks = React.useCallback((next: SourceMarks) => { marksByPath.set(path, next); setMarksState(next); }, [path]);
@@ -70,15 +100,14 @@ function useSourceKeys(path: string, time: number, duration: number, { onPlace, 
   React.useEffect(() => {
     if (!marking) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target) || e.defaultPrevented) return;
-      if ((e.target as Element | null)?.closest?.('[role="dialog"]')) return;
+      if (!sourceTakesKey(e, root)) return;
       if (!act(keyAction(e))) return;
       e.preventDefault();
       e.stopPropagation();
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [act, marking]);
+  }, [act, marking, root]);
   return { marks, act };
 }
 
@@ -89,15 +118,15 @@ const STEPS: Readonly<Record<string, number>> = { 'frame-back': -1, 'frame-forwa
  * the page's own controls: a list that goes from file to file with the arrows, a slider or a menu in hand keeps them.
  * `now`: where it is (s); `go`: there, still.
  */
-function useStepKeys(on: boolean, now: () => number, duration: number, go: (sec: number) => void, { withinDialog, marking = true }: SourcePreviewProps) {
+function useStepKeys(root: SourceRoot, on: boolean, now: () => number, duration: number, go: (sec: number) => void, { withinDialog, marking = true }: SourcePreviewProps) {
   const latest = React.useRef({ now, duration, go });
   latest.current = { now, duration, go };
   React.useEffect(() => {
     if (!on || !marking) return undefined;
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || isTypingTarget(e.target)) return;
+      if (!sourceTakesKey(e, root, withinDialog)) return;
       const el = e.target as Element | null;
-      if (el?.closest?.('[role="slider"], input[type="range"], [role="menu"], [role="listbox"]') || (!withinDialog && el?.closest?.('[role="dialog"]'))) return;
+      if (el?.closest?.('[role="slider"], input[type="range"], [role="menu"], [role="listbox"]')) return;
       const action = keyAction(e) ?? '', frames = STEPS[action];
       if (!frames && action !== 'start' && action !== 'end') return;
       const { now: at, duration: end, go: to } = latest.current;
@@ -107,7 +136,7 @@ function useStepKeys(on: boolean, now: () => number, duration: number, go: (sec:
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [on, marking, withinDialog]);
+  }, [root, on, marking, withinDialog]);
 }
 
 /** A press on the viewer: the keys are its own from then on, no longer the list's the file was picked in. */
@@ -236,7 +265,7 @@ export function SourcePreview(props: SourcePreviewProps) {
 }
 
 function MediaPreviewPane(props: SourcePreviewProps) {
-  const { file, sources, onClose, onPlace, withinDialog, saved, bar, sound, onAside, ground = GROUND, room = ROOM } = props;
+  const { file, sources, onPlace, saved, bar, sound, onAside, ground = GROUND, room = ROOM } = props;
   const t = useT();
   const rootRef = React.useRef<HTMLDivElement>(null);
   const mediaRef = React.useRef<HTMLVideoElement & HTMLAudioElement>(null);
@@ -251,7 +280,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
 
   React.useEffect(() => { setPlaying(false); setTime(0); setFailed(false); setDuration((file.durationMs ?? 0) / 1000); }, [file.path, file.durationMs]);
   /* a still has no part to mark: `,` and `.` put it whole, ⌘L names it whole */
-  const { marks, act } = useSourceKeys(file.path, timed ? time : 0, timed ? duration : 0, props);
+  const { marks, act } = useSourceKeys(rootRef, file.path, timed ? time : 0, timed ? duration : 0, props);
 
   /**
    * Where the keys have stepped to, until the file is there: held down, they come faster than it can seek, so it goes to
@@ -273,7 +302,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
     setTime(sec);
     if (stepping.current.sought !== sec) seekStep(media);
   };
-  useStepKeys(timed && !failed, () => stepping.current?.to ?? mediaRef.current?.currentTime ?? 0, duration, stepTo, props);
+  useStepKeys(rootRef, timed && !failed, () => stepping.current?.to ?? mediaRef.current?.currentTime ?? 0, duration, stepTo, props);
 
   const toggle = React.useCallback(() => {
     const media = mediaRef.current;
@@ -283,18 +312,7 @@ function MediaPreviewPane(props: SourcePreviewProps) {
     else media.pause();
   }, []);
 
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      if (e.defaultPrevented || (!withinDialog && (e.target as Element | null)?.closest?.('[role="dialog"]'))) return;
-      if (keyAction(e) === 'preview-fullscreen') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggleFullscreen(rootRef.current); return; }
-      if (e.key === 'Escape') { e.preventDefault(); if (document.fullscreenElement) void document.exitFullscreen(); else onClose(); }
-      /* space plays the source while it is up, not the film behind it */
-      if (keyAction(e) === 'play-pause' && timed) { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggle(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, timed, toggle, withinDialog]);
+  useTransportKeys(rootRef, props, timed ? toggle : null);
 
   const loud = sound ? (sound.muted ? 0 : sound.volume) : null;
   const level = React.useCallback((media: HTMLMediaElement | null) => { if (media && loud !== null) media.volume = loud; }, [loud]);
@@ -408,7 +426,7 @@ const CLOCK_PINGS = 5;
  * A page clip of Saved plays as the film had it: laid out at its clip's size, with the changes made in it.
  */
 function PagePreview(props: SourcePreviewProps) {
-  const { file, sources, onClose, onPlace, withinDialog, saved, bar, onAside, ground = GROUND, room = ROOM } = props;
+  const { file, sources, onPlace, saved, bar, onAside, ground = GROUND, room = ROOM } = props;
   const t = useT();
   const rootRef = React.useRef<HTMLDivElement>(null);
   const frameRef = React.useRef<HTMLIFrameElement>(null);
@@ -496,7 +514,7 @@ function PagePreview(props: SourcePreviewProps) {
   const duration = size ? size.duration || STILL_DROP_MS / 1000 : 0;
   /* a page without a duration has no part to mark: it goes with the length a drop gives it */
   const timedPage = Boolean(size?.duration);
-  const { marks, act } = useSourceKeys(file.path, timedPage ? time : 0, timedPage ? duration : 0, props);
+  const { marks, act } = useSourceKeys(rootRef, file.path, timedPage ? time : 0, timedPage ? duration : 0, props);
   const play = React.useCallback(() => {
     if (!size) return;
     const from = time >= duration - 0.05 ? 0 : time;
@@ -524,7 +542,7 @@ function PagePreview(props: SourcePreviewProps) {
     play();
   }, [size, play]);
   const toggle = React.useCallback(() => (playing ? pause() : play()), [playing, play, pause]);
-  useStepKeys(Boolean(size) && !failed, () => (line.current ? anchorTime(line.current, performance.now()) : time), duration, still, props);
+  useStepKeys(rootRef, Boolean(size) && !failed, () => (line.current ? anchorTime(line.current, performance.now()) : time), duration, still, props);
 
   /* the page draws itself while it plays; the timecode and the scrub line follow its line here, to its end */
   React.useEffect(() => {
@@ -542,17 +560,7 @@ function PagePreview(props: SourcePreviewProps) {
     return () => cancelAnimationFrame(raf);
   }, [playing, duration, still]);
 
-  React.useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      if (e.defaultPrevented || (!withinDialog && (e.target as Element | null)?.closest?.('[role="dialog"]'))) return;
-      if (keyAction(e) === 'preview-fullscreen') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggleFullscreen(rootRef.current); return; }
-      if (e.key === 'Escape') { e.preventDefault(); if (document.fullscreenElement) void document.exitFullscreen(); else onClose(); }
-      if (keyAction(e) === 'play-pause') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggle(); }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [onClose, toggle, withinDialog]);
+  useTransportKeys(rootRef, props, toggle);
 
   return (
     <div ref={rootRef} data-source-preview={file.kind} onPointerDownCapture={takeKeys} className={`absolute inset-0 z-20 flex flex-col ${ground}`}>

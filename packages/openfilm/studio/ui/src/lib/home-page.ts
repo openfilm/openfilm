@@ -87,7 +87,7 @@ const LINE = 60;
 
 /** What stands on the home beside the place to write, each of which can be put away: the activities, the two rows of cards,
  *  and what others made. */
-export const PARTS = ['activities', 'tools', 'models', 'ideas'] as const;
+export const PARTS = ['activities', 'wishes', 'tools', 'models', 'ideas'] as const;
 export type HomePart = (typeof PARTS)[number];
 
 export interface HomeLook {

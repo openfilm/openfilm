@@ -6,6 +6,7 @@ import { partsAll } from './studio/parts.ts';
 import { studioHost, type HostWatched, type HostWritingModel } from '@/lib/host';
 import { notifyProjectRenamed } from '@/lib/projects-page';
 import { watchStudioVersion } from '@/lib/studio-version';
+import { buildTold } from '@/lib/fresh-page';
 
 /** `working`: an agent of the app's chat is working in it right now (it cannot be deleted meanwhile). */
 /** GET /api/outside: the command an agent outside types, the same as an MCP server's, whether it is the desktop app's own (nothing to install), and what each plugin on lets it do. */
@@ -74,6 +75,7 @@ export class ApiError extends Error {
 
 /** Writes on their way (edits, renames…): a reload for a new Studio waits for them (studioVersion). */
 let writing = 0;
+buildTold({ idle: () => writing === 0 });
 
 /** `/api/<path>`, its JSON answer; an ApiError when Studio refuses (lib/plugin-api calls a plugin's routes this way). */
 export async function call<T>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {

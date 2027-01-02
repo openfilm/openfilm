@@ -529,10 +529,10 @@ test("the newer agents are found in their own installers' folders, off the PATH"
   }
   /* Devin.app chosen: the CLI inside it */
   assert.equal(chosenProgram(join(apps, 'Devin.app'), { names: ['devin'], win: false, home }), join(apps, 'Devin.app', 'Contents', 'Resources', 'app', 'extensions', 'windsurf', 'devin', 'bin', 'devin'));
-  /* ~/.local/bin, where Qoder, Kiro, Devin, Muse Code and Hermes Agent install */
+  /* ~/.local/bin, where Qoder, Kiro, Devin, Muse Code, Hermes Agent and AtomCode install */
   const local = join(home, '.local', 'bin');
   const withLocal = { ...none, pathDirs: [local] };
-  for (const [id, name] of [['qoder', 'qodercli'], ['muse', 'muse'], ['hermes', 'hermes']]) {
+  for (const [id, name] of [['qoder', 'qodercli'], ['muse', 'muse'], ['hermes', 'hermes'], ['atomcode', 'atomcode']]) {
     assert.equal(detectAgentInstallation(id, withLocal).cli, null, id);
     put(join(local, name), '#!/bin/sh\n', 0o755);
     assert.equal(detectAgentInstallation(id, withLocal).cli, join(local, name), id);
@@ -611,6 +611,7 @@ test("the newer agents' desktop apps on Windows, and their Windows folders", () 
     ['devin', join(local, 'devin', 'cli', 'bin', 'devin.exe')],
     ['muse', join(local, 'Programs', 'muse', 'muse.exe')],
     ['hermes', join(local, 'hermes', 'bin', 'hermes.exe')],
+    ['atomcode', join(local, 'AtomCode', 'atomcode.exe')],
   ]) {
     put(file, peProgram(3));
     assert.equal(detectAgentInstallation(id, opts).cli, file, id);
@@ -626,14 +627,14 @@ test("each official installer: the maker's command for this system, the others n
   assert.equal(installCommand('qoder', { win: false }), 'curl -fsSL https://qoder.com/install | bash');
   assert.equal(installCommand('kiro', { win: true }), "irm 'https://cli.kiro.dev/install.ps1' | iex");
   assert.equal(installCommand('devin', { win: true }), 'irm https://static.devin.ai/cli/setup.ps1 | iex');
-  for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes']) assert.ok(AGENT_INSTALLERS[id], id);
+  for (const id of ['qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'atomcode']) assert.ok(AGENT_INSTALLERS[id], id);
   for (const id of ['codex', 'claude', 'opencode', 'byok']) assert.equal(installCommand(id, { win: false }), null, id);
   /* Doubao CLI is an npm package alone: from npm's own registry, with npm.cmd where PowerShell may refuse npm's .ps1 */
   assert.equal(installCommand('doubao', { win: false }), 'npm install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/');
   assert.equal(installCommand('doubao', { win: true }), 'npm.cmd install -g @bytedance/doubao-cli --registry=https://registry.npmjs.org/');
   for (const [id, { sh, ps }] of Object.entries(AGENT_INSTALLERS)) {
     if (id === 'doubao') continue;
-    assert.match(sh, /^curl .*https:\/\/\S+.*\| bash$/, id);
+    assert.match(sh, /^curl .*https:\/\/\S+.*\| (?:ba)?sh$/, id);
     assert.match(ps, /^(?:irm '?https:\/\/\S+'? \| iex|winget install \S+)$/, id);
   }
 });

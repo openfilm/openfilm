@@ -220,6 +220,45 @@ test('a clip of its film whose name is taken here gets another, its keyframes re
   assert.ok(back.keyframes['title-2--scale']);
 });
 
+test('breaking apart two copies keeps each picture linked only to its own sound', () => {
+  const folder = 'parts/group';
+  const value = { stage: { w: 1920, h: 1080 }, tracks: [
+    { clips: [{ id: 'v', src: 'assets/v.mp4', time: [0, 4], volume: 0, attrs: { 'data-link': 'v' } }] },
+    { clips: [{ id: 'a', src: 'assets/v.mp4', time: [0, 4], sound: true, attrs: { 'data-link': 'v' } }] },
+  ] };
+  const made = compoundOf(value, ['v', 'a'], { v: 4, a: 4 }, folder);
+  let held = applyOps(value, [...made.ops, { op: 'insert', from: 'group', at: 6, track: 0 }]);
+  for (const { id } of held.tracks[0].clips.slice()) {
+    held = applyOps(held, dissolvedOf(held, id, made.film, folder));
+  }
+  const clips = readFilmFile(filmHtml(held)).value.tracks.flatMap(t => t.clips);
+  const linksAt = at => clips.filter(c => (c.at ?? 0) === at).map(c => c.attrs?.['data-link']);
+  assert.deepEqual(linksAt(0), ['v', 'v']);
+  assert.deepEqual(linksAt(6), ['v-2', 'v-2']);
+});
+
+test('a picture put in a compound clip alone rejoins its linked sound when taken back out', () => {
+  const value = { tracks: [
+    { clips: [{ id: 'v', src: 'v.mp4', attrs: { 'data-link': 'pair' } }] },
+    { clips: [{ id: 'a', src: 'v.mp4', sound: true, attrs: { 'data-link': 'pair' } }] },
+  ] };
+  const made = compoundOf(value, ['v'], { v: 4, a: 4 }, 'parts/group');
+  const held = applyOps(value, made.ops);
+  const back = applyOps(held, dissolvedOf(held, 'group', made.film, 'parts/group'));
+  assert.deepEqual(back.tracks.map(t => t.clips[0].attrs['data-link']), ['pair', 'pair']);
+});
+
+test('a new link leaves numbered links in both films alone', () => {
+  const linked = (id, link) => ({ id, src: id + '.mp4', attrs: { 'data-link': link } });
+  const value = { tracks: [{ clips: [
+    { id: 'group', src: 'parts/group/film.html' }, linked('a', 'pair'), linked('two', 'pair-2'),
+  ] }] };
+  const inner = { tracks: [{ clips: [linked('a', 'pair'), linked('b', 'pair-3')] }] };
+  const ops = dissolvedOf(value, 'group', inner, 'parts/group');
+  assert.deepEqual(ops.filter(op => op.op === 'insert').map(op => op.clip.attrs['data-link']), ['pair-4', 'pair-3']);
+  assert.equal(inner.tracks[0].clips[0].attrs['data-link'], 'pair');
+});
+
 test('keyframes the clips of its film share get another name when the film has others by theirs', () => {
   const rise = '0% { translate: 0 80px }', grow = '0% { scale: .5 }';
   const style = 'opacity: .9; animation: rise 1s ease-out both, title--scale 2s linear both';

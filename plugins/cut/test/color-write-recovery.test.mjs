@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { applyOps } from '@openfilm/film';
-import { chainOf, newCtf } from 'openfilm/color';
-import { prepareColorWrite } from '../src/lib/clip-color.ts';
+import { chainOf, declarations, newCtf, withAdjust } from 'openfilm/color';
+import { lookWrite, prepareColorWrite } from '../src/lib/clip-color.ts';
 import { matchWrite, savedMatch } from '../src/lib/match-layer.ts';
 
 const hook = registerHooks({
@@ -28,7 +28,7 @@ globalThis.window = new EventTarget();
 globalThis.document = new EventTarget();
 globalThis.document.hidden = false;
 const { readColorTexts, writeColorFiles, STANDARD } = await import('../src/lib/color-files.ts');
-const { beginColorWrite, colorWriteIsActive, endColorWrite, readColorWriteRecovery, resumeColorWrite } = await import('../src/lib/color-write-recovery.ts');
+const { beginColorWrite, colorWriteIsActive, confirmColorBinding, endColorWrite, readColorWriteRecovery, resumeColorWrite } = await import('../src/lib/color-write-recovery.ts');
 hook.deregister();
 delete globalThis.colorTestApi;
 
@@ -328,4 +328,98 @@ test('a same-file strength-only second save still enters the journal through the
   assert.equal(film.tracks[0].clips.find(clip => clip.id === 'a-b').style, s.peerStyle);
   assert.equal([...s.disk.keys()].filter(path => path.startsWith('looks/match-')).length, 2);
   assert.equal(readColorWriteRecovery(s.id), null);
+});
+
+test('recovering a preset restores its finish and ownership after the files landed', async () => {
+  const id = 'recovery-preset';
+  const clips = [{ id: 'a', style: 'opacity: .6; --of-vignette: 0.3' }];
+  const disk = new Map(Object.entries(STANDARD).map(([path, text]) => [path, { text, rev: 'standard' }]));
+  api.readPage = async (_, path) => disk.get(path) ?? null;
+  const read = paths => readColorTexts(id, paths);
+  const look = { layer: withAdjust(null, { exposure: 1 }), after: [], finish: { '--of-vignette': '0.8' } };
+  const asked = lookWrite(clips, look, await read(Object.keys(STANDARD)), STANDARD);
+  const write = await prepareColorWrite(asked, clips, read);
+  const value = write.styles[0].style;
+  const pending = beginColorWrite(id, 'film-1', 'preset', write, [{ clip: 'a', before: clips[0].style, value }]);
+  assert.ok(pending);
+  for (const file of write.files) disk.set(file.path, { text: file.text, rev: 'landed' });
+  window.dispatchEvent(new Event('pagehide'));
+  endColorWrite(pending, id);
+  let restored;
+  const result = await resumeColorWrite(readColorWriteRecovery(id), { rev: 'film-1', tracks: [{ clips }] }, async edits => {
+    restored = edits[0].value;
+    return null;
+  });
+  assert.equal(result.state, 'recovered');
+  assert.deepEqual(Object.fromEntries(declarations(restored)), Object.fromEntries(declarations(value)),
+    'the recovered clip must keep opacity and receive the new vignette, LUT and shot owner');
+});
+
+function interruptedStyle(before, value) {
+  const id = `style-only-${++serial}`;
+  const pending = beginColorWrite(id, 'film-1', 'grade', { files: [], styles: [{ id: 'a', style: value }] }, [{ clip: 'a', before, value }]);
+  window.dispatchEvent(new Event('pagehide'));
+  endColorWrite(pending, id);
+  return { pending: readColorWriteRecovery(id), current: { rev: 'film-1', tracks: [{ clips: [{ id: 'a', style: before }] }] } };
+}
+
+test('a vignette alone must be bound before the journal can be cleared', async () => {
+  const { pending, current } = interruptedStyle('opacity: .6; --of-vignette: 0.3', 'opacity: .6; --of-vignette: 0.8');
+  let restored;
+  const result = await resumeColorWrite(pending, current, async (edits, step) => {
+    assert.equal(step, null);
+    restored = applyOps(structuredClone(current), [{ op: 'props', edits }]);
+    return null;
+  });
+  assert.equal(result.state, 'recovered');
+  assert.deepEqual(Object.fromEntries(declarations(restored.tracks[0].clips[0].style)), { opacity: '.6', '--of-vignette': '0.8' });
+  assert.equal(readColorWriteRecovery(pending.projectId), null);
+});
+
+test('recovery removes old grade declarations and updates local and higher layers without replacing other effects', async () => {
+  const other = 'opacity: .6; --of-flip: x; filter: brightness(1.1)';
+  const old = `${other}; --of-grain-2: .5; --of-place-2: person; --of-shot-file: a looks%2Fshot-a.ctf; --of-match-file: a looks%2Fmatch-a.ctf; --of-lut: url(looks/shot-a.ctf)`;
+  const grade = '--of-clarity-2: .3; --of-place-3: person; --of-local: 15 24 50 50 18 32 28 10 0 0 1';
+  for (const [before, value, expected] of [[old, grade, `${other}; ${grade}`], [old, null, other], ['--of-vignette: .2', null, null]]) {
+    const { pending, current } = interruptedStyle(before, value);
+    let restored;
+    const result = await resumeColorWrite(pending, current, async edits => { restored = edits[0].value; return null; });
+    assert.equal(result.state, 'recovered');
+    if (expected === null) assert.equal(restored, null);
+    else assert.deepEqual(Object.fromEntries(declarations(restored)), Object.fromEntries(declarations(expected)));
+  }
+});
+
+test('recovery takes off a legacy SVG grade without dropping the rest of the filter', async () => {
+  const before = 'filter: url("data:image/svg+xml,%3Csvg%2F%3E#openfilm-look") brightness(1.1); opacity: .7';
+  const { pending, current } = interruptedStyle(before, 'filter: brightness(1.1); opacity: .7');
+  let restored;
+  const result = await resumeColorWrite(pending, current, async edits => { restored = edits[0].value; return null; });
+  assert.equal(result.state, 'recovered');
+  assert.equal(restored, 'filter: brightness(1.1); opacity: .7');
+});
+
+test('the saved film must confirm the whole binding before the recovery journal is cleared', async () => {
+  const value = 'opacity: .6; --of-vignette: 0.8; --of-grain-2: 0.4';
+  const { pending, current } = interruptedStyle('opacity: .6', value);
+  const recover = () => resumeColorWrite(pending, current, edits => confirmColorBinding(pending.projectId, edits));
+  for (const style of ['opacity: .6; --of-vignette: 0.8', '--of-vignette: 0.8; --of-grain-2: 0.4', undefined, value]) {
+    const film = { tracks: [{ clips: style ? [{ id: 'a', style }] : [] }] };
+    api.film = async () => ({ rev: 'film-2', doc: film, value: film });
+    const result = await recover();
+    if (style === value) {
+      assert.equal(result.state, 'recovered');
+      assert.equal(readColorWriteRecovery(pending.projectId), null);
+    } else {
+      assert.equal(result.state, 'failed');
+      assert.equal(readColorWriteRecovery(pending.projectId).id, pending.id);
+    }
+  }
+});
+
+test('a missing target is not a completed removal, even if the expected style is empty', async () => {
+  const { pending } = interruptedStyle('--of-vignette: .2', null);
+  const result = await resumeColorWrite(pending, { rev: 'film-2', tracks: [] }, async () => assert.fail('missing target'));
+  assert.equal(result.state, 'blocked');
+  assert.equal(readColorWriteRecovery(pending.projectId).id, pending.id);
 });

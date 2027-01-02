@@ -1,51 +1,10 @@
 import React from 'react';
-import { Monitor, Pause, Play, ShieldAlert } from 'lucide-react';
+import { Monitor, Pause, Play } from 'lucide-react';
 import { useT } from '@/i18n';
-import { desktopBridge, type AccessChoice, type AccessRequest, type AppTarget } from '@/lib/desktop-bridge';
-import { answerLocalAgentAccess } from '@/lib/local-agent-run';
-import { CardActions, CardButton, ComposerCard } from './ComposerCard';
+import { desktopBridge, type AppTarget } from '@/lib/desktop-bridge';
+import { CardButton } from './ComposerCard';
 
-export function AccessCard({ turnId, request }: { turnId: string; request: AccessRequest }) {
-  const t = useT();
-  const [pending, setPending] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
-  const answer = async (choice: AccessChoice) => {
-    setPending(true);
-    if (!await answerLocalAgentAccess(turnId, request.requestId, choice).catch(() => false)) {
-      setFailed(true);
-      setPending(false);
-    }
-  };
-  const app = request.scope === 'application';
-  return (
-    <ComposerCard role="alertdialog" icon={app ? <Monitor size={15} /> : <ShieldAlert size={15} />}
-      title={app ? t('access.title').replace('{app}', () => request.target) : t('access.outside')}
-      body={app ? (
-        <>
-          {request.tool ? <div className="break-all"><bdi>{request.title}</bdi> · <code>{request.tool}</code></div> : null}
-          <div className="break-all font-mono text-[11px]">
-            <bdi>{request.identity}</bdi>
-            {request.path && request.path !== request.identity ? <div><bdi>{request.path}</bdi></div> : null}
-          </div>
-          <div className="mt-1">{t('access.notice')}</div>
-        </>
-      ) : (
-        <>
-          <div>{t('access.warning')}</div>
-          {request.reason ? <div className="break-words">{request.reason}</div> : null}
-          <pre dir="ltr" className="mt-2 whitespace-pre-wrap break-all rounded-md bg-[var(--bg-hover)] p-2 text-[12px] text-[var(--text)]">{request.command}</pre>
-        </>
-      )}>
-      {failed ? <div role="alert" className="mt-1 text-xs text-[var(--err)]">{t('access.failed')}</div> : null}
-      <CardActions className="flex-wrap">
-        <CardButton disabled={pending} weight="quiet" onClick={() => void answer(null)}>{t('access.deny')}</CardButton>
-        <CardButton disabled={pending} onClick={() => void answer('once')}>{app ? t('access.once') : t('access.run')}</CardButton>
-        {app ? <CardButton disabled={pending} weight="primary" onClick={() => void answer('session')}>{t('access.session')}</CardButton> : null}
-      </CardActions>
-    </ComposerCard>
-  );
-}
-
+/** The applications an agent operates, over the composer: nothing is asked first, and the person pauses one or takes it back here. */
 export function AppControls({ sessionId }: { sessionId: string }) {
   const t = useT();
   const [targets, setTargets] = React.useState<AppTarget[]>([]);

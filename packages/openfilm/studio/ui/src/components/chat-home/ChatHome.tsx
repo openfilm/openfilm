@@ -3,6 +3,8 @@
  * Under it are the activities and the two rows of OpenFilm's console (lib/home-cards), what the files held are good for
  * before them, and what others made. Each person puts away what they do not want there (HomeParts).
  */
+import { KeepsakeSlot } from '@/components/KeepsakeNotice';
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
 import { api } from '@/api';
 import { useActivities } from '@/lib/activities';
@@ -28,6 +30,7 @@ import { useScriptsConsent } from '../scripts-consent';
 import { SidePageFrame } from '../SidePage';
 import { Toast, useToast } from '../Toast';
 import { ConnectorKeyDialog, connectConnector, useConnectorStates } from '../library/ConnectorPanel';
+import { connectorFailure, ConnectorWebsite } from '../library/ConnectorFailure';
 import { CanvasStart } from './CanvasStart';
 import { Composer } from './Composer';
 import { useFileDialog, useFilesSaid } from './HeldFiles';
@@ -42,6 +45,8 @@ import { createHomeMode } from './home-mode';
 import { ModeSwitch, Stage } from './HomeStage';
 import { FilmTrain } from './FilmTrain';
 import { NewYear } from './NewYear';
+import { useFestival } from '../festival/campaign';
+import { FestivalBanner, FestivalPerks, HomeWishBox, usePerks } from '../festival/FestivalPerks';
 import { OpenSource } from './OpenSource';
 import { Inspiration } from './Inspiration';
 import { isKeptThing, isTemplate, pageOf, triesOf, useThings, type Thing } from './things';
@@ -146,8 +151,13 @@ export function ChatHome({ onOpenProject }: {
   const sheets = { 'data-tone': look.sheet, ...(ground ? { 'data-theme': look.sheet } : {}), ...(bare && look.glass === 'solid' ? {} : { 'data-glass': look.glass }) };
   const toast = useToast();
   /* the parts of the home this person has put away; with no activity to tell of there is none to put away */
-  const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length);
-  const there = React.useMemo(() => PARTS.filter((part) => part !== 'activities' || told), [told]);
+  const { visible: festivalEnabled, freeChat, preview } = useFestival();
+  // Snapshot the promise shown on this render before connectors, uploads or project creation can wait.
+  const offer = freeChat && !preview ? { freeOnly: true as const } : {};
+  const shown = (part: HomePart) => !hides.includes(part), told = Boolean(useActivities()?.length) || festivalEnabled;
+  const scope = useKeepsakeScope();
+  const wishes = usePerks();
+  const there = React.useMemo(() => PARTS.filter((part) => (part === 'activities' ? told : part !== 'wishes' || wishes)), [told, wishes]);
   /* where one is in the window of all the tools; none: it is put away */
   const [place, setPlace] = React.useState<Place | null>(null);
   const change = (next: Partial<typeof page>) => homePage.set({ ...homePage.get(), ...next });
@@ -155,7 +165,7 @@ export function ChatHome({ onOpenProject }: {
   const used = using.flatMap((id) => things.of(id) ?? []);
   /* asked for what is missing: it shakes, again each time; and what is, in words */
   const [asked, setAsked] = React.useState(0);
-  const [wrong, setWrong] = React.useState<string | null>(null);
+  const [wrong, setWrong] = React.useState<React.ReactNode>(null);
   /* a film like a video is of that video's shape, unless another was picked for it */
   const known = React.useSyncExternalStore(watching.subscribe, () => watching.get()?.watched);
   React.useEffect(() => {
@@ -258,7 +268,9 @@ export function ChatHome({ onOpenProject }: {
     if (!id) return true;
     const result = await connectConnector(id);
     /* one that asks for a key has it asked for on a card of its own */
-    if (result && !result.ok && !result.needsKey && !result.cancelled) setWrong(result.error);
+    if (result && !result.ok && !result.needsKey && !result.cancelled) {
+      setWrong(result.unavailableStatus ? <>{connectorFailure(t, thing.name, result)}<ConnectorWebsite id={id} failure={result} /></> : result.error);
+    }
     return Boolean(result?.ok);
   };
   /** What takes a moment before it can begin (a skill got, a connector signed in to), then `next`. */
@@ -270,7 +282,7 @@ export function ChatHome({ onOpenProject }: {
   const send = (written: HostDraft) => {
     if (!used.length) {
       const { text, words, skills, refs } = written;
-      begin({ name: projectNameFrom(words || (skills[0]?.title ?? ''), t('project.untitled')), text: text.trim(), skills, refs, files }, done);
+      begin({ ...offer, name: projectNameFrom(words || (skills[0]?.title ?? ''), t('project.untitled')), text: text.trim(), skills, refs, files }, done);
       return;
     }
     const [first] = lacking, missing = missingOf(used, files, written.words, t);
@@ -299,7 +311,7 @@ export function ChatHome({ onOpenProject }: {
       const laid = used.find(isTemplate), scene = laid?.kind === 'scene' ? laid.scene : undefined, item = scene?.template ? itemByCid(`template/${scene.template}`) : null;
       const over = item && placesOf(item) ? files.filter(({ kind }) => kind === 'image' || kind === 'video').length > placesOf(item) : false;
       const template = laid && item ? { item, title: laid.name, music: item.music ? undefined : scene?.music, shape: picked[laid.id]?.frame } : undefined;
-      return () => begin({ ...first, text: over ? [first.text, t('chatHome.addTheRest')].join(joined(language) ? '' : ' ') : first.text, template, ...(watched ? { name: projectOfWatched(watched, t), refs: [...first.refs, referenceOfWatched(watched, t)] } : {}), files }, done);
+      return () => begin({ ...first, ...offer, text: over ? [first.text, t('chatHome.addTheRest')].join(joined(language) ? '' : ' ') : first.text, template, ...(watched ? { name: projectOfWatched(watched, t), refs: [...first.refs, referenceOfWatched(watched, t)] } : {}), files }, done);
     });
     /* each that is not on this computer yet is asked about before it is got */
     used.reduceRight((next, thing) => (thing.kind === 'skill' && thing.skill.installed === false ? () => consent.ask(thing.skill, next) : next), go)();
@@ -327,7 +339,7 @@ export function ChatHome({ onOpenProject }: {
   /* the arrow down from a place with nothing written goes to the tools. Taking words out never takes a tool away: that is
      for its own cross, or for Backspace on its tab (Tray) */
   const onKey = (event: React.KeyboardEvent) => {
-    if ((event.target as Element).closest('[data-home-tray], .of-menu')) return;
+    if ((event.target as Element).closest('[data-home-tray], .of-menu, dialog')) return;
     if (event.key === 'ArrowDown' && !draft.text && !event.defaultPrevented && !event.altKey && writable(event.target as Element) && !document.querySelector('.of-menu')) {
       event.preventDefault();
       document.querySelector<HTMLElement>('[data-tool-rail] [data-home-starter]')?.focus();
@@ -349,8 +361,6 @@ export function ChatHome({ onOpenProject }: {
       <div className={home.page} style={measuresOf(now)} data-tinted={now.tint ? '' : undefined}>
         <HomeWall look={now} photo={look.photo} veil={ground?.veil ?? 'transparent'} />
         <div className="side-page-drag" />
-        <OpenSource dressed={look} />
-        <HomeStyle dressed={look} there={there} season={newYear !== null} />
         <div className={`${styles.body} ${home.over}`} data-scroller="" data-over={over || undefined}
           data-tone={look.tone} data-theme={ground ? look.tone : undefined} data-walled={ground ? '' : undefined}
           onDragOver={(event) => { if (!holdsFiles(event)) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setOver(true); }}
@@ -364,7 +374,13 @@ export function ChatHome({ onOpenProject }: {
             mode.set('chat');
             take(given, folders.map(({ file }) => pathOf(file)).filter(Boolean));
           }}>
-          <div className={styles.home} lang={language} data-chat-home-page="" data-bare={PARTS.every((part) => !shown(part) || !there.includes(part)) || undefined}>
+          {/* Keep only the window drag region pinned. The three actions scroll with the heading. */}
+          {festivalEnabled && <FestivalPerks dressed={look} />}
+          <KeepsakeSlot at="home" />
+          <OpenSource dressed={look} />
+          <HomeStyle dressed={look} there={there} season={newYear !== null} />
+          <div className={styles.home} lang={language} data-chat-home-page="" data-bare={PARTS.every((part) => part === 'wishes' || !shown(part) || !there.includes(part)) || undefined}>
+            <FestivalBanner dressed={look} />
             {now.wall === 'default' ? <HomeAir snowing={snow !== null || now.scene === 'none'} /> : null}
             <div className={styles.hero} data-top={now.top} data-font={now.font} data-weight={now.weight}>
               <HomeTop top={now.top} words={now.words} halves={now.halves} />
@@ -374,6 +390,13 @@ export function ChatHome({ onOpenProject }: {
               chat={(
                 <div className={`${styles.say} ${home.sheets}`} {...sheets} data-chat-home-composer="" onKeyDown={onKey}
                   data-composing={Boolean(draft.text || files.length || draft.skills.length || busy || over) || undefined}>
+                  {festivalEnabled && shown('wishes') && <HomeWishBox insert={text => aside(() => {
+                    requestAnimationFrame(() => {
+                      const editor = control.current;
+                      if (editor?.write) editor.write(text);
+                      else editor?.say([draft.text, text].filter(Boolean).join('\n'));
+                    });
+                  })} />}
                   <Composer key={round} mode={mode} draft={draft} onDraft={onDraft} files={files} onFiles={(given, picked) => take(given, [], picked)} onAssets={keep} onFolder={(path) => take([], [path], true)} onRemove={remove} busy={busy || getting === 'all'} slim={used.length > 0} control={control} card={card} hearing={hearing}
                     tools={(asking, own, onOwn, onRecord) => <ToolMenu tools={tools} doing={doing} hearing={hearing} own={own} onOwn={onOwn} onRecord={onRecord} asking={asking} onAll={(kind) => { card.current?.shut(); hearing.stop(); setPlace(placeOf(kind)); }} />}
                     use={facing && placeholderOf(facing, language, t)} onSend={send} />
@@ -388,19 +411,19 @@ export function ChatHome({ onOpenProject }: {
                 ? <NewYear year={newYear} rolling={Boolean(draft.text.trim() || files.length)} snow={snow} />
                 : <FilmTrain rolling={Boolean(draft.text.trim() || files.length)} leaving={busy} pictures={riding} />}
             </Stage>
-            {snow && <HomeSnow key={now.scene} snow={snow} mode={mode} leaving={busy} much={now.snow / 100} stands={standsAs(now)} />}
+            {snow && <HomeSnow key={now.scene} snow={snow} mode={mode} leaving={busy} much={now.snow / 100} stands={`${standsAs(now)},${festivalEnabled && wishes && shown('wishes')}`} />}
             <Starters things={onHome} hints={trouble ? NO_HINTS : hints} hides={hides} sheets={{ className: home.sheets, ...sheets }} using={using} onPress={(item) => {
               /* what is to be installed is read of first; whatever else there is goes into what is being written at once */
               if (getOf(item)) { view(item); return; }
               mode.set('chat');
               if (installs(item) && !using.includes(item.id)) doing.use(item); else press(item);
             }} />
-            {shown('ideas') && <Inspiration />}
+            {shown('ideas') && <Inspiration key={scope} />}
           </div>
         </div>
       </div>
       {place ? <ToolsPanel tools={tools} doing={doing} hearing={hearing} place={place} onPlace={setPlace} toast={toast} making={{ busy, failed }}
-        onStart={(text, name, begun) => begin({ name: projectNameFrom(name, t('project.untitled')), text, skills: [], refs: [], files: [] }, () => { begun(); setPlace(null); })}
+        onStart={(text, name, begun) => begin({ ...offer, name: projectNameFrom(name, t('project.untitled')), text, skills: [], refs: [], files: [] }, () => { begun(); setPlace(null); })}
         onGive={(file) => aside(() => { take([file]); write(); })} onClose={() => { hearing.stop(); setPlace(null); }} /> : null}
       {doing.dialogs}
       {dialog.input}

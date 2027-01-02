@@ -196,7 +196,7 @@ const PROFILE_PHOTO = /(?:['"]banner['"]\s*[,|]\s*|['"]profile['"]\s*&&\s*parts\
    speaks (saved so in its file); `canvas`, the home's other side (its two are `chat` and `canvas`); `cut`, a picture cut
    out of its ground, a board's things cut to be pasted, and the crop's button */
 const OWN_WORDS = /** @type {const} */ ([
-  [/(?:^|\/)(?:roles|role-parts|library-roles|RoleNew|Subjects|SubjectColumn|SubjectSheet)\.[cm]?[jt]sx?$/, 'avatar'],
+  [/(?:^|\/)(?:roles|role-parts|library-roles|subject-types|RoleNew|Subjects|SubjectColumn|SubjectSheet)\.[cm]?[jt]sx?$/, 'avatar'],
   [/\/chat-home\/(?:HomeStage|HomeSnow|home-mode)\.tsx?$/, 'canvas'],
   [/(?:\/server\/roles\.mjs|\/library-page\/(?:Board|SubjectSheet)\.tsx)$/, 'cut'],
 ]);

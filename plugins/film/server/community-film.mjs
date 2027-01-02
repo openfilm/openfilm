@@ -8,10 +8,11 @@
  */
 import { constants, existsSync, readFileSync } from 'node:fs';
 import { copyFile, mkdir, readFile, rename, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { basename, extname, join, relative } from 'node:path';
 import { filmPlayback, probe, smallerRender } from './community-playback.mjs';
 import { rememberPreview } from './review-preview.mjs';
-import { filmClosure, folderView } from './closure.mjs';
+import { filmClosure, folderView, lookFiles } from './closure.mjs';
 import { inspectEdit } from './remix-project.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
 import { writeAtomic } from 'openfilm/kernel/server/atomic';
@@ -27,7 +28,7 @@ import { HttpError } from 'openfilm/kernel/server/http';
 import { inside } from 'openfilm/kernel/server/files';
 import { forgetIndex } from 'openfilm/kernel/server/examples';
 import {
-  LANGUAGES, MIB, README, RESUME_WITHIN_MS, publicationHome, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, jobDone, newJob, pictureOf, put, sha256Of, sha256OfFile, signInFirst, text, unlessCancelled, wrong,
+  FILM_RENDER_MAX_BYTES, LANGUAGES, MIB, README, RESUME_WITHIN_MS, publicationHome, remixOrigin, PICTURE_MAX_BYTES, SLUG, accountKey, ask, failed, goOn, jobDone, newJob, pictureOf, placesIn, put, sha256Of, sha256OfFile, signInFirst, takePlacesOut, text, unlessCancelled, withoutPlaces, wrong,
 } from 'openfilm/kernel/server/community-share';
 
 /** @typedef {import('openfilm/kernel/server/community-share').Submission} Submission @typedef {import('openfilm/kernel/server/community-share').ShareJob} ShareJob @typedef {import('openfilm/kernel/server/community-share').Options} Options */
@@ -76,7 +77,8 @@ const filesDigest = (files) => sha256Of(Buffer.from(files.map((f) => `${f.path}\
 /**
  * What a film shared with the parts `asked` holds now, as its share would send it (startFilmShare): the parts that hold
  * something, in their own order, and filesDigest of their files, its render aside, to be compared with its listing
- * (listedContents). Each file read once a run while it is as it was (sha256OfFile); `read` told how many are read.
+ * (listedContents). Each file as it is sent, without where it was taken, read once a run while it is as it was
+ * (sha256OfFile); `read` told how many are read.
  * @param {FilmParts} found filmParts' answer @param {string[]} asked
  * @param {(read: number, files: number) => void} [read]
  */
@@ -87,7 +89,7 @@ async function contentsOf(/** @type {FilmParts} */ found, asked, read) {
   const chosen = order.flatMap((part) => byPart[part] ?? []).filter((file) => file.name !== found.render);
   const files = [];
   for (const file of chosen) {
-    files.push({ path: file.name, sha256: await sha256OfFile(file.file) });
+    files.push({ path: file.name, sha256: await sha256OfFile(file.file, { sent: true }) });
     read?.(files.length, chosen.length);
   }
   return { parts, files: filesDigest(files) };
@@ -143,7 +145,7 @@ const PART = /^[a-z][a-z0-9-]{0,39}$/;
  * render, each besides its render, and its render (River 2026-11-28: "a finished film up to 1 GB, its files up to 1
  * GB"; 2026-12-19: both up to 4 GB).
  */
-export const FILM_LIMITS = { files: 1500, bytes: 4096 * MIB, fileBytes: 4096 * MIB, renderBytes: 4096 * MIB };
+export const FILM_LIMITS = { files: 1500, bytes: 4096 * MIB, fileBytes: 4096 * MIB, renderBytes: FILM_RENDER_MAX_BYTES };
 /**
  * Whether a file has its render's name: `<folder>.mp4` beside film.html, as `openfilm film render` and Publish write
  * it. It is its render only when the film does not play it (filmParts `render`, `clash`).
@@ -532,6 +534,10 @@ async function editProblem(root, found, loaded, replacement = '') {
   const text = replacement || await readFile(join(root, 'film.html'), 'utf8');
   const edit = inspectEdit(text, paths, !!replacement);
   if ('file' in edit) return edit;
+  /* a grade without its files plays as the footage was, and nothing on the screen says so */
+  for (const track of readFilmFile(edit.edited).value?.tracks ?? []) for (const clip of track.clips ?? []) for (const { look, file } of lookFiles(clip.style)) {
+    if (!file || !paths.has(file)) return { problem: 'remix-missing', file: file ?? look, detail: 'film.html' };
+  }
   for (const file of loaded) if (!paths.has(file)) return { problem: 'remix-missing', file, detail: 'film.html' };
   return null;
 }
@@ -874,6 +880,13 @@ async function restoreUpload(transfer) {
   const { body, files } = JSON.parse(await readFile(path, 'utf8'));
   /** @type {LocalFiles} */ const local = new Map();
   /** @type {FilmFile[]} */ const held = files.map((/** @type {{path:string,bytes:number}} */ f) => ({ name: f.path, file: inside(home, f.path), size: f.bytes }));
+  /* one an OpenFilm from before clips went without where they were taken had begun: begun anew */
+  for (const { file } of held) {
+    if (!existsSync(file) || !(await placesIn(file)).length) continue;
+    await rm(join(home, 'receipt.json'), { force: true });
+    await rm(path, { force: true });
+    return false;
+  }
   const check = await watchFiles(held);
   Object.assign(job, { doing: 'reading', read: 0, files: held.length });
   for (const [i, item] of held.entries()) {
@@ -884,7 +897,12 @@ async function restoreUpload(transfer) {
   }
   const saved = join(home, 'receipt.json');
   await deliver(transfer, body, local, check, existsSync(saved) ? JSON.parse(await readFile(saved, 'utf8')) : null);
-  return true;
+  // Recover the exact file that went out, including any compression or location removal.
+  const name = body.render;
+  if (typeof name !== 'string' || !Array.isArray(body.files)) return null;
+  const sha256 = body.files.find((/** @type {{ path: string, sha256: string }} */ item) => item?.path === name)?.sha256;
+  const file = local.get(sha256)?.abs;
+  return file ? { name, sha256, snapshot: { file, sha256 } } : null;
 }
 
 /** @typedef {(root:string, check:(base:string)=>Promise<void>)=>Promise<void>} Preview */
@@ -913,8 +931,16 @@ async function snapshot(source, root, parts, preview, signal, loaded) {
   if (selected.length > FILM_LIMITS.files) throw new HttpError(422, 'Too many files.', { code: 'too-many' });
   if (sum(selected.filter((f) => f.name !== found.render)).bytes > FILM_LIMITS.bytes) throw new HttpError(422, 'Project too large.', { code: 'too-big' });
   const check = await watchFiles(selected);
-  await plan.copy(root, selected, signal);
-  for (const file of selected) copied.add(file.name);
+  /* the copy names no place a clip was taken; its render is seen to as it is sent (startFilmShare) */
+  const copy = async (/** @type {typeof plan} */ from, /** @type {FilmFile[]} */ files) => {
+    await from.copy(root, files, signal);
+    for (const file of files) {
+      goOn(signal);
+      if (file.name !== found.render) await takePlacesOut(join(root, file.name));
+      copied.add(file.name);
+    }
+  };
+  await copy(plan, selected);
   const edit = join(root, 'film.html');
   if (copied.has('film.html')) {
     const text = await readFile(edit, 'utf8');
@@ -934,8 +960,7 @@ async function snapshot(source, root, parts, preview, signal, loaded) {
     const extra = (await filmParts(source, [...seen], next)).parts.edit.filter((f) => !copied.has(f.name));
     if (!extra.length) return loads;
     if (copied.size + extra.length > FILM_LIMITS.files) throw new HttpError(422, 'Too many files.', { code: 'too-many' });
-    await next.copy(root, extra, signal);
-    for (const file of extra) copied.add(file.name);
+    await copy(next, extra);
   }
 }
 
@@ -967,12 +992,15 @@ export async function startFilmShare(source, raw, how) {
   const { id, session, saved, job, signal, get: send } = newJob('film', asked.title, () => startFilmShare(source, raw, how), get);
   const home = preview && !videoOnly ? publicationHome(session, key, JSON.stringify([source, asked])) : undefined;
   const root = home ? join(home, 'project', basename(source)) : source;
+  /* the files made to be sent in place of the project's own: kept with the share's copy of it, else gone with the share */
+  const copies = home ? join(home, 'sent') : join(tmpdir(), `openfilm-share-${id}`);
   const transfer = { key, job, send, signal, home };
-  const finish = async (/** @type {{ name: string, sha256: string } | null} */ movie = null) => {
+  const finish = async (/** @type {{ name: string, sha256: string, snapshot?: {file:string, sha256:string} } | null} */ movie) => {
     const owner = /^films\/([^/]+)\//.exec(String(job.submission?.film?.id ?? ''))?.[1];
     const project = (await readFile(join(source, PROJECT_ID), 'utf8').catch(() => '')).trim();
-    /* what is played of it here while it is in review, as long as the project's own export is still that file */
-    if (movie && project) await rememberPreview(key, job.submission, { project, ...movie }).catch(() => {});
+    if (movie && (project || movie.snapshot)) {
+      await rememberPreview(key, job.submission, { project, name: movie.name, sha256: movie.sha256 }, movie.snapshot).catch(() => {});
+    }
     if (!videoOnly && existsSync(source)) await keepShared(source, { name: asked.name, ...(owner && OWNER.test(owner) ? { owner } : {}), ...(project ? { project } : {}), at: new Date().toISOString() });
     jobDone(job);
     forgetIndex();
@@ -990,13 +1018,17 @@ export async function startFilmShare(source, raw, how) {
        compared with its listing below as the rest is; begun as Publish opened, so seldom waited on here */
     /** @type {import('./remix-check.mjs').FilmLoads | null} */
     let loads = null;
+    let keepRender = false;
     if (preview && home) {
       job.doing = 'checking';
       await saved;
       await mkdir(home, { recursive: true, mode: 0o700 });
-      if (await restoreUpload({ ...transfer, home })) return finish();
+      const restored = await restoreUpload({ ...transfer, home });
+      if (restored !== false) return finish(restored);
       const frozen = join(home, 'snapshot.json');
       if (existsSync(frozen)) {
+        // A previous run may already have rendered into this snapshot.
+        keepRender = true;
         // An interrupted render may have left a partially written MP4. Never credit it as current.
         const previous = JSON.parse(await readFile(frozen, 'utf8'));
         if (previous.rendering) {
@@ -1062,6 +1094,7 @@ export async function startFilmShare(source, raw, how) {
       Object.assign(job, { doing: 'rendering', rendering: 0 });
       if (home) await writeAtomic(join(home, 'snapshot.json'), JSON.stringify({ files: loads?.files, rendering: true }), { mode: 0o600 });
       await render((share) => { if (job.state === 'preparing') job.rendering = share; }, signal, root);
+      keepRender = Boolean(home);
       goOn(signal);
       if (home) await writeAtomic(join(home, 'snapshot.json'), JSON.stringify({ files: loads?.files }), { mode: 0o600 });
       delete job.rendering;
@@ -1102,6 +1135,16 @@ export async function startFilmShare(source, raw, how) {
       delete job.shrinking;
     }
     if (chosen.length > FILM_LIMITS.files) throw new HttpError(422, 'It has more files than a shared film may have. Share less of it.', { code: 'too-many' });
+    /* where a clip or a photo was taken stays with the person: what still says it goes as a copy that does not */
+    for (const [i, file] of chosen.entries()) {
+      goOn(signal);
+      const sent = await withoutPlaces(file.file, copies);
+      if (sent === file.file) continue;
+      chosen[i] = { ...file, file: sent };
+      if (file !== rendered) continue;
+      originalSha ??= await sha256OfFile(file.file);
+      rendered = chosen[i];
+    }
     const checkUpload = await watchFiles(chosen);
     const secret = await secretIn(chosen);
     if (secret) throw new HttpError(422, `${secret} holds what looks like a key. Take it out, then share the film.`, { code: 'secret', item: secret });
@@ -1154,7 +1197,9 @@ export async function startFilmShare(source, raw, how) {
        loads from other sites, so the Community can tell what was checked and say what it needs the network for */
     const remix = loads ? { checked: true, network: loads.network } : null;
     const { parts: _parts, ...words } = asked;
+    const remixOf = !videoOnly && await remixOrigin(key, source);
     const body = {
+      ...(remixOf ? { remixOf } : {}),
       ...words, ...(chapters.length ? { chapters } : {}), agreed: true, durationMs, poster: posterFile, multipart: true,
       ...(playback ? { playback } : {}),
       ...(videoOnly ? { videoOnly: true } : { parts: held, files, ...(rendered ? { render: rendered.name } : {}), ...(transcode ? { transcode: true } : {}), ...(remix ? { remix } : {}) }),
@@ -1164,9 +1209,12 @@ export async function startFilmShare(source, raw, how) {
     goOn(signal);
     if (home) await saveUpload(home, body, local);
     await deliver(transfer, body, local, checkUpload);
-    const sha256 = originalSha ?? renderSha;
-    await finish(rendered && sha256 ? { name: rendered.name, sha256 } : null);
+    await finish(rendered && renderSha ? {
+      name: rendered.name, sha256: originalSha ?? renderSha,
+      ...(keepRender ? { snapshot: { file: rendered.file, sha256: renderSha } } : {}),
+    } : null);
   })().catch((e) => failed(job, e)).finally(async () => {
+    if (!home) await rm(copies, { recursive: true, force: true }).catch(() => {});
     if (home && (job.state === 'done' || job.state === 'cancelled' || !existsSync(join(home, 'upload.json')))) {
       await rm(home, { recursive: true, force: true }).catch(() => {});
     }

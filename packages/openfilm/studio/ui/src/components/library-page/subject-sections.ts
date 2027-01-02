@@ -11,7 +11,7 @@ import { queryCell } from './desk';
 // independent from that project's compact subject picker.
 const section = cell<SubjectType | ''>('', true);
 
-function select(id: string) {
+export function selectSubjectSection(id: string) {
   const type = SUBJECT_TYPES.find((one) => one === id) ?? '';
   if (type !== section.get()) letGoAll('page');
   section.set(type);
@@ -27,5 +27,5 @@ export function useSubjectSections() {
     { id: '', label: subjectWords(lang).all },
     ...SUBJECT_TYPES.map(id => ({ id, label: typeLabel(id, t, lang) })),
   ], [lang, t]);
-  return { items, current, select };
+  return { items, current, select: selectSubjectSection };
 }

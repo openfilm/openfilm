@@ -6,8 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
-import { surfaceConfig, surfaceKeys } from './surface-encoder.mjs';
-import { backgroundLimit, backgroundTimes, preferSurface, surfaceDevice } from './surface-video.mjs';
+import { checkSurface, checkedSurfaceHash } from './surface-check.mjs';
+import { completeBackground, encodeSurface, mount, surfaceConfig, SurfaceError, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
+import { backgroundLimit, backgroundTimes, fitsBackgroundCuts, preferSurface, surfaceCandidate, svgSurfaceCandidate, surfaceDevice } from './surface-video.mjs';
 import { render } from './render.mjs';
 
 test('surface AVC uses only compatible hardware MP4 presets and bounded frame clocks', () => {
@@ -62,12 +63,58 @@ test('sequential video uses the timeline cut boundaries and waits for the precis
   assert.equal(backgroundTimes({ ...clip, span: { from: 0, to: .4, speed: .5, lastSeek: .399 } }, 24, 66, 30, 3)
     .times.at(-1), 399001);
   let requests = 0;
+  assert.equal(surfaceCandidate(119, 30000 / 1001, 1), false);
+  assert.equal(surfaceCandidate(120, 30000 / 1001, 32), true);
+  assert.equal(surfaceCandidate(120, 30, 33), false);
   const options = { film: { page: { evaluate: () => { requests++; return []; } } }, root: '.', entry: 'film.html',
     a: 0, b: 30, fps: 30, plain: new Set(['camera.mov']) };
   assert.equal(await preferSurface(options), false);
   assert.equal(requests, 0);
   assert.equal(await preferSurface({ ...options, b: 300 }), false);
   assert.equal(requests, 1);
+});
+
+test('unpaced SVG video requires a compatible clock and enough pictures in the final part', () => {
+  assert.equal(svgSurfaceCandidate(4, 30, false), false);
+  assert.equal(svgSurfaceCandidate(3, 30, 'auto'), false);
+  assert.equal(svgSurfaceCandidate(3, 30, true), true);
+  assert.equal(svgSurfaceCandidate(4, 30000 / 1001, 'auto'), true);
+  assert.equal(svgSurfaceCandidate(4.1, 30, 'auto', 3), false);
+  assert.equal(svgSurfaceCandidate(4.1, 30, 'auto', 1), true);
+  assert.equal(svgSurfaceCandidate(4 + 8 / 30, 30, 'auto', 3), true);
+});
+
+test('packet cuts use the sampled clock on both sides of each worker boundary', () => {
+  const chunks = [{ a: 0, b: 60 }, { a: 60, b: 120 }];
+  const fit = (cuts, limit = 4) => fitsBackgroundCuts(cuts, chunks, 30, 4, limit);
+  assert.ok(fit([1, 2, 3], 2));
+  assert.ok(!fit([1, 2, 3], 1));
+  assert.ok(!fit([1, 1.9, 3])); // three frames left before the seam
+  assert.ok(!fit([1, 2.1, 3])); // three frames left after the seam
+  assert.ok(fit([7.01 / 30, 2, 112 / 30]));
+  assert.ok(!fit([7 / 30, 2, 112 / 30]));
+  assert.ok(!fit([8 / 30, 2, 112.01 / 30]));
+  assert.ok(fitsBackgroundCuts([1, 2, 3], chunks, 30000 / 1001, 4, 2));
+});
+
+test('packet backgrounds require a complete partition with one stamp per frame and distinct clips', () => {
+  const span = (id, first, last) => ({ id, first, last, input: { stamps: Array(last - first).fill(0) } });
+  const first = span('a', 0, 10), last = span('c', 20, 30);
+  assert.ok(completeBackground([first, span('b', 10, 20), last], 30));
+  for (const middle of [span('b', 9, 19), span('b', 11, 21), span('a', 10, 20),
+    { ...span('b', 10, 20), input: { stamps: [] } }]) {
+    assert.ok(!completeBackground([first, middle, last], 30));
+  }
+  assert.ok(!completeBackground([first, last], 30));
+  assert.ok(!completeBackground([first, span('b', 10, 17)], 17));
+  assert.ok(!completeBackground([first], 11));
+});
+
+test('an unpaced surface refuses missing packet video before seeking the DOM', async () => {
+  const signal = new AbortController().signal;
+  await assert.rejects(encodeSurface({ signal, requireBackground: true, a: 30, b: 60,
+    seek() { assert.fail('DOM presentation needs a paced browser'); } }),
+  error => error instanceof SurfaceError && error.message === 'incomplete video background');
 });
 
 test('an unavailable default browser encoder can use a separate NVIDIA D3D12 worker only while needed', async () => {
@@ -86,8 +133,180 @@ test('an unavailable default browser encoder can use a separate NVIDIA D3D12 wor
   assert.deepEqual(requested, Array(5).fill(config));
 });
 
-const media = ['win32', 'darwin'].includes(process.platform)
-  && ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status === 0);
+test('browser surface output validates limited-range Rec.709 metadata on default and D3D12 encoders', async () => {
+  const valid = { fullRange: false, matrix: 'bt709', primaries: 'bt709', transfer: 'iec61966-2-1' };
+  const config = colorSpace => ({ decoderConfig: { colorSpace } });
+  // Chromium has this method. The Node versions used to run the tests may lack it.
+  class BrowserBytes extends Uint8Array {
+    toBase64() { return Buffer.from(this).toString('base64'); }
+  }
+  async function runMount(packets, d3d12 = false) {
+    const style = () => ({ perspective: 'none', transform: 'none', backgroundImage: 'none', opacity: '1', filter: 'none', backgroundColor: '#000' });
+    const node = localName => ({ localName, dataset: {}, style: { cssText: '', setProperty() {}, getPropertyValue: () => '' },
+      children: [], firstChild: null, parentElement: null, parentNode: null, isConnected: true,
+      setAttribute() {},
+      remove() {
+        if (!this.parentNode) return;
+        const list = this.parentNode.children, i = list.indexOf(this);
+        if (i >= 0) list.splice(i, 1);
+        this.parentNode.firstChild = list[0] ?? null;
+        this.parentElement = this.parentNode = null;
+      },
+      append(...els) {
+        for (const el of els) {
+          el.remove();
+          el.parentElement = el.parentNode = this;
+          this.children.push(el);
+        }
+        this.firstChild = this.children[0] ?? null;
+      },
+      moveBefore(el) { this.append(el); } });
+    const body = Object.assign(node('body'), { clientWidth: 640, clientHeight: 360 });
+    body.append(node('section'));
+    const canvas = Object.assign(node('canvas'), {
+      width: 0, height: 0,
+      getContext: () => ({ fillStyle: '', fillRect() {}, drawElementImage() {} }),
+      addEventListener(type, fn) { if (type === 'paint') this._onPaint = fn; },
+      requestPaint() { this._onPaint?.(); },
+    });
+    const document = { body, createElement: tag => (tag === 'canvas' ? canvas : node(tag)) };
+    class FakeVideoFrame { constructor(_src, init) { this.timestamp = init.timestamp; } close() {} }
+    class FakeVideoEncoder {
+      static async isConfigSupported(c) { return { supported: true, config: c }; }
+      constructor(cb) { this.cb = cb; this.state = 'unconfigured'; this.encodeQueueSize = 0; this.index = 0; }
+      configure() { this.state = 'configured'; }
+      encode(frame) {
+        const entry = packets[this.index++];
+        const bytes = new Uint8Array([1, 2, 3, this.index]);
+        this.cb.output({ timestamp: frame.timestamp, type: 'key', byteLength: bytes.length, copyTo: dst => dst.set(bytes) }, entry);
+      }
+      async flush() {}
+      close() { this.state = 'closed'; }
+    }
+    const window = { __filmEditor: { stage: { clips: () => [] } } };
+    const ctx = {
+      window, top: window, globalThis: window, devicePixelRatio: 1, document, getComputedStyle: style,
+      HTMLCanvasElement: { prototype: { requestPaint() {} } },
+      CanvasRenderingContext2D: { prototype: { drawElementImage() {} } },
+      Uint8Array: BrowserBytes, VideoFrame: FakeVideoFrame, VideoEncoder: FakeVideoEncoder,
+      setTimeout, clearTimeout, Error,
+      arg: { config: { width: 640, height: 360 }, count: packets.length, keys: [0, 1], num: 30, den: 1, windows: [], d3d12 },
+    };
+    const stage = await runInNewContext('(' + mount.toString() + ')(arg)', ctx);
+    try {
+      const chunks = [];
+      for (let i = 0; i <= packets.length; i++) chunks.push(Buffer.from(await stage.take(i), 'base64'));
+      return Buffer.concat(chunks);
+    } finally { stage.close(); }
+  }
+
+  for (const d3d12 of [false, true]) {
+    const updated = config({ ...valid, transfer: 'bt709' });
+    assert.deepEqual(await runMount([config(valid), {}, updated], d3d12),
+      Buffer.from([1, 2, 3, 1, 1, 2, 3, 2, 1, 2, 3, 3]));
+    assert.deepEqual(await runMount([updated], d3d12), Buffer.from([1, 2, 3, 1]));
+    for (const bad of [
+      undefined, {}, { decoderConfig: {} },
+      config({ ...valid, fullRange: undefined }),
+      config({ ...valid, fullRange: null }),
+      config({ ...valid, fullRange: true }),
+      config({ ...valid, matrix: 'smpte170m' }),
+      config({ ...valid, primaries: 'smpte170m' }),
+      config({ ...valid, transfer: 'smpte170m' }),
+      config({ ...valid, transfer: 'smpte2084' }),
+    ]) {
+      await assert.rejects(() => runMount([bad], d3d12), /unexpected surface colour/);
+      if (bad?.decoderConfig) {
+        await assert.rejects(() => runMount([config(valid), bad], d3d12), /unexpected surface colour/);
+      }
+    }
+  }
+});
+
+test('the surface remux sets the exact AVC tick rate and preserves the encoder timing flags', () => {
+  // The MP4 clock can be correct even when the SPS still signals 29 fps.
+  for (const [num, den, tick] of [[30, 1, '60'], [30000, 1001, '60000/1001']]) {
+    const filter = surfaceMetadata({ num, den });
+    assert.match(filter, /^h264_metadata=/);
+    const fields = filter.slice('h264_metadata='.length).split(':');
+    assert.ok(fields.includes('tick_rate=' + tick), filter);
+    assert.doesNotMatch(filter, /fixed_frame_rate_flag/);
+  }
+});
+
+const tools = ['ffmpeg', 'ffprobe'].every(tool => spawnSync(tool, ['-version'], { windowsHide: true }).status === 0);
+const media = ['win32', 'darwin'].includes(process.platform) && tools;
+const h264Tools = tools && /\blibx264\b/.test(
+  spawnSync('ffmpeg', ['-hide_banner', '-encoders'], { windowsHide: true, encoding: 'utf8' }).stdout);
+
+test('surface AVC retimes an untagged stream without HRD and rejects relabelled full-range black', {
+  skip: !h264Tools, timeout: 30000,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-surface-mf-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const runFfmpeg = (args, input) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', ...args], { input, windowsHide: true });
+  const rate = { num: 30000, den: 1001 };
+  const ref = runFfmpeg(['-f', 'lavfi', '-i', 'color=c=black:s=128x72', '-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe', 'pipe:1']);
+  // Model the timing and missing colour fields seen on a Windows NVIDIA encoder.
+  // With no HRD, forcing fixed_frame_rate_flag from 0 to 1 can break the remux.
+  const mfStream = runFfmpeg(['-f', 'lavfi', '-i', 'color=black:s=128x72:r=30000/1001', '-frames:v', '4',
+    '-c:v', 'libx264', '-profile:v', 'high', '-threads:v', '1', '-bf', '0', '-g', '2', '-sc_threshold', '0',
+    '-bsf:v', 'h264_metadata=tick_rate=58000/1000:fixed_frame_rate_flag=0', '-f', 'h264', 'pipe:1']);
+
+  const validOut = join(dir, 'valid.mp4');
+  runFfmpeg(['-f', 'h264', '-r', '30000/1001', '-i', 'pipe:0', '-an', '-c:v', 'copy',
+    '-bsf:v', surfaceMetadata(rate), '-video_track_timescale', '30000', validOut], mfStream);
+  const hash = await checkSurface(validOut, { size: { w: 128, h: 72 }, rate, count: 4, reference: new Map([[0, ref], [2, ref]]) });
+  assert.equal(await checkedSurfaceHash(validOut, { size: { w: 128, h: 72 }, rate, count: 4 }), hash);
+
+  const fullRange = runFfmpeg(['-f', 'lavfi', '-i', 'color=black:s=128x72:r=30000/1001', '-frames:v', '4',
+    '-c:v', 'libx264', '-profile:v', 'high', '-threads:v', '1', '-bf', '0', '-g', '2', '-sc_threshold', '0',
+    '-vf', 'scale=in_range=tv:out_range=pc,format=yuv420p', '-color_range', 'pc',
+    '-f', 'h264', 'pipe:1']);
+  const conflictOut = join(dir, 'conflict.mp4');
+  runFfmpeg(['-f', 'h264', '-r', '30000/1001', '-i', 'pipe:0', '-an', '-c:v', 'copy',
+    '-bsf:v', surfaceMetadata(rate), '-video_track_timescale', '30000', conflictOut], fullRange);
+  await assert.rejects(
+    checkSurface(conflictOut, { size: { w: 128, h: 72 }, rate, count: 4, reference: new Map([[0, ref], [2, ref]]) }),
+    /Surface image mismatch at frame 0/,
+  );
+});
+
+test('surface checks every original AVC colour declaration before the remux can overwrite it', {
+  skip: !h264Tools, timeout: 30000,
+}, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-surface-colour-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const render = (...args) => execFileSync('ffmpeg', ['-v', 'error', '-nostdin', '-f', 'lavfi', '-i',
+    'color=c=0x808080:s=128x72:r=30', ...args, 'pipe:1'], { windowsHide: true });
+  const grey = render('-frames:v', '1', '-c:v', 'png', '-f', 'image2pipe');
+  const avc = (...args) => render('-frames:v', '5', '-c:v', 'libx264', '-profile:v', 'high',
+    '-threads:v', '1', '-bf', '0', '-g', '2', '-sc_threshold', '0', ...args, '-f', 'h264');
+  // Substitute only the browser's output. The writer, packet checks and reference comparisons are real.
+  let n = 0;
+  const deliver = (...batches) => {
+    const stage = { take: i => batches[i]?.toString('base64') ?? '', close() {} };
+    const page = { evaluateHandle: async () => ({ evaluate: async (fn, i) => fn(stage, i), dispose: async () => {} }) };
+    return encodeSurface({ film: { page }, file: join(dir, ++n + '.mp4'), a: 0, b: 5, rate: { num: 30, den: 1 },
+      config: { width: 128, height: 72 }, format: { video: ['-c:v', 'h264_qsv'] }, signal: new AbortController().signal,
+      seek: async () => {}, referenceAt: async () => grey, progress() {} });
+  };
+  const missing = avc();
+  const partial = avc('-bsf:v', 'h264_metadata=transfer_characteristics=13:matrix_coefficients=1');
+  const srgb = avc('-bsf:v', 'h264_metadata=colour_primaries=1:transfer_characteristics=13:matrix_coefficients=1');
+  for (const data of [missing, partial, srgb]) assert.equal((await deliver(data)).checks, 3);
+  // The sampled frames (0, 2, 4) are neutral grey. A wrong range passes those comparisons but crushes
+  // the shadows in between. Reject the conflict even with the browser's limited-range declaration.
+  const full = avc('-vf', "drawbox=c=0x202020:t=fill:enable='eq(mod(n,2),1)',scale=in_range=tv:out_range=pc,format=yuv420p",
+    '-color_range', 'pc');
+  const conflict = error => error instanceof SurfaceError && /Unexpected surface AVC colour/.test(error.message);
+  await assert.rejects(deliver(full), conflict);
+  for (const field of ['colour_primaries', 'matrix_coefficients', 'transfer_characteristics']) {
+    const changed = avc('-bsf:v', 'h264_metadata=' + field + '=6');
+    await assert.rejects(deliver(Buffer.concat([missing, changed])), conflict);
+    await assert.rejects(deliver(missing, changed), conflict);
+  }
+});
 
 test('each painted page carries its own frame number through AVC seams and an unsupported surface retries cleanly', {
   skip: !media, timeout: 90000,

@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, File, Maximize2, Minimize2, Minus, PanelRight, Plus } from 'lucide-react';
+import { ArrowLeft, AudioLines, ChevronLeft, ChevronRight, File, Maximize2, Minimize2, Minus, Plus } from 'lucide-react';
+import { RightSidebarToggle } from '../library-page/RightSidebarToggle';
 import { useT } from '@/i18n';
 import { savedSources } from '@/lib/saved';
 import type { WorkspaceResource } from '@/lib/workspace-resources';
@@ -80,7 +81,9 @@ export function FileReview({ review, details, onClose, onStep, onDetails }: {
         else onClose();
       } else if ((e.target as HTMLElement).closest('video, audio, input')) return;
       else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') step(e.key === 'ArrowLeft' ? -1 : 1);
-      else if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) onClose();
+      else if (e.key === ' ' && !(e.target as HTMLElement).closest('button')) {
+        if (!e.repeat) onClose();
+      }
       else return;
       e.preventDefault(); e.stopPropagation();
     }}>
@@ -100,7 +103,7 @@ export function FileReview({ review, details, onClose, onStep, onDetails }: {
         </>}
         {document.fullscreenEnabled && <button type="button" {...label(full ? 'film.exitFullscreen' : 'film.fullscreen')}
           onClick={() => full ? void document.exitFullscreen() : void panel.current?.requestFullscreen().catch(() => {})}>{full ? <Minimize2 /> : <Maximize2 />}</button>}
-        {!full && <button type="button" {...label('desktopNavigation.libDetailsPane')} aria-pressed={details} onClick={onDetails}><PanelRight /></button>}
+        {!full && !details && <RightSidebarToggle open={false} onClick={onDetails} />}
       </div>
     </header>
     <div className="review-room" ref={room} tabIndex={-1} data-viewer-room="" data-pan={image && zoom > fit || undefined}

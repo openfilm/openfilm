@@ -104,8 +104,12 @@ export interface LibraryIndex {
   items: LibraryItem[];
   /** OpenFilm's packs (its groups, always in the library) and the community's (in it once added) */
   packs?: LibraryPack[];
+  /** A link to a collection split into several packs opens its successors together. */
+  packReplacements?: Record<string, string[]>;
   /** nothing of it has come to this computer yet: a first start, and a network that does not answer */
   away?: true;
+  /** A manual refresh could only return the saved catalog. */
+  refreshFailed?: true;
 }
 
 /**
@@ -187,9 +191,10 @@ onParts(() => {
   for (const fn of listeners) fn();
 });
 
-export function readIndex(force = false): Promise<LibraryIndex | null> {
+export function readIndex(force = false, refreshCatalog = false): Promise<LibraryIndex | null> {
+  if (refreshCatalog && reading) return reading.then(() => readIndex(true, true));
   if (!force && index && Date.now() - readAt < (index.away ? 4000 : 60_000)) return Promise.resolve(index);
-  reading ??= fetch('/api/library', { cache: 'no-store' })
+  reading ??= fetch(refreshCatalog ? '/api/library?refresh=1' : '/api/library', { cache: 'no-store' })
     .then((r) => (r.ok ? r.json() : null))
     .then((body: LibraryIndex | null) => {
       if (body && Array.isArray(body.items)) {
@@ -198,9 +203,9 @@ export function readIndex(force = false): Promise<LibraryIndex | null> {
         index = body;
         readAt = Date.now();
         for (const fn of listeners) fn();
-      }
+      } else if (refreshCatalog) return null;
       return index;
-    }).catch(() => index).finally(() => { reading = null; });
+    }).catch(() => refreshCatalog ? null : index).finally(() => { reading = null; });
   return reading;
 }
 

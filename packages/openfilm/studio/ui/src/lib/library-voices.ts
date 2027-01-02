@@ -32,8 +32,10 @@ export interface LibraryVoice {
   pair?: boolean;
   /** false: its service's dialogue model does not speak it, so it makes no pair (Doubao's podcast model refuses a few) */
   dialogue?: false;
-  /** spoken by a model a newer one took the place of (Doubao TTS 2.0): in no list of voices, only in `LibraryVoices.legacy` */
+  /** its model was taken down (Doubao TTS 2.0): in no list of voices, only in `LibraryVoices.legacy` */
   legacy?: true;
+  /** the voice of the library that speaks for it now, by its id; absent: the same person does, whom no list has */
+  now?: string;
   members?: { id: string; name: string; gender: 'm' | 'f' | null }[];
 }
 
@@ -45,8 +47,15 @@ export const voicePair = (a: LibraryVoice, b: LibraryVoice): LibraryVoice => ({
 });
 
 export interface VoiceService { id: string; name: string; models: { id: string; name: string }[] }
-/** `legacy`: the voices no list offers any more; a dialogue still speaks them, and one starred or on a board stays there. */
+/** `legacy`: the voices no list offers any more: a dialogue still speaks them, and one picked before is found by `pickedVoice`. */
 export interface LibraryVoices { version: number; providers: VoiceService[]; voices: LibraryVoice[]; legacy?: LibraryVoice[] }
+
+/** A voice picked before (a role's, a board's), as it is spoken now: itself, or the one that speaks for it. */
+export function pickedVoice(library: LibraryVoices | null, is: (v: LibraryVoice) => boolean): LibraryVoice | null {
+  const every = [...library?.voices ?? [], ...library?.legacy ?? []];
+  const picked = every.find(is);
+  return (picked?.now && every.find((v) => v.provider === picked.provider && v.id === picked.now)) || picked || null;
+}
 
 /** How the person reaches a service now: `via` the provider `openfilm media get` runs (its own, or OpenFilm), with these models. */
 export interface VoiceAccess {

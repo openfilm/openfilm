@@ -20,10 +20,35 @@ test('only a single plain empty frame script gets the static page hint', async t
   const frame = '<script>window.film={frame(){}}';
   writeFileSync(path, frame + '</SCRIPT>');
   assert.equal(await pageBehavior(path), 'static');
+  // An edit in place may keep both the pathname and byte count. Never reuse the old scheduling hint.
+  const empty = '<script>window.film={frame(){   }}</script>';
+  writeFileSync(path, empty);
+  assert.equal(await pageBehavior(path), 'static');
+  writeFileSync(path, empty.replace('   ', 'f()'));
+  assert.equal(await pageBehavior(path), 'moving');
   writeFileSync(path, frame + '</script\t\n bar>');
   assert.equal(await pageBehavior(path), 'moving');
   writeFileSync(path, frame + '</script><script>draw()</script\t\n bar>');
   assert.equal(await pageBehavior(path), 'moving');
+});
+
+test('plain inline SVG gets the static hint without routing SVG animation to the CSS clock', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-svg-hint-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, 'page.html');
+  const page = '<svg><g><path d="M0 0h10v10Z"/></g></svg><script>window.film={frame(t){}}</script>';
+  writeFileSync(path, page);
+  assert.equal(await pageBehavior(path, undefined, true), 'static');
+  for (const text of [
+    page.replace('</g>', '<animateTransform attributeName="transform" type="rotate" dur="2s"/></g>'),
+    page.replace('</g>', '<set attributeName="fill" to="red" begin="5s"/></g>'),
+    page.replace('</g>', '<image href="animated.gif"/></g>'),
+    page.replace('frame(t){}', 'frame(t){draw(t)}'),
+    '<style>g{animation:turn 1s infinite}</style>' + page,
+  ]) {
+    writeFileSync(path, text);
+    assert.equal(await pageBehavior(path, undefined, true, true), 'moving', text);
+  }
 });
 
 test('a nonzero range keeps local effects, gaps, layer order and overlapping cuts on the global frame grid', () => {

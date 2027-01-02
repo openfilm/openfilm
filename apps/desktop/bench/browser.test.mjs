@@ -50,7 +50,7 @@ const securePort = secure.address().port;
 const { PATH } = await loginShellEnvironment();
 const app = await electron.launch({
   // Resolve the test server locally even on systems using a proxy. This only applies to this isolated bench.
-  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1'], cwd: DESKTOP,
+  executablePath: createRequire(import.meta.url)('electron'), args: [DESKTOP, '--no-proxy-server', '--host-resolver-rules=MAP web.test 127.0.0.1, MAP accounts.google.com ~NOTFOUND'], cwd: DESKTOP,
   env: { ...launcherEnvironment(process.env, PATH), OPENFILM_DESKTOP_FLAVOR: 'bench', OPENFILM_BENCH_DIR: dir },
 });
 const until = async (what, find, ms = 15_000) => {
@@ -104,35 +104,91 @@ try {
   await studio.keyboard.press('Escape');
   await studio.locator('#ctxmenu-close').waitFor({ state: 'detached' });
   check('workbench tabs use the Studio menu when there is no web page to cover');
-  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
-  await studio.locator('[data-mode-option="browser"]').click();
+  const shortcut = process.platform === 'darwin' ? 'Meta+Shift+b' : 'Control+Shift+b';
   const bench = studio.locator('[plugin="browser"]');
+  /* Cut splits every track with these keys: in it they stay its own, anywhere else they open the Browser */
+  await studio.keyboard.press(shortcut);
+  await new Promise((done) => setTimeout(done, 1000));
+  assert.equal(await workbenchTab('browser').count(), 0);
+  assert.equal(await workbenchTab('cut').getAttribute('aria-selected'), 'true');
+  check('in Cut the keys that split every track do not open the Browser');
+  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+  await studio.locator('[data-mode-option="canvas"]').click();
+  await studio.locator('[data-workbench-tab="canvas"][aria-selected="true"]').waitFor();
+  await studio.keyboard.press(shortcut);
   await bench.waitFor();
+  check('the project shortcut opens the Browser workbench');
+  /* only Cut and the Browser from here on, as the tab menus below count them */
+  await workbenchTab('canvas').click({ button: 'right' });
+  await studio.locator('#ctxmenu-close').click();
+  await workbenchTab('canvas').waitFor({ state: 'detached' });
   const field = bench.locator('input');
   const state = () => studio.evaluate(() => globalThis.openfilmNative.browser.state());
   const tab = async () => { const s = await state(); return s.tabs.find((t) => t.id === s.active) ?? null; };
   const go = async (text) => { await field.fill(text); await field.press('Enter'); };
   const webPage = (part) => until(`a page at ${part}`, () => app.context().pages().find((p) => p.url().includes(part)));
 
-  // Inspect the actual native menu and exercise its default-browser action without opening a personal profile.
+  await bench.locator('.home').waitFor();
+  assert.equal((await bench.locator('.home').textContent()).trim(), '');
+  assert.equal(await bench.locator('.home h1, .home button, [data-site="google"], [data-site="youtube"]').count(), 0);
+  assert.equal(await bench.locator('[data-site="page"]').isVisible(), false);
+  check('a new tab has no welcome text or account shortcuts');
+
+  // Exercise both native menus without opening a personal browser.
   await app.evaluate(({ Menu, shell }) => {
     const popup = Menu.prototype.popup, open = shell.openExternal;
     globalThis.externalPages = [];
     shell.openExternal = async (url) => { globalThis.externalPages.push(url); };
-    Menu.prototype.popup = function () {
-      globalThis.profileChoices = this.items.map((item) => item.label);
-      this.items.at(-1).click();
+    Menu.prototype.popup = function ({ window, callback }) {
+      globalThis.browserMenu = { menu: this, window, callback };
     };
     globalThis.restoreBrowser = () => { Menu.prototype.popup = popup; shell.openExternal = open; };
   });
-  const external = async (selector, url) => {
+  const choose = async (selector, id) => {
     await bench.locator(selector).click({ timeout: 5000 });
+    return until('native browser menu', () => app.evaluate(({ webContents }, id) => {
+      const opened = globalThis.browserMenu;
+      if (!opened) return null;
+      globalThis.browserMenu = null;
+      const { menu, window, callback } = opened;
+      const item = id ? menu.getMenuItemById(id) : menu.items.at(-1);
+      if (!item?.enabled) throw new Error(`Missing or disabled browser command ${id ?? 'default browser'}`);
+      item.click({}, window, webContents.getFocusedWebContents());
+      callback?.();
+      return { first: menu.items[0].label };
+    }, id), 5000);
+  };
+  const external = async (url) => {
+    const { first } = await choose('[data-site="page"]', null);
+    assert.equal(first, new URL(url).host);
     const actual = await until('browser menu', () => app.evaluate(() => globalThis.externalPages.shift()), 5000);
     assert.equal(actual, url);
-    assert.equal(await app.evaluate(() => globalThis.profileChoices[0]), new URL(url).host);
   };
-  await external('[data-site="google"]', 'https://www.google.com/');
-  await external('[data-site="youtube"]', 'https://www.youtube.com/');
+
+  // An inert local document in the isolated browser partition. DNS for
+  // this host is also disabled so the test cannot reach a real account.
+  await app.evaluate(({ session }) => {
+    session.fromPartition('persist:openfilm-browser').protocol.handle('https', () =>
+      new Response('<title>Local account fixture</title>', { headers: { 'content-type': 'text/html' } }));
+  });
+  try {
+    const initial = await bench.locator('.tab[aria-selected="true"]').getAttribute('data-tab');
+    await choose('[data-do="menu"]', 'google-sign-in');
+    const account = await webPage('https://accounts.google.com/');
+    await until('the manual sign-in page', async () => (await tab())?.title === 'Local account fixture' && !(await tab()).loading);
+    assert.equal((await tab()).id, initial);
+    assert.match(await account.evaluate(() => navigator.userAgent), /Electron\//);
+    assert.equal((await tab()).signingIn, true);
+    assert.equal((await tab()).accountPage, true);
+    await bench.locator('.agent .manual').waitFor({ timeout: 5000 });
+    assert.equal((await tab()).keepable, false);
+    assert.equal((await tab()).bookmarkable, false);
+    assert.equal(await app.evaluate(() => globalThis.externalPages.length), 0);
+    await external('https://myaccount.google.com/');
+  } finally {
+    await app.evaluate(({ session }) => session.fromPartition('persist:openfilm-browser').protocol.unhandle('https'));
+  }
+  check('Google sign-in stays in the Browser with its native Electron identity and manual controls');
 
   /* ── a page of the web ── */
   await go(`http://web.test:${port}/`);
@@ -141,9 +197,38 @@ try {
   assert.equal(await web.locator('h1').textContent({ timeout: 3000 }), 'Hello');
   assert.deepEqual((await tab()).address, { text: `http://web.test:${port}/`, host: 'web.test', state: 'insecure' });
   assert.equal(await field.inputValue(), `http://web.test:${port}/`);
-  await external('[data-site="page"]', `http://web.test:${port}/`);
+  assert.equal((await tab()).signingIn, false);
+  assert.equal((await tab()).accountPage, false);
+  assert.equal((await tab()).keepable, true);
+  await external(`http://web.test:${port}/`);
+  const firstPage = (await tab()).id;
+  await choose('[data-do="menu"]', 'new-tab');
+  await until('a second tab', async () => (await state()).tabs.length === 2);
+  const secondPage = (await tab()).id;
+  assert.notEqual(secondPage, firstPage);
+  await field.fill('web.test');
+  const choices = bench.locator('[role=option]');
+  await choices.first().waitFor({ timeout: 5000 });
+  assert.equal(await choices.count(), 1);
+  assert.equal((await tab()).id, secondPage);
+  await field.press('ArrowDown');
+  await field.press('Enter');
+  await until('switching to the suggested tab', async () => (await tab()).id === firstPage);
+  assert.equal((await state()).tabs.length, 2);
+  await until('updated address', async () => (await field.inputValue()) === web.url());
+  check('an address bar match switches to the existing tab without opening another one');
+  await web.locator('h1').click();
+  await app.evaluate(({ webContents }, url) => {
+    const page = webContents.getAllWebContents().find((p) => p.getURL() === url);
+    page.focus();
+    for (const type of ['keyDown', 'keyUp']) page.sendInputEvent({ type, keyCode: 'Tab', modifiers: ['control'] });
+  }, web.url());
+  await until('Ctrl+Tab inside a web page', async () => (await tab()).id === secondPage, 5000);
+  await bench.locator(`.tab[data-tab="${secondPage}"] [data-do="close"]`).click();
+  await until('the remaining page', async () => (await tab()).id === firstPage);
+  check('new tabs and tab switching stay inside the project browser');
   await app.evaluate(() => globalThis.restoreBrowser());
-  check('Google, YouTube and the active page reach the native browser chooser with the expected URL');
+  check('the external icon opens the browser chooser for the active page and a fresh Google Account URL');
   check('the address shown is the tab\'s own, and an unencrypted page of the web is said to be not secure');
 
   assert.deepEqual(await web.evaluate(() => [typeof globalThis.openfilmNative, typeof globalThis.require, typeof globalThis.process, typeof globalThis.openfilmHost]), ['undefined', 'undefined', 'undefined', 'undefined']);
@@ -209,6 +294,56 @@ try {
   await until('the page to come back', async () => (await viewOf())?.visible);
   check('the page is drawn in the workbench\'s room, and steps aside while anything of Studio\'s lies over it');
 
+  // Both editor documents stay mounted. Wait for the native view switch,
+  // not just the sidebar selection or the destination's first DOM paint.
+  const otherFilm = join(dir, 'projects', 'another');
+  mkdirSync(otherFilm);
+  writeFileSync(join(otherFilm, 'film.html'), readFileSync(join(film, 'film.html')));
+  const added = await fetch(`${run.origin}/api/projects`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-studio-key': run.key },
+    body: JSON.stringify({ path: otherFilm, create: false }),
+  });
+  assert.ok(added.ok);
+  const otherId = (await added.json()).project.id;
+  const first = await studio.evaluate(async () => (await openfilmNative.tabs.list()).self);
+  const front = async (target) => until('the destination editor to be raised', () =>
+    app.evaluate(({ BaseWindow }, url) => {
+      const editors = BaseWindow.getAllWindows()[0].contentView.children.filter(child =>
+        child.getVisible() && child.webContents?.getURL().includes('/projects/'));
+      return editors.length === 1 && editors[0].webContents.getURL() === url;
+    }, target.url()));
+  await studio.evaluate(id => openfilmNative.tabs.open(id), otherId);
+  const other = await webPage(`/projects/${otherId}`);
+  await other.locator('[data-workbench-tab="cut"][aria-selected="true"]').waitFor({ timeout: 15000 });
+  await front(other);
+  assert.equal((await viewOf())?.visible, false, 'the previous project must not cover Cut');
+  assert.equal(web.isClosed(), false);
+  await other.evaluate(id => openfilmNative.tabs.show(id), first);
+  await front(studio);
+  assert.deepEqual(await viewOf(), placed, 'the browser returns with its own project and address bar');
+  check('switching projects hides the outgoing native page and restores it only with its own toolbar');
+
+  /* A split layout positions Cut's panels individually. Browser still needs the entire area beside the chat. */
+  await workbenchTab('cut').click();
+  await until('Cut without a web page on top', async () => (await viewOf())?.visible === false);
+  await studio.locator('[data-layout-trigger]').click();
+  await studio.locator('[data-layout-preset="vertical"]').click();
+  await studio.keyboard.press('Escape');
+  const split = studio.locator('[data-workspace-seam]').first();
+  await split.waitFor();
+  await workbenchTab('browser').click();
+  await bench.waitFor();
+  assert.deepEqual(await bench.locator('.room').boundingBox(), room);
+  await until('the page beside the chat after switching from a split layout', async () => (await viewOf())?.visible);
+  assert.deepEqual(await viewOf(), placed);
+  await field.click();
+  await field.press('Escape');
+  await workbenchTab('cut').click();
+  await split.waitFor();
+  await workbenchTab('browser').click();
+  await until('the page after returning to Browser', async () => (await viewOf())?.visible);
+  check('Browser keeps its toolbar and web page beside the chat while Cut keeps its splits');
+
   /* Hold the native menu open across a paint, long enough for an overlapping Studio menu to hide the page. */
   await app.evaluate(({ Menu }) => {
     const popup = Menu.prototype.popup;
@@ -262,7 +397,8 @@ try {
     await studio.evaluate((text) => globalThis.openfilmNative.browser.go(null, text), refused);
     await until(`${refused} to be refused`, async () => (await tab())?.failed?.code === 'refused');
   }
-  assert.equal(await bench.locator('.note h2').count(), 1);
+  // A state change in the same tab is painted on the next animation frame.
+  await bench.locator('.note h2').waitFor({ state: 'visible', timeout: 5000 });
   check('files, the app\'s own links and Studio\'s address are refused, and the workbench says so');
 
   /* ── a certificate that does not check ── */
@@ -367,6 +503,81 @@ try {
   check(`a file that can run is kept only on the person's word; a download lands where they pick, marked as come from the web (${quarantined})`);
 
   await studio.screenshot({ path: join(dir, 'workbench.png') });
+
+  /* A closed workbench must release both the playing page and its background tabs. */
+  const openPage = async (path) => {
+    const url = `http://web.test:${port}${path}`;
+    await studio.evaluate(address => globalThis.openfilmNative.browser.open(address), url);
+    return webPage(url);
+  };
+  const playing = await openPage('/film?playing');
+  await playing.locator('video').evaluate(video => { video.loop = true; return video.play(); });
+  await playing.waitForFunction(() => document.querySelector('video').currentTime > 0);
+  assert.equal((await state()).tabs.length, 2);
+  await studio.locator('[data-close-workbench="browser"]').click();
+  await until('both web pages to close', () => local.isClosed() && playing.isClosed());
+  assert.deepEqual((await state()).tabs, []);
+  await studio.locator('[data-mode-option="browser"]').click();
+  await until('one fresh tab', async () => (await state()).tabs.length === 1);
+  assert.equal((await tab()).address.text, '');
+  check('closing Browser while a video plays destroys all its pages and reopening starts with one empty tab');
+
+  const behind = await openPage('/?behind');
+  await behind.waitForLoadState('domcontentloaded');
+  assert.equal(await behind.evaluate(() => document.cookie.includes('seen=1')), true);
+  check('the independent browser session survives closing and reopening the workbench');
+  await until('the reopened page to be visible', async () => (await viewOf())?.visible);
+  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+  await until('the workbench picker without a web page on top', async () => (await viewOf())?.visible === false);
+  await studio.locator('[data-mode-option="cut"]').click();
+  await bench.waitFor({ state: 'hidden' });
+  assert.equal(behind.isClosed(), false);
+  await workbenchTab('cut').click({ button: 'right' });
+  await studio.locator('#ctxmenu-close-others').click();
+  await until('the hidden page to close', () => behind.isClosed());
+  assert.deepEqual((await state()).tabs, []);
+  check('switching editors keeps the browser open while Close Others releases its hidden pages');
+
+  await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+  await studio.locator('[data-mode-option="browser"]').click();
+  const disabled = await openPage('/?disabled');
+  const turnBrowser = on => studio.evaluate(async on => (await fetch('/api/plugins/browser', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on }),
+  })).status, on);
+  const placeAgain = () => studio.evaluate(bounds => globalThis.openfilmNative.browser.place(bounds), room);
+  assert.equal(await turnBrowser(false), 200);
+  await until('the disabled browser to close', () => disabled.isClosed());
+  await placeAgain();
+  assert.deepEqual((await state()).tabs, []);
+  assert.equal(await turnBrowser(true), 200);
+  await placeAgain();
+  assert.equal((await state()).tabs.length, 1);
+  assert.equal((await tab()).address.text, '');
+  check('a delayed layout cannot reopen a disabled browser, and enabling it starts fresh');
+
+  // Inspect the native view when the old editor document is gone, before
+  // the new document has mounted any workbench or reported its layout.
+  const guest = await openPage('/?reload');
+  await until('the page before reloading Studio', async () => (await viewOf())?.visible);
+  await app.evaluate(({ BaseWindow }, [editorUrl, guestUrl]) => {
+    const views = BaseWindow.getAllWindows()[0].contentView.children;
+    const find = url => views.find(view => view.webContents?.getURL() === url);
+    const editor = find(editorUrl).webContents, page = find(guestUrl);
+    editor.once('did-navigate', () => { globalThis.coversReload = page.getVisible(); });
+  }, [studio.url(), guest.url()]);
+  await studio.reload({ waitUntil: 'domcontentloaded' });
+  assert.equal(await app.evaluate(() => globalThis.coversReload), false, 'web content must not outlive its toolbar on screen');
+  await studio.waitForSelector('[data-prompt-editor]');
+  if (!await bench.isVisible()) {
+    await studio.locator('[data-workbench-tabs] [data-add-workbench]').click();
+    await studio.locator('[data-mode-option="browser"]').click();
+  }
+  await field.waitFor();
+  await until('the web tab and its own address after reloading Studio', async () =>
+    (await viewOf())?.visible && await field.inputValue() === guest.url());
+  assert.equal(guest.isClosed(), false);
+  check('reloading Studio hides its old browser placement without closing the tab');
+
   assert.deepEqual(errors, []);
   console.log(`\n${passed.length} checks passed. Pictures and data: ${dir}`);
 } finally {

@@ -5,8 +5,8 @@
  *
  * Written when a release is made (the release pull request), in place of the release before's: the
  * changesets say everything that changed, for the changelog; these say every change a person would notice, in their
- * words, one line each (at most 24). A version without them fails the tests (whats-new.test.ts), so that pull request
- * cannot be merged until they are written.
+ * words, one entry each (at most 24). Give each a short title and an icon name from marks.ts when useful.
+ * A version without notes fails the tests (whats-new.test.ts).
  *
  * After an update they appear once (Studio's prefs keep `seenVersion`). A new install shows none: there is nothing it
  * was updated from.
@@ -14,501 +14,651 @@
 import type { Language } from '@/i18n';
 
 export type NoteKind = 'new' | 'improved' | 'fixed';
-export interface ReleaseNote { kind: NoteKind; text: string }
+export interface ReleaseNote { kind: NoteKind; icon?: string; title?: string; text: string }
 export interface ReleaseNotes { version: string; date: string; notes: Record<Language, ReleaseNote[]> }
 
 export const RELEASE: ReleaseNotes = {
-  "version": "0.6.1",
-  "date": "2026-12-28",
+  "version": "1.0.0",
+  "date": "2027-01-01",
   "notes": {
     "en": [
       {
         "kind": "new",
-        "text": "Speak instead of typing: press the microphone in the composer. Settings → Services → Voice input can use a model on this computer instead."
+        "icon": "film",
+        "title": "Private screenings",
+        "text": "Choose a film on this computer and send it with a private link, a password too if you like. Nothing is published, and you can take the link back."
       },
       {
         "kind": "new",
-        "text": "While OpenFilm works, press Enter to add instructions or Option+Enter (Alt+Enter on Windows) to queue a request. The queue sits above the message box. With the box empty, repeat the shortcut to recall the last request."
+        "icon": "folder",
+        "title": "File packs in the Community",
+        "text": "Share photos, clips and sounds together, folders and all. Look through a pack before you save it."
       },
       {
         "kind": "new",
-        "text": "A clip can have several layers of color, each for a shape, the people in the picture or one color. The new color board sets color, saturation and exposure in one place."
+        "icon": "message",
+        "title": "Queue your next message",
+        "text": "While the agent is working, write what comes next and queue it. It goes out after the current reply, and you can take it back until then."
       },
       {
         "kind": "new",
-        "text": "AI video eraser can remove an object from a short, steady clip on this computer. Compare the result with the original before you apply it."
+        "icon": "sparkles",
+        "title": "AtomCode in Chat",
+        "text": "Chat can now work with AtomCode. Install it under Settings → Agents."
       },
       {
         "kind": "new",
-        "text": "Find and download models that run on this computer in Settings → Services → Local services, with the space and memory each one needs."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor and other agents can make a whole film in OpenFilm: see MCP and command line in Settings."
-      },
-      {
-        "kind": "new",
-        "text": "Events have a page of their own, with their prizes, the time left and past winners."
-      },
-      {
-        "kind": "new",
-        "text": "Say where else your film can be watched, with links to Douyin, RedNote, Bilibili, YouTube and more. Tags are now written with # in the description."
-      },
-      {
-        "kind": "new",
-        "text": "Computer Use is off by default. Once connected, it can operate the desktop app you name. Connected tools and browser forms run without a prompt."
-      },
-      {
-        "kind": "new",
-        "text": "On Windows, new experimental connectors work with Unreal Engine, Unity, Houdini, Godot and After Effects. You can also export editable XML for Premiere Pro and search CapCut’s cloud catalog for effects and fonts."
+        "icon": "sliders",
+        "title": "Apple hardware only",
+        "text": "On a Mac with Apple silicon, an export can be held to the computer’s own video hardware. Find it under Advanced."
       },
       {
         "kind": "improved",
-        "text": "On a Mac with Apple silicon, edited footage exports about two to eight times as fast, with its color, effects and transitions."
+        "icon": "globe",
+        "title": "A tidier Browser",
+        "text": "Web pages stay out of the way when you switch to Cut or another project, and come back where you left them. Google sign-in is in the toolbar menu."
       },
       {
         "kind": "improved",
-        "text": "OpenFilm’s built-in agent runs commands as you without asking each time. You can still answer questions and review charges before generating a paid video."
+        "icon": "captions",
+        "title": "Closer timing in Chinese and Japanese",
+        "text": "Captions and word-by-word cuts follow where each word was heard."
       },
       {
         "kind": "improved",
-        "text": "If an external agent makes no progress for 5 minutes, OpenFilm alerts you. The turn stops after 15 minutes of inactivity unless you choose “Keep waiting”."
+        "icon": "film",
+        "title": "Faster animated graphics on Windows",
+        "text": "Films with moving SVG graphics export faster, over video too."
       },
       {
         "kind": "improved",
-        "text": "Chat shows one timeline at a time, with a switch under the film. Export there opens the full export window."
+        "icon": "image",
+        "title": "Press Space to look",
+        "text": "In Assets, press Space on a file to see it large."
       },
       {
         "kind": "improved",
-        "text": "Everything in Assets is kept in one folder and renamed right where its name stands, and a file’s details are easier to read."
+        "icon": "star",
+        "title": "Contests show their dates",
+        "text": "See when entries close, when judging ends and when results come out. Entries are shown once the results are published."
       },
       {
         "kind": "improved",
-        "text": "A film’s page in the Community keeps the film on the left, and its maker and the comments on the right."
-      },
-      {
-        "kind": "improved",
-        "text": "Files brought in together are placed by the numbers in their names, 2 before 10."
-      },
-      {
-        "kind": "improved",
-        "text": "When a chat reaches the model’s video limit, Continue carries the task into a new chat."
-      },
-      {
-        "kind": "improved",
-        "text": "With your own service, a picture or video it has accepted is not paid for twice when the download or the saving fails."
+        "icon": "film",
+        "title": "Festival films up to 4 GB",
+        "text": "Entries and private screenings take videos up to 4 GB, the same as films in the Community."
       },
       {
         "kind": "fixed",
-        "text": "On Windows, a canvas, markers or Assets no longer lose what they had when another program holds their file for a moment."
+        "icon": "music",
+        "title": "Your own sounds and music",
+        "text": "Files you bring into Assets show up at once, even offline. You can drop audio or whole folders in."
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm no longer asks you to install ffmpeg when its own is only slow to start, as on Windows after an update."
+        "icon": "captions",
+        "title": "Publishing with your own fonts",
+        "text": "A title set in a font only your computer has no longer stops a film from being published. Another font stands in where it is missing."
       },
       {
         "kind": "fixed",
-        "text": "Trimming, moving or deleting a shot next to a cross dissolve keeps the shots around it together."
+        "icon": "clock",
+        "title": "Projects that open slowly",
+        "text": "OpenFilm waits for a slow project instead of asking you again and again to skip the preview."
       },
       {
         "kind": "fixed",
-        "text": "Films no longer stay blank when OpenFilm was updated while it was open."
+        "icon": "user",
+        "title": "Cutouts in Jianying and CapCut drafts",
+        "text": "A person cut out of a moving shot now exports to a draft, and as a single clip."
       },
       {
         "kind": "fixed",
-        "text": "A film that opens on black no longer goes out with a black cover."
+        "icon": "sun",
+        "title": "HDR footage with effects",
+        "text": "HDR clips and stills no longer turn too bright when you retouch a face or add an effect."
+      },
+      {
+        "kind": "fixed",
+        "icon": "captions",
+        "title": "Captions that match the export",
+        "text": "Export part of a film and its sound and subtitle file fit it exactly. If a caption file is missing, you are told before it starts."
+      },
+      {
+        "kind": "fixed",
+        "icon": "layers",
+        "title": "Compound clips stay in step",
+        "text": "Copies of a compound clip keep each picture with its own sound when you break them apart."
+      },
+      {
+        "kind": "fixed",
+        "icon": "tag",
+        "title": "Settings and tags are kept",
+        "text": "Your settings, presets, tags and collections stay safe when a file is damaged or two windows save at once."
+      },
+      {
+        "kind": "fixed",
+        "icon": "image",
+        "title": "Community covers",
+        "text": "Posters that came down half finished or green repair themselves."
+      },
+      {
+        "kind": "fixed",
+        "icon": "link",
+        "title": "Jimeng sign-in",
+        "text": "The Jimeng connector signs in again. If you connected it before, reconnect it once."
       }
     ],
     "zh-CN": [
       {
         "kind": "new",
-        "text": "说话代替打字：按下输入框里的麦克风就行。也可以在「设置 → 服务商 → 语音输入」里换成装在本机的模型。"
+        "icon": "film",
+        "title": "私人放映",
+        "text": "选一部电脑里的影片，就能生成一条放映链接发给家人朋友，还可以加密码。影片不会公开，链接随时能收回。"
       },
       {
         "kind": "new",
-        "text": "任务进行中，回车可补充要求，Option + 回车（Windows 用 Alt + 回车）可排队。队列按顺序显示在输入框上方。输入框为空时，按同一快捷键撤回最后一条。"
+        "icon": "folder",
+        "title": "社区文件包",
+        "text": "图片、视频和音频可以打包分享，分好的文件夹也会保留。别人的文件包可以先看再保存。"
       },
       {
         "kind": "new",
-        "text": "一个片段可以叠加多层调色，每层只作用于一个形状、画面里的人或某一种颜色。新增颜色板，色彩、饱和度和曝光在一处调。"
+        "icon": "message",
+        "title": "排队发送下一条",
+        "text": "智能体还在干活时，可以先把下一句写好排队，等这次回复结束再发出去，发出前能撤回。"
       },
       {
         "kind": "new",
-        "text": "「AI 视频消除」可以在本机从一段较短、画面平稳的视频里去掉物体，先和原片对比，满意再用。"
+        "icon": "sparkles",
+        "title": "对话支持 AtomCode",
+        "text": "对话里可以选用 AtomCode 了，在设置的智能体页面安装。"
       },
       {
         "kind": "new",
-        "text": "在「设置 → 服务商 → 本地服务」里查找和下载能在本机运行的模型，每个需要多少空间和内存都写清楚了。"
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code、Codex、Cursor 等其他智能体也能在 OpenFilm 里做完一整部片子：见设置里的「MCP 和命令行」。"
-      },
-      {
-        "kind": "new",
-        "text": "「活动」有了自己的页面：奖项、剩余时间和往期获奖者都在这里。"
-      },
-      {
-        "kind": "new",
-        "text": "分享到社区的影片可以附上抖音、小红书、B 站、YouTube 等平台的链接。标签直接在简介里用 # 写。"
-      },
-      {
-        "kind": "new",
-        "text": "「电脑操作」默认关闭，连接后可操作你指定的桌面应用。使用已连接的工具和提交网页表单时不再逐次弹窗。"
-      },
-      {
-        "kind": "new",
-        "text": "在 Windows 上，新增 Unreal Engine、Unity、Houdini、Godot 和 After Effects 的连接器（试验功能）。还可以为 Premiere Pro 导出可编辑的 XML 时间线，在 CapCut 云端搜索特效和字体。"
+        "icon": "sliders",
+        "title": "仅苹果硬件导出",
+        "text": "M 系列芯片的 Mac 可以指定只用苹果硬件编码，选项在导出的高级设置里。"
       },
       {
         "kind": "improved",
-        "text": "在 Apple 芯片的 Mac 上，实拍素材剪成的片子导出快了约 2 到 8 倍，带调色、特效和转场的也一样。"
+        "icon": "globe",
+        "title": "浏览器更干净",
+        "text": "切到剪辑或其他项目时，网页会一起收起，回来还在原来的位置。工具栏菜单里可以登录 Google。"
       },
       {
         "kind": "improved",
-        "text": "内置智能体以你的身份运行命令，不再逐条弹窗。需要你做选择时会提问，付费生成视频前仍需你确认。"
+        "icon": "captions",
+        "title": "中文字幕对得更准",
+        "text": "中文和日文的逐字字幕、按字剪辑，都会跟着每个字实际说出的时间走。"
       },
       {
         "kind": "improved",
-        "text": "外部智能体连续 5 分钟没有进展时，OpenFilm 会提醒你。如果没有选择「继续等待」，连续 15 分钟没有进展时会自动停止本轮对话。"
+        "icon": "film",
+        "title": "Windows 导出动画图形更快",
+        "text": "带 SVG 动画图形的影片导出更快，叠在视频上也一样。"
       },
       {
         "kind": "improved",
-        "text": "Chat 里一次只显示一条时间线，在影片下方切换。那里的「导出」会打开完整的导出窗口。"
+        "icon": "image",
+        "title": "按空格看大图",
+        "text": "在资产里选中文件，按一下空格就能放大预览。"
       },
       {
         "kind": "improved",
-        "text": "「资产」里的东西都放在同一个文件夹里，名字在原处就能改，文件详情也重新排过，更好读。"
+        "icon": "star",
+        "title": "活动日程更清楚",
+        "text": "活动页会写明截稿、评审和公布结果的时间，参赛作品在结果公布后展示。"
       },
       {
         "kind": "improved",
-        "text": "社区的影片页分成左右两边：左边看片，右边是作者和评论。"
-      },
-      {
-        "kind": "improved",
-        "text": "一起导入的多个文件按名字里的数字排好，2 在 10 前面。"
-      },
-      {
-        "kind": "improved",
-        "text": "对话里的视频数量到了模型上限时，点「继续」可以带着任务和进度换到新对话里接着做。"
-      },
-      {
-        "kind": "improved",
-        "text": "用自己的服务生成时，任务已被接受但下载或保存失败，重试会取回原来的结果，不会再付一次钱。"
+        "icon": "film",
+        "title": "活动影片放宽到 4 GB",
+        "text": "活动投稿和私人放映的视频最大可到 4 GB，和社区影片一样。"
       },
       {
         "kind": "fixed",
-        "text": "在 Windows 上，画布、标记或「资产」的文件被其他程序短暂占用时，不会再丢失原来的内容。"
+        "icon": "music",
+        "title": "导入的音效和音乐都能看到了",
+        "text": "导入资产的音效和音乐会马上显示，没联网也一样。音频文件和整个文件夹都可以直接拖进去。"
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm 自带的 ffmpeg 只是启动慢时（比如 Windows 上刚更新完），不会再让你去安装 ffmpeg。"
+        "icon": "captions",
+        "title": "用了本机字体也能发布",
+        "text": "影片用了只装在你电脑上的字体，不会再发布失败。别人的电脑没有这款字体时，会换成备用字体显示。"
       },
       {
         "kind": "fixed",
-        "text": "修剪、移动或删除叠化旁边的镜头时，相邻的镜头不会再散开。"
+        "icon": "clock",
+        "title": "打开慢的项目不再反复弹窗",
+        "text": "项目加载较慢时会耐心等它打开，不再一遍遍提示跳过预览。"
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm 开着时完成更新，影片不会再变成空白、要重启才恢复。"
+        "icon": "user",
+        "title": "抠像能导出剪映草稿了",
+        "text": "做过抠像跟踪的视频，导出剪映、CapCut 草稿或单个片段时不再失败，原来的项目直接重新导出即可。"
       },
       {
         "kind": "fixed",
-        "text": "开头是黑场的影片，发布时封面不会再是黑的。"
+        "icon": "sun",
+        "title": "HDR 加效果不再过曝",
+        "text": "HDR 视频和图片加美颜或其他效果时，不会再变得过亮。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "captions",
+        "title": "导出片段时字幕对得上",
+        "text": "只导出一段时，声音和字幕文件会和画面对齐。字幕文件找不到时，开始导出前就会告诉你。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "layers",
+        "title": "拆开复合片段不再串声音",
+        "text": "复制过的复合片段拆开后，每个画面还是连着自己的声音。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "tag",
+        "title": "设置和标签不再丢",
+        "text": "文件损坏，或两个窗口同时保存时，你的设置、预设、标签和收藏都会保住。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "image",
+        "title": "社区封面自动修好",
+        "text": "没下载完整、显示成绿色的封面会自动恢复。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "link",
+        "title": "即梦可以登录了",
+        "text": "即梦连接器恢复登录。之前连接过的，请重新连接一次。"
       }
     ],
     "ja": [
       {
         "kind": "new",
-        "text": "入力欄のマイクを押せば、話すだけで入力できます。「設定 → サービス → 音声入力」で、このコンピューター上のモデルにも切り替えられます。"
+        "icon": "film",
+        "title": "プライベート上映",
+        "text": "このパソコンの作品を選ぶと、非公開の上映リンクを送れます。パスワードも付けられ、リンクはいつでも取り消せます。"
       },
       {
         "kind": "new",
-        "text": "作業中は Enter で指示を追加し、Option+Enter（Windows は Alt+Enter）で次の依頼を予約できます。入力欄の上に順番が表示されます。入力欄が空のときに同じキーを押すと、最後の依頼を取り戻せます。"
+        "icon": "folder",
+        "title": "コミュニティのファイルパック",
+        "text": "写真、動画、音声をフォルダごとまとめて共有できます。保存する前に中身も見られます。"
       },
       {
         "kind": "new",
-        "text": "1 つのクリップに色のレイヤーを重ね、図形の中、映っている人、特定の色だけに効かせられます。新しいボードでは、色、彩度、露出をまとめて調整できます。"
+        "icon": "message",
+        "title": "次のメッセージを予約",
+        "text": "エージェントの作業中に次の指示を書いて送信予約できます。今の返信が終わると送られ、それまでは取り消せます。"
       },
       {
         "kind": "new",
-        "text": "「AI動画消しゴム」で、短く手ぶれの少ない動画から、このコンピューター上で物を消せます。元の映像と見比べてから適用できます。"
+        "icon": "sparkles",
+        "title": "チャットで AtomCode",
+        "text": "チャットで AtomCode を使えます。設定のエージェントからインストールできます。"
       },
       {
         "kind": "new",
-        "text": "「設定 → サービス → ローカルサービス」で、このコンピューターで動くモデルを探してダウンロードできます。必要な容量とメモリもわかります。"
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code、Codex、Cursor など、ほかのエージェントからも OpenFilm で動画を最後まで作れます。設定の「MCP とコマンドライン」をご覧ください。"
-      },
-      {
-        "kind": "new",
-        "text": "イベントの専用ページができました。賞、残り時間、これまでの受賞者を見られます。"
-      },
-      {
-        "kind": "new",
-        "text": "コミュニティの動画に、Douyin、RedNote、Bilibili、YouTube などのリンクを添えられます。タグは説明文に # で書きます。"
-      },
-      {
-        "kind": "new",
-        "text": "「コンピューター操作」は初期状態ではオフです。接続すると指定したアプリを操作できます。接続済みツールの使用やウェブフォームの送信で毎回の確認はありません。"
-      },
-      {
-        "kind": "new",
-        "text": "Windows で、Unreal Engine、Unity、Houdini、Godot、After Effects と連携できるようになりました（試験機能）。Premiere Pro 用の編集可能な XML タイムラインを書き出したり、CapCut のクラウドでエフェクトやフォントを検索したりできます。"
+        "icon": "sliders",
+        "title": "Apple ハードウェアのみで書き出し",
+        "text": "Apple シリコンの Mac では、書き出しを Apple ハードウェアだけに限定できます。詳細設定から選べます。"
       },
       {
         "kind": "improved",
-        "text": "Apple シリコン搭載の Mac で、撮影素材を編集した動画の書き出しが約 2〜8 倍速くなりました。カラー、エフェクト、トランジション付きでも同様です。"
+        "icon": "globe",
+        "title": "ブラウザがすっきり",
+        "text": "カットや別のプロジェクトに移ると Web ページも隠れ、戻ると元の場所から続けられます。Google へのログインはツールバーのメニューから。"
       },
       {
         "kind": "improved",
-        "text": "内蔵エージェントは毎回確認せずにあなたの権限でコマンドを実行します。選択が必要なときは質問し、有料の動画生成前には確認を求めます。"
+        "icon": "captions",
+        "title": "日本語と中国語の字幕がより正確に",
+        "text": "字幕も単語ごとのカットも、実際に話された位置に合います。"
       },
       {
         "kind": "improved",
-        "text": "外部エージェントに 5 分間進展がないと、OpenFilm が通知します。「待ち続ける」を選ばない限り、進展がないまま 15 分経つとそのターンは自動的に停止します。"
+        "icon": "film",
+        "title": "Windows でアニメーション図形の書き出しが高速に",
+        "text": "動く SVG を使った作品を、動画に重ねた場合も速く書き出せます。"
       },
       {
         "kind": "improved",
-        "text": "Chat ではタイムラインを 1 つずつ表示し、動画の下で切り替えます。書き出しは、設定を選べるウィンドウが開きます。"
+        "icon": "image",
+        "title": "スペースキーで確認",
+        "text": "アセットでファイルを選び、スペースキーを押すと大きく表示されます。"
       },
       {
         "kind": "improved",
-        "text": "「アセット」の中身が 1 つのフォルダーにまとまりました。名前はその場で変更でき、ファイルの詳細も見やすくなりました。"
+        "icon": "star",
+        "title": "コンテストの日程を表示",
+        "text": "応募の締め切り、審査、結果発表の日時が分かります。応募作品は結果発表後に公開されます。"
       },
       {
         "kind": "improved",
-        "text": "コミュニティの動画ページは、左に動画、右に作者とコメントという並びになりました。"
-      },
-      {
-        "kind": "improved",
-        "text": "まとめて読み込んだファイルは、名前の数字の順に並びます（2 は 10 の前）。"
-      },
-      {
-        "kind": "improved",
-        "text": "チャットがモデルの動画数の上限に達しても、「続ける」で作業を新しいチャットに引き継げます。"
-      },
-      {
-        "kind": "improved",
-        "text": "自分のサービスで受け付け済みの画像や動画は、ダウンロードや保存に失敗しても、二重に課金されません。"
+        "icon": "film",
+        "title": "フェスティバルの動画は 4 GB まで",
+        "text": "応募作品とプライベート上映の動画は、コミュニティの作品と同じ 4 GB まで送れます。"
       },
       {
         "kind": "fixed",
-        "text": "Windows で、ほかのプログラムが一時的にファイルを使っていても、キャンバス、マーカー、アセットの内容が失われなくなりました。"
+        "icon": "music",
+        "title": "読み込んだ効果音と音楽",
+        "text": "アセットに読み込んだ音は、オフラインでもすぐに表示されます。音声ファイルやフォルダごとのドロップもできます。"
       },
       {
         "kind": "fixed",
-        "text": "内蔵の ffmpeg の起動が遅いだけのとき（Windows での更新直後など）に、インストールを求めなくなりました。"
+        "icon": "captions",
+        "title": "手元のフォントを使った作品の公開",
+        "text": "自分のパソコンにしかないフォントを使っても、公開に失敗しなくなりました。フォントがない環境では代わりのフォントで表示します。"
       },
       {
         "kind": "fixed",
-        "text": "クロスディゾルブの隣のカットをトリム、移動、削除しても、前後のカットがずれなくなりました。"
+        "icon": "clock",
+        "title": "開くのに時間がかかるプロジェクト",
+        "text": "読み込みが遅いプロジェクトは開くまで待ちます。プレビューを省くか何度も聞かれなくなりました。"
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm を開いたまま更新しても、動画が表示されなくなることはなくなりました。"
+        "icon": "user",
+        "title": "切り抜きを剪映と CapCut の下書きへ",
+        "text": "動きを追って切り抜いた映像も、下書きや単独クリップとして書き出せます。"
       },
       {
         "kind": "fixed",
-        "text": "冒頭が黒い動画を公開しても、カバーが真っ黒にならなくなりました。"
+        "icon": "sun",
+        "title": "エフェクト付きの HDR",
+        "text": "HDR の映像や写真に美肌などのエフェクトをかけても、明るくなりすぎません。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "captions",
+        "title": "書き出しに合う字幕",
+        "text": "一部だけ書き出しても、音声と字幕ファイルがぴったり合います。字幕ファイルがない場合は開始前にお知らせします。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "layers",
+        "title": "複合クリップの音がずれない",
+        "text": "複製した複合クリップを分解しても、映像とその音声の組み合わせが保たれます。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "tag",
+        "title": "設定とタグを守る",
+        "text": "ファイルが壊れたときや二つのウィンドウが同時に保存したときも、設定、プリセット、タグ、コレクションは残ります。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "image",
+        "title": "コミュニティのカバー",
+        "text": "途中で切れたり緑色になったりしたカバーは自動で直ります。"
+      },
+      {
+        "kind": "fixed",
+        "icon": "link",
+        "title": "即夢へのログイン",
+        "text": "即夢コネクタに再びログインできます。以前つないだ方は、一度つなぎ直してください。"
       }
     ],
     "ko": [
       {
         "kind": "new",
-        "text": "입력창의 마이크를 누르고 말로 입력하세요. 설정 → 서비스 → 음성 입력에서 이 컴퓨터에 설치한 모델로 바꿀 수도 있습니다."
+        "icon": "film",
+        "title": "비공개 상영",
+        "text": "이 컴퓨터의 영상을 골라 비공개 상영 링크로 보낼 수 있습니다. 비밀번호를 걸 수 있고, 링크는 언제든 취소할 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "작업 중 Enter로 지시를 추가하고 Option+Enter(Windows에서는 Alt+Enter)로 요청을 대기열에 넣으세요. 입력란 위에 순서대로 표시됩니다. 입력란이 비었을 때 같은 단축키를 누르면 마지막 요청을 다시 편집할 수 있습니다."
+        "icon": "folder",
+        "title": "커뮤니티 파일 팩",
+        "text": "사진, 영상, 소리를 폴더째 묶어 공유할 수 있습니다. 저장하기 전에 내용을 미리 볼 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "클립 하나에 색 레이어를 여러 개 쌓고, 도형 안이나 사람, 특정 색에만 적용할 수 있습니다. 새 보드에서는 색, 채도, 노출을 한곳에서 조절합니다."
+        "icon": "message",
+        "title": "다음 메시지 대기열에 넣기",
+        "text": "에이전트가 작업하는 동안 다음 메시지를 대기열에 넣을 수 있습니다. 현재 답변이 끝나면 전송되며, 그 전에는 취소할 수 있습니다."
       },
       {
         "kind": "new",
-        "text": "‘AI 동영상 지우개’로 짧고 흔들림이 적은 영상에서 이 컴퓨터만으로 물체를 지울 수 있습니다. 원본과 비교한 뒤 적용하세요."
+        "icon": "sparkles",
+        "title": "채팅에서 AtomCode",
+        "text": "이제 채팅에서 AtomCode를 사용할 수 있습니다. 설정의 에이전트에서 설치하세요."
       },
       {
         "kind": "new",
-        "text": "설정 → 서비스 → 로컬 서비스에서 이 컴퓨터에서 실행되는 모델을 찾아 내려받으세요. 필요한 저장 공간과 메모리도 표시됩니다."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor 같은 다른 에이전트로도 OpenFilm에서 영상 한 편을 끝까지 만들 수 있습니다. 설정의 ‘MCP와 명령줄’을 확인하세요."
-      },
-      {
-        "kind": "new",
-        "text": "이벤트 전용 페이지가 생겼습니다. 상, 남은 시간, 지난 수상자를 볼 수 있습니다."
-      },
-      {
-        "kind": "new",
-        "text": "커뮤니티에 올린 영상에 Douyin, RedNote, Bilibili, YouTube 등의 링크를 달 수 있습니다. 태그는 설명에 #으로 적습니다."
-      },
-      {
-        "kind": "new",
-        "text": "컴퓨터 조작은 기본적으로 꺼져 있습니다. 연결하면 지정한 데스크톱 앱을 조작할 수 있습니다. 연결된 도구 사용이나 웹 양식 제출 시 매번 확인하지 않습니다."
-      },
-      {
-        "kind": "new",
-        "text": "Windows에서 Unreal Engine, Unity, Houdini, Godot, After Effects와 연결할 수 있습니다(실험 기능). Premiere Pro용 편집 가능한 XML 타임라인을 내보내고 CapCut 클라우드에서 효과와 글꼴을 검색할 수도 있습니다."
+        "icon": "sliders",
+        "title": "Apple 하드웨어만으로 내보내기",
+        "text": "Apple 칩 Mac에서는 Apple 하드웨어만 사용해 내보낼 수 있습니다. 고급 설정에서 선택하세요."
       },
       {
         "kind": "improved",
-        "text": "Apple 실리콘 Mac에서 촬영본을 편집한 영상을 약 2~8배 빠르게 내보냅니다. 색 보정, 효과, 전환이 있어도 마찬가지입니다."
+        "icon": "globe",
+        "title": "더 깔끔해진 브라우저",
+        "text": "컷이나 다른 프로젝트로 이동하면 웹페이지도 함께 숨겨지고, 돌아오면 보던 곳에서 이어집니다. Google 로그인은 도구 막대 메뉴에 있습니다."
       },
       {
         "kind": "improved",
-        "text": "내장 에이전트는 매번 묻지 않고 사용자 권한으로 명령을 실행합니다. 선택이 필요하면 질문하고 유료 동영상을 생성하기 전에 확인을 요청합니다."
+        "icon": "captions",
+        "title": "중국어·일본어 자막 타이밍 개선",
+        "text": "자막과 단어별 컷이 실제로 말한 시점에 맞습니다."
       },
       {
         "kind": "improved",
-        "text": "외부 에이전트가 5분 동안 작업을 진행하지 않으면 OpenFilm이 알려 줍니다. ‘계속 기다리기’를 선택하지 않으면 진행이 없는 시간이 15분에 이르렀을 때 이번 요청이 자동으로 중지됩니다."
+        "icon": "film",
+        "title": "Windows에서 더 빠른 애니메이션 그래픽",
+        "text": "움직이는 SVG 그래픽이 있는 영상을 더 빠르게 내보냅니다. 영상 위에 겹친 경우도 마찬가지입니다."
       },
       {
         "kind": "improved",
-        "text": "Chat은 타임라인을 한 번에 하나씩 보여 주며, 영상 아래에서 바꿀 수 있습니다. 내보내기를 누르면 전체 내보내기 창이 열립니다."
+        "icon": "image",
+        "title": "스페이스 키로 크게 보기",
+        "text": "에셋에서 파일을 선택하고 스페이스 키를 누르면 크게 볼 수 있습니다."
       },
       {
         "kind": "improved",
-        "text": "에셋의 모든 항목이 폴더 하나에 모이고, 이름은 그 자리에서 바로 바꿀 수 있으며, 파일 정보도 보기 쉬워졌습니다."
+        "icon": "star",
+        "title": "공모전 일정 표시",
+        "text": "접수 마감, 심사, 결과 발표 일정을 볼 수 있습니다. 출품작은 결과 발표 후에 공개됩니다."
       },
       {
         "kind": "improved",
-        "text": "커뮤니티의 영상 페이지는 왼쪽에 영상, 오른쪽에 만든 사람과 댓글을 보여 줍니다."
-      },
-      {
-        "kind": "improved",
-        "text": "함께 가져온 파일은 이름의 숫자 순서대로 놓입니다. 2가 10보다 앞에 옵니다."
-      },
-      {
-        "kind": "improved",
-        "text": "대화가 모델의 영상 개수 한도에 이르면, 계속을 눌러 새 대화에서 작업을 이어 갈 수 있습니다."
-      },
-      {
-        "kind": "improved",
-        "text": "내 서비스가 이미 접수한 이미지나 영상은 다운로드나 저장에 실패해도 비용이 두 번 청구되지 않습니다."
+        "icon": "film",
+        "title": "페스티벌 영상은 4 GB까지",
+        "text": "출품작과 비공개 상영 영상도 커뮤니티 작품과 똑같이 4 GB까지 보낼 수 있어요."
       },
       {
         "kind": "fixed",
-        "text": "Windows에서 다른 프로그램이 파일을 잠시 사용 중이어도 캔버스, 마커, 에셋의 내용이 사라지지 않습니다."
+        "icon": "music",
+        "title": "가져온 효과음과 음악",
+        "text": "에셋에 가져온 소리는 오프라인에서도 바로 보여요. 오디오 파일이나 폴더를 통째로 끌어다 놓아도 돼요."
       },
       {
         "kind": "fixed",
-        "text": "내장 ffmpeg가 느리게 시작될 뿐인데(예: Windows에서 업데이트 직후) ffmpeg를 설치하라고 하지 않습니다."
+        "icon": "captions",
+        "title": "내 컴퓨터 글꼴을 쓴 영상 게시",
+        "text": "내 컴퓨터에만 있는 글꼴을 써도 게시가 실패하지 않아요. 글꼴이 없는 곳에서는 대체 글꼴로 보여요."
       },
       {
         "kind": "fixed",
-        "text": "크로스 디졸브 옆의 컷을 자르거나 옮기거나 지워도 주변 컷이 흐트러지지 않습니다."
+        "icon": "clock",
+        "title": "여는 데 오래 걸리는 프로젝트",
+        "text": "불러오기가 느린 프로젝트는 열릴 때까지 기다립니다. 미리보기를 건너뛸지 반복해서 묻지 않습니다."
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm을 켜 둔 채 업데이트해도 영상이 빈 화면으로 남지 않습니다."
+        "icon": "user",
+        "title": "Jianying·CapCut 초안의 배경 제거",
+        "text": "움직임을 추적해 배경을 제거한 영상도 초안이나 단일 클립으로 내보낼 수 있습니다."
       },
       {
         "kind": "fixed",
-        "text": "검은 화면으로 시작하는 영상을 게시해도 커버가 검게 나오지 않습니다."
+        "icon": "sun",
+        "title": "효과를 적용한 HDR",
+        "text": "HDR 영상과 사진에 얼굴 보정이나 효과를 적용해도 지나치게 밝아지지 않습니다."
+      },
+      {
+        "kind": "fixed",
+        "icon": "captions",
+        "title": "내보낸 구간에 맞는 자막",
+        "text": "일부만 내보내도 소리와 자막 파일이 정확히 맞습니다. 자막 파일이 없으면 시작하기 전에 알려 드립니다."
+      },
+      {
+        "kind": "fixed",
+        "icon": "layers",
+        "title": "복합 클립의 소리 연결 유지",
+        "text": "복사한 복합 클립을 분리해도 각 영상이 자기 소리와 연결된 상태로 남습니다."
+      },
+      {
+        "kind": "fixed",
+        "icon": "tag",
+        "title": "설정과 태그 보호",
+        "text": "파일이 손상되거나 두 창이 동시에 저장해도 설정, 프리셋, 태그, 모음이 유지됩니다."
+      },
+      {
+        "kind": "fixed",
+        "icon": "image",
+        "title": "커뮤니티 표지",
+        "text": "다운로드가 중단되었거나 초록색으로 보이던 표지가 자동으로 복구됩니다."
+      },
+      {
+        "kind": "fixed",
+        "icon": "link",
+        "title": "Jimeng 로그인",
+        "text": "Jimeng 커넥터에 다시 로그인할 수 있습니다. 이전에 연결했다면 한 번 다시 연결하세요."
       }
     ],
     "es": [
       {
         "kind": "new",
-        "text": "Habla en vez de escribir: pulsa el micrófono del cuadro de mensaje. En Ajustes → Servicios → Entrada por voz puedes usar un modelo de este ordenador."
+        "icon": "film",
+        "title": "Proyecciones privadas",
+        "text": "Elige un vídeo de este ordenador y envíalo con un enlace privado, con contraseña si quieres. No se publica y puedes retirar el enlace."
       },
       {
         "kind": "new",
-        "text": "Mientras trabaja OpenFilm, pulsa Intro para añadir instrucciones u Opción+Intro (Alt+Intro en Windows) para poner una petición en la cola que aparece sobre el cuadro de texto. Con el cuadro vacío, repite el atajo para recuperar la última petición."
+        "icon": "folder",
+        "title": "Paquetes de archivos en la comunidad",
+        "text": "Comparte fotos, clips y sonidos juntos, con sus carpetas. Puedes ver un paquete antes de guardarlo."
       },
       {
         "kind": "new",
-        "text": "Un clip puede tener varias capas de color, cada una para una forma, las personas de la imagen o un solo color. El nuevo tablero reúne color, saturación y exposición."
+        "icon": "message",
+        "title": "Deja en cola el siguiente mensaje",
+        "text": "Mientras el agente trabaja, escribe lo siguiente y ponlo en cola. Se envía al acabar la respuesta y hasta entonces puedes recuperarlo."
       },
       {
         "kind": "new",
-        "text": "El borrador de vídeo con IA quita un objeto de un clip corto y estable en este ordenador. Compara el resultado con el original antes de aplicarlo."
+        "icon": "sparkles",
+        "title": "AtomCode en el chat",
+        "text": "El chat ya funciona con AtomCode. Instálalo en los ajustes de agentes."
       },
       {
         "kind": "new",
-        "text": "En Ajustes → Servicios → Servicios locales puedes buscar y descargar modelos que funcionan en este ordenador, con el espacio y la memoria que necesitan."
-      },
-      {
-        "kind": "new",
-        "text": "Claude Code, Codex, Cursor y otros agentes pueden hacer una película entera en OpenFilm: mira MCP y línea de comandos en Ajustes."
-      },
-      {
-        "kind": "new",
-        "text": "Los eventos tienen su propia página, con los premios, el tiempo que queda y los ganadores anteriores."
-      },
-      {
-        "kind": "new",
-        "text": "Indica dónde más se puede ver tu película, con enlaces a Douyin, RedNote, Bilibili, YouTube y otros. Las etiquetas se escriben con # en la descripción."
-      },
-      {
-        "kind": "new",
-        "text": "El control del ordenador viene desactivado. Al conectarlo, puede manejar la aplicación que indiques. Los agentes pueden usar las herramientas conectadas y enviar formularios web sin pedir permiso cada vez."
-      },
-      {
-        "kind": "new",
-        "text": "En Windows, nuevos conectores experimentales funcionan con Unreal Engine, Unity, Houdini, Godot y After Effects. También puedes exportar secuencias XML editables para Premiere Pro y buscar efectos y fuentes en la nube de CapCut."
+        "icon": "sliders",
+        "title": "Solo hardware de Apple",
+        "text": "En un Mac con chip de Apple, puedes exportar solo con el hardware de Apple. Está en los ajustes avanzados."
       },
       {
         "kind": "improved",
-        "text": "En un Mac con chip de Apple, el metraje editado se exporta entre dos y ocho veces más rápido, con su color, efectos y transiciones."
+        "icon": "globe",
+        "title": "Un navegador más ordenado",
+        "text": "Al pasar a Cut o a otro proyecto, las páginas se ocultan y luego vuelven donde estaban. El acceso a Google está en el menú de la barra."
       },
       {
         "kind": "improved",
-        "text": "El agente integrado de OpenFilm ejecuta comandos con tus permisos sin pedir confirmación cada vez. Te pregunta cuando necesita una decisión y pide tu aprobación antes de generar un vídeo de pago."
+        "icon": "captions",
+        "title": "Mejor sincronía en chino y japonés",
+        "text": "Los subtítulos y los cortes por palabra siguen el momento en que se dijo cada una."
       },
       {
         "kind": "improved",
-        "text": "Si un agente externo no avanza durante 5 minutos, OpenFilm te avisa. El turno se detiene tras 15 minutos de inactividad, salvo que elijas «Seguir esperando»."
+        "icon": "film",
+        "title": "Gráficos animados más rápidos en Windows",
+        "text": "Los vídeos con gráficos SVG en movimiento se exportan antes, también sobre vídeo."
       },
       {
         "kind": "improved",
-        "text": "Chat muestra una línea de tiempo cada vez, con un selector bajo la película. Exportar abre allí la ventana de exportación completa."
+        "icon": "image",
+        "title": "Pulsa Espacio para ver",
+        "text": "En Recursos, elige un archivo y pulsa Espacio para verlo en grande."
       },
       {
         "kind": "improved",
-        "text": "Todo lo de Recursos está en una sola carpeta y se renombra donde aparece su nombre. Los detalles de cada archivo se leen mejor."
+        "icon": "star",
+        "title": "Los concursos muestran sus fechas",
+        "text": "Consulta el cierre, la evaluación y los resultados. Las obras se muestran cuando se publican los resultados."
       },
       {
         "kind": "improved",
-        "text": "La página de una película en la Comunidad deja la película a la izquierda, y a su autor y los comentarios a la derecha."
-      },
-      {
-        "kind": "improved",
-        "text": "Los archivos que se importan juntos se colocan por el número de su nombre: el 2 antes que el 10."
-      },
-      {
-        "kind": "improved",
-        "text": "Cuando un chat llega al límite de vídeos del modelo, Continuar lleva la tarea a un chat nuevo."
-      },
-      {
-        "kind": "improved",
-        "text": "Con tu propio servicio, una imagen o un vídeo ya aceptado no se paga dos veces si falla la descarga o el guardado."
+        "icon": "film",
+        "title": "Películas del festival de hasta 4 GB",
+        "text": "Las participaciones y las proyecciones privadas admiten vídeos de hasta 4 GB, igual que las películas de la Comunidad."
       },
       {
         "kind": "fixed",
-        "text": "En Windows, un lienzo, los marcadores o Recursos ya no pierden su contenido cuando otro programa ocupa su archivo un momento."
+        "icon": "music",
+        "title": "Tus propios sonidos y música",
+        "text": "Los archivos que traes a Recursos aparecen al momento, también sin conexión. Puedes soltar audio o carpetas enteras."
       },
       {
         "kind": "fixed",
-        "text": "OpenFilm ya no pide instalar ffmpeg cuando el suyo solo tarda en arrancar, como en Windows tras una actualización."
+        "icon": "captions",
+        "title": "Publicar con tus propias fuentes",
+        "text": "Un título con una fuente que solo tiene tu ordenador ya no impide publicar la película. Donde falte, se usa otra fuente."
       },
       {
         "kind": "fixed",
-        "text": "Recortar, mover o borrar un plano junto a un fundido encadenado ya no separa los planos de al lado."
+        "icon": "clock",
+        "title": "Proyectos que tardan en abrir",
+        "text": "OpenFilm espera a que se abran, sin preguntarte una y otra vez si quieres omitir la vista previa."
       },
       {
         "kind": "fixed",
-        "text": "Las películas ya no se quedan en blanco si OpenFilm se actualiza mientras está abierto."
+        "icon": "user",
+        "title": "Recortes en borradores de Jianying y CapCut",
+        "text": "Una persona recortada de un plano en movimiento ya se exporta a un borrador o como clip suelto."
       },
       {
         "kind": "fixed",
-        "text": "Una película que empieza en negro ya no se publica con una portada negra."
+        "icon": "sun",
+        "title": "HDR con efectos",
+        "text": "Los clips y fotos HDR ya no quedan demasiado claros al retocar una cara o añadir un efecto."
+      },
+      {
+        "kind": "fixed",
+        "icon": "captions",
+        "title": "Subtítulos que encajan",
+        "text": "Al exportar una parte, el sonido y los subtítulos coinciden. Si falta un archivo de subtítulos, se avisa antes de empezar."
+      },
+      {
+        "kind": "fixed",
+        "icon": "layers",
+        "title": "Clips compuestos con su sonido",
+        "text": "Al separar copias de un clip compuesto, cada imagen conserva su propio sonido."
+      },
+      {
+        "kind": "fixed",
+        "icon": "tag",
+        "title": "Ajustes y etiquetas a salvo",
+        "text": "Tus ajustes, preajustes, etiquetas y colecciones se conservan aunque un archivo se dañe o dos ventanas guarden a la vez."
+      },
+      {
+        "kind": "fixed",
+        "icon": "image",
+        "title": "Portadas de la comunidad",
+        "text": "Las portadas incompletas o verdes se reparan solas."
+      },
+      {
+        "kind": "fixed",
+        "icon": "link",
+        "title": "Acceso a Jimeng",
+        "text": "El conector de Jimeng vuelve a iniciar sesión. Si ya lo tenías, conéctalo de nuevo una vez."
       }
     ]
   }

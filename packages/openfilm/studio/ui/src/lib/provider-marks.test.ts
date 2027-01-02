@@ -13,8 +13,14 @@ test('every provider has its mark', async () => {
   assert.deepEqual(missing, [], `no mark in studio/ui/src/lib/provider-marks.ts for: ${missing.join(', ')}`);
 });
 
-test('a mark is a 24 × 24 drawing, one path or its parts', () => {
+test('OpenFilm uses the shared single-color logo', () => {
+  assert.equal(MARKS.openfilm, 'BrandLogo');
+});
+
+test('other marks are 24 × 24 drawings, one path or their parts', () => {
   for (const [id, mark] of Object.entries(MARKS)) {
+    if (id === 'openfilm') continue;
+    assert.ok(typeof mark === 'object', id);
     assert.equal(mark.viewBox, '0 0 24 24', id);
     assert.ok(mark.parts?.length ? mark.parts.every((p) => /^[Mm]/.test(p.d)) : /^[Mm]/.test(mark.d), id);
   }

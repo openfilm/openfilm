@@ -540,7 +540,7 @@ test('a drag\'s frame with a page left out does not keep a render of the moment 
   /* drawn at once without its page: said drawn, and the render may still take its place */
   page.drawn[0].done('partial');
   await page.settle();
-  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 1 && m.drawn === true), true);
+  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 1 && m.drawn === true && m.partial === true), true);
   assert.equal(lookups[0].isCurrent(), true, 'the render of the moment is still wanted');
   /* the next moment drawn whole (its pages were open): no older picture goes over it */
   page.send({ type: 'seek', t: 5, seq: 2, scrub: true });
@@ -548,6 +548,7 @@ test('a drag\'s frame with a page left out does not keep a render of the moment 
   page.drawn[1].done(true);
   await page.settle();
   assert.equal(lookups[1].isCurrent(), false);
+  assert.equal(page.said.some((m) => m.type === 'seeked' && m.seq === 2 && m.drawn && !m.partial), true);
 });
 
 test('a drag can draw its own frame while a superseded playback frame is still pending', async () => {

@@ -11,6 +11,7 @@
  */
 import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isSoundFile } from '../../src/media-kind.mjs';
 import { writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
 import { libraryRoot } from './saved.mjs';
@@ -22,7 +23,8 @@ const META = '.pack.json';
 export const OWN_KINDS = ['media', 'filter', 'music', 'template', 'sound', 'text', 'sticker', 'effect', 'transition'];
 const LANGUAGES = ['en', 'zh-CN', 'ja', 'ko', 'es'];
 /* a pack's things: pictures, films, sounds; a page (a template, an effect, a transition, a text's motion); a look (a LUT) */
-const MEDIA = /\.(mp4|mov|m4v|webm|mkv|png|jpe?g|gif|webp|avif|svg|bmp|mp3|wav|m4a|aac|flac|ogg|opus|html?|cube|3dl)$/i;
+const isMedia = (/** @type {string} */ name) => /\.(mp4|mov|m4v|webm|mkv|png|jpe?g|gif|webp|avif|svg|bmp|html?|cube|3dl)$/i.test(name)
+  || isSoundFile(name);
 /* the values of a style for words, in a pack of those (studio/ui lib/own-look.ts) */
 const STYLE = /\.json$/i;
 /** What a folder of the library was given to the Community as, kept in it (community-share.mjs): `pack`, and each file's name. */
@@ -48,7 +50,7 @@ async function filesUnder(/** @type {string} */ dir, /** @type {boolean} */ styl
     if (entry.name.startsWith('.')) continue;
     const path = rel ? `${rel}/${entry.name}` : entry.name;
     if (entry.isDirectory()) found.push(...await filesUnder(dir, styles, path));
-    else if (MEDIA.test(entry.name) || (styles && STYLE.test(entry.name))) found.push(path);
+    else if (isMedia(entry.name) || (styles && STYLE.test(entry.name))) found.push(path);
   }
   return found;
 }
@@ -57,8 +59,10 @@ async function filesUnder(/** @type {string} */ dir, /** @type {boolean} */ styl
 async function sharedIn(/** @type {string} */ dir, /** @type {readonly string[]} */ parts) {
   /** @type {Record<string, string>} */
   const names = {};
-  for (const part of ['', ...parts]) {
+  // Older versions wrote a map per section. A map from the pack itself has priority over those.
+  for (const part of [...parts, '']) {
     const kept = await readFile(join(dir, part, SHARED_AS), 'utf8').then(JSON.parse).catch(() => null);
+    if (part && kept?.pack) continue;
     for (const [file, name] of Object.entries(kept?.items && typeof kept.items === 'object' ? kept.items : {})) if (typeof name === 'string') names[part ? `${part}/${file}` : file] = name;
   }
   return names;

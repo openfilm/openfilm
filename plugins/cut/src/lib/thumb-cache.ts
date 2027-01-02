@@ -8,6 +8,14 @@
  */
 export const THUMB_CELL_PX = 80;
 
+/** Re-indexing thumbnails creates fresh maps even for clips whose pictures haven't changed. */
+export function sameClipThumbs(a?: ReadonlyMap<number, string>, b?: ReadonlyMap<number, string>): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.size !== b.size) return false;
+  for (const [ms, url] of a) if (b.get(ms) !== url) return false;
+  return true;
+}
+
 /**
  * The step snapped up to a fixed ladder (1 · 2 · 2.5 · 5 × 10ⁿ ms). The raw step (cell width / px per ms) changes with
  * every zoom, which would make every zoom a new set of times and keys and shoot the whole timeline again. On the

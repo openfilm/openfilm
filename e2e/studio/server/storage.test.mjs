@@ -290,19 +290,24 @@ test('cleaning by itself: old renders of the preview, old recycle bin projects a
   put(root, '.openfilm/cache/frames/a/1.jpg', 100);
   put(root, '.openfilm/cache/turn-files/t/x', 50);
   put(home, 'cache/examples/one/film.html', 900);
+  put(home, 'cache/film-previews/old.mp4', 600);
+  put(home, 'cache/film-previews/new.mp4', 800);
   const bin = join(home, 'recycle', '0f0f0f0f-0000-4000-8000-000000000000');
   put(bin, 'Gone/film.html', 300);
   writeFileSync(join(bin, 'item.json'), JSON.stringify({ from: '/somewhere/Gone', at: new Date(Date.now() - (AUTO.binDays + 1) * 864e5).toISOString(), kind: 'project' }));
   const longAgo = new Date(Date.now() - (AUTO.appCacheDays + 1) * 864e5);
   for (const rel of ['.openfilm/cache/preview/old.mp4', '.openfilm/cache/frames/a/1.jpg', '.openfilm/cache/turn-files/t/x', 'assets/a.mp4']) utimesSync(join(root, rel), longAgo, longAgo);
   utimesSync(join(home, 'cache/examples/one/film.html'), longAgo, longAgo);
+  utimesSync(join(home, 'cache/film-previews/old.mp4'), longAgo, longAgo);
 
   writeFileSync(join(home, 'prefs.json'), JSON.stringify({ autoClean: false }));
   assert.equal(await autoClean(), 0);
   assert.equal(existsSync(join(root, '.openfilm/cache/preview/old.mp4')), true);
 
   writeFileSync(join(home, 'prefs.json'), '{}');
-  assert.equal(await autoClean(), 4000 + 100 + 900 + 300);
+  assert.equal(await autoClean(), 4000 + 100 + 900 + 300 + 600);
+  assert.equal(existsSync(join(home, 'cache/film-previews/old.mp4')), false);
+  assert.equal(existsSync(join(home, 'cache/film-previews/new.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/preview/old.mp4')), false);
   assert.equal(existsSync(join(root, '.openfilm/cache/preview/new.mp4')), true);
   assert.equal(existsSync(join(root, '.openfilm/cache/frames/a')), false);

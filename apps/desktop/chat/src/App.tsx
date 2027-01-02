@@ -36,7 +36,7 @@ import { continueConversationView } from 'openfilm/studio-ui/lib/workbench-start
 import { setChatStart, useChatStart } from 'openfilm/studio-ui/lib/side-page.ts';
 import { SKILLS_CHANGED } from 'openfilm/studio-ui/lib/project-sources.ts';
 import { CardButton } from '@/components/ComposerCard';
-import { AccessCard, AppControls } from '@/components/AppAccess';
+import { AppControls } from '@/components/AppAccess';
 import { SpendAskCard } from '@/components/SpendAskCard';
 import { LocalAgentQuestionCard } from '@/components/TurnQuestionCard';
 import { Tooltip } from '@/components/Tooltip';
@@ -77,16 +77,20 @@ import {
   type LocalTranscriptStore,
 } from '@/lib/local-agent-run';
 import { desktopBridge, type LocalAgentFailure, type LocalAgentId, type LocalAgentTurnMeta, type ModelConnectionFailure, type PromptImage } from '@/lib/desktop-bridge';
-import { videoHandoff, withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
+import { interruptedPrompt, videoHandoff, withConversationSoFar, withInterruptedTask } from '@/lib/conversation-so-far';
 import { undoNotes } from '@/lib/undo-notes';
 import { forkConversation, forkTitle } from '../../src/conversation-fork.mjs';
 import { referencePictures } from '@/lib/ref-pictures';
 import type { TurnFileChanges } from '@/lib/file-changes';
 import { readBalance, type TurnBalance } from '@/lib/balance';
 import { BalanceNotice } from '@/components/BalanceNotice';
+import { deepSeekPause } from '../../src/deepseek-offer.mjs';
+import { useFestival } from 'openfilm/studio-ui/components/festival/campaign.ts';
+import { DeepSeekPause, ResumeAfterOffer } from '@/components/DeepSeekPause';
 import { CopyDiagnostics } from '@/components/CopyDiagnostics';
 import { Notice, type NoticeTone } from '@/components/NoticeCard';
 import { ModelConnectionDetails } from '@/components/ModelConnectionDetails';
+import { assistantReference } from '@/lib/assistant-reference';
 import { accountName, accountTrouble } from '@/lib/account-trouble';
 import { accountModel, accountModelOf, routeWithoutKey } from '@/lib/route-without-key';
 import { keptNote } from '@/lib/studio-film';
@@ -179,6 +183,7 @@ function QueuedInputs({ turn, disabled, onRecall }: {
 }
 
 interface ChatMessage {
+  offer?: LocalAgentTurnMeta['offer'];
   id: string;
   sessionId: string;
   agent: LocalAgentId;
@@ -195,7 +200,7 @@ interface ChatMessage {
 }
 
 /** A stop during preparation leaves the original message ready to send when the task is continued. */
-type ChatTurn = Turn & TurnChatQuotes & { unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
+type ChatTurn = Turn & TurnChatQuotes & { offer?: LocalAgentTurnMeta['offer']; unsent?: ChatMessage; retryHandoff?: { text: string; digest: string }; modelConnection?: ModelConnectionFailure };
 
 const isActive = (turn: Turn | undefined) => turn?.status === 'generating' || turn?.status === 'failing' || turn?.status === 'canceling';
 const STOPPED = { status: 'cancelled', cancelReason: 'user' } as const;
@@ -490,6 +495,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   /* why the last turn failed: as it happened, or, the chat opened again on it (the app restarted), as it was kept */
   const turnError = localTurn ? localTurn.state.error : asset?.status === 'error' && !(asset as Turn & TurnBalance).balance ? asset.error ?? null : null;
+  const offerPause = React.useMemo(() => asset?.localAgent?.id === 'openfilm' && turnError
+    ? deepSeekPause(turnError, Date.parse(asset.updatedAt) || Date.now()) : null,
+  [asset?.localAgent?.id, asset?.updatedAt, turnError]);
+  const [paidResume, setPaidResume] = React.useState<string | null>(null);
   const modelConnection = asset?.modelConnection;
   const oldConnectionError = (asset?.localAgent?.id === 'openfilm' || asset?.localAgent?.id === 'byok')
     && (turnError === 'Connection error.' || turnError === 'terminated'
@@ -500,6 +509,10 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
 
   /* ── the agent ── */
   const la = useLocalAgents();
+  const festival = useFestival();
+  // Match Home's free-only intent even on a stale frame after wake. The transport
+  // checks the actual account model before adding the header to a request.
+  const freeChatOffered = festival.freeChat && !festival.preview;
   React.useEffect(() => { la.hydrate(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   /* the agent this conversation used and its options, whatever was picked since in another one; a new conversation
      takes the one picked last (lib/conversation-agent). A conversation from before they kept it: its last turn's agent */
@@ -1153,6 +1166,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       localAgent,
       ...(origin ? { origin } : {}),
     } as Turn;
+    const offer = message?.offer ?? recovery?.offer;
+    if (offer) started.offer = offer;
     if (shown) {
       setChatStart(null);
       setTurns((list) => mergeAssetLists([started], list));
@@ -1169,7 +1184,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     }));
     const meta: LocalAgentTurnMeta = {
       turnId: id, projectId: projectKey, projectTitle: project.name, sessionId, agent, prompt: instruction,
-      turnNo, startedAt: Date.now(), turn: started,
+      turnNo, startedAt: Date.now(), turn: started, ...(offer ? { offer } : {}),
       ...(recovery && !recovery.unsent ? { recovery: true, recoveryItems: prior?.length ?? 0 } : {}),
       ...(resumedWith ? { resumedWith } : {}),
       ...(handoff ? { handoff: true } : {}),
@@ -1209,6 +1224,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
         }).catch(() => null) : null;
         const fileChanges = found?.files ?? [];
         if (runningLocalTurns(meta.projectId).some((entry) => entry.id === id)) return;
+        assistantReference('finish', project.id, id, [], done.status === 'ready' && fileChanges.length > 0);
         /* A rejected text handoff can be replayed only after the project confirms it changed nothing. */
         if (retryHandoff && digest && found?.projectUnchanged === true && found.cut === false && Array.isArray(found.files) && !found.files.length
           && !(done as TurnFileChanges).fileChanges?.length) {
@@ -1408,12 +1424,16 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   // A model or effort picked mid-run applies to a new turn. Pi cannot change a request in flight.
   const liveOptions = sameRun?.state.liveInput;
   const picked = agentPrefs[agent] ?? {};
-  const live = sameRun && liveOptions && Object.entries(liveOptions).every(([id, value]) =>
+  const live = sameRun && liveOptions && Object.entries(liveOptions.prefs).every(([id, value]) =>
     !(id in picked) || picked[id] === value) ? sameRun.turn : null;
-  const starting = sameRun && (sameRun.state.preparingInput ||
-    (sameRun.state.liveInput === undefined && (agent === 'openfilm' || agent === 'byok')));
+  const queueOnly = live && liveOptions && !liveOptions.steer;
+  // An older Codex session must be replaced to understand local sources. Keep this draft intact
+  // until a normal send can open the replacement without stopping the current reply.
+  const needsSourceSession = live && agent === 'codex' && renewForLocalSources(shownSessionItem, agent,
+    localReferencesText(attachmentsInText(composerFiles.files, followUpRefs)));
+  const starting = sameRun && (sameRun.state.preparingInput || liveOptions === undefined);
   // Keep File objects here only until delivery. The shell keeps a serializable draft across page reloads.
-  const queuedDrafts = React.useRef(new Map<string, { draft: ComposerDraft; files: DesktopAttachment[] }>());
+  const queuedDrafts = React.useRef(new Map<string, { turn: LocalAgentTurn; conversation: string; draft: ComposerDraft; files: DesktopAttachment[] }>());
   const hasQueue = React.useSyncExternalStore(liveStore.subscribe, () =>
     Boolean(active && localTurn?.turn.queuedDrafts.size));
 
@@ -1467,7 +1487,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           images: [...images, ...await attachedPictures(files, PROMPT_PICTURES_MAX - images.length)],
           /* what an agent is told once counts as told as the message leaves: one stopped or failed before that carries
              it again when it is continued */
-          sent: () => { undone.told(); delivered(skills.names); },
+          sent: () => {
+            undone.told();
+            delivered(skills.names);
+            assistantReference('send', project.id, input?.turn.turnId ?? id, ready);
+          },
           said: kept.said,
         };
       }));
@@ -1477,35 +1501,38 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       const { turn, behavior } = input;
       const quotes = message.chatQuotes?.map(q => [`“${q.quotedText}”`, q.comment].filter(Boolean).join(' ')) ?? [];
       const label = [instruction, ...quotes].filter(Boolean).join('\n');
-      // Preserve submission order while files and references resolve. Pi owns the queue after dispatch.
+      // Preserve submission order while files and references resolve. The shell owns the queue after dispatch.
       turn.patch({ preparingInput: true });
       const data = await prepared.catch(() => null);
       let outcome = 'failed';
       if (data && !turn.interrupted) {
         if (input.draft) {
-          queuedDrafts.current.set(id, { draft: input.draft, files });
-          void waitForRunningLocalTurn(turn.turnId).then(() => queuedDrafts.current.delete(id));
+          queuedDrafts.current.set(id, { turn, conversation, draft: input.draft, files });
+          void waitForRunningLocalTurn(turn.turnId).then(() => giveBackQueued(turn));
         }
         turn.onDelivery.set(id, () => { queuedDrafts.current.delete(id); data.sent(); data.said(); });
         outcome = await steerLocalAgentTurn({
-          turnId: turn.turnId, messageId: id, behavior, label,
+          turnId: turn.turnId, messageId: id, behavior, label, ...(message.offer ? { offer: message.offer } : {}),
           ...(input.draft ? { draft: storeDraft(input.draft, files) } : {}),
           text: withLocalReferences(data.text, localSources), images: data.images, sources,
         });
       }
       turn.patch({ preparingInput: false });
       if (!turn.interrupted && (outcome === 'injected' || outcome === 'queued' || outcome === 'handled')) return;
+      const kept = queuedDrafts.current.get(id);
       queuedDrafts.current.delete(id);
       if (outcome === 'promptRequired') {
         turn.onDelivery.delete(id);
-        // The previous prompt completed while preparing this one. Never interrupt a newer run.
+        // Only follow a successful reply. Never interrupt a newer run.
         await waitForRunningLocalTurn(turn.turnId);
-        if (!turn.interrupted && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)
-          && loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn.id === turn.turnId) {
+        const last = loadLocalAgentTurns(projectKey, conversation).at(-1)?.turn;
+        if (!turn.interrupted && turn.stopReason === 'end_turn' && last?.id === turn.turnId && last.status === 'ready'
+          && !runningLocalTurns(projectKey).some(r => r.sessionId === conversation)) {
           return runTurn(openTurn(id, instruction, display, turnAttachments(files), { conversation, by, message }), prepared, message, files);
         }
       }
       turn.input(id, label, outcome === 'unknown' ? 'unknown' : 'unsent');
+      if (kept && outcome !== 'unknown') putBack(conversation, [kept.draft], kept.files);
       const saved = loadLocalAgentTurns(projectKey, conversation).find(x => x.turn.id === turn.turnId);
       if (saved && !isActive(saved.turn)) {
         primeStoredTranscript(turn.turnId, turn.items);
@@ -1522,6 +1549,35 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     submitWithQuotes(quoteDrafts);
   }
 
+  /** Messages written before, back in their conversation's composer ahead of anything typed since, whether or not it is the one shown. */
+  function putBack(conversation: string, before: ComposerDraft[], attachments: DesktopAttachment[]): void {
+    const files = composerFiles.restore(attachments);
+    const next = drafts.rows.get(conversation);
+    const all = next ? [...before, next] : before;
+    const value = all.length === 1 ? all[0]! : {
+      text: all.map(d => d.text).filter(Boolean).join('\n'),
+      references: all.flatMap(d => d.references), quotes: all.flatMap(d => d.quotes),
+      studio: new Map(all.flatMap(d => [...d.studio])), files: all.flatMap(d => d.files), skills: all.flatMap(d => d.skills),
+    };
+    if (shownSession.current !== conversation || !composerRef.current) {
+      drafts.restore(conversation, value, files);
+      return;
+    }
+    const text = loadComposer(value, files);
+    composerRef.current.setText(text, value.references);
+    composerRef.current.focus();
+    setFollowUpError(null);
+  }
+
+  /** A reply that was stopped, or failed, takes nothing more: what was queued behind it goes back to the composer, whole. */
+  function giveBackQueued(turn: LocalAgentTurn): void {
+    /* one with no row yet is still being handed over: sendMessage says what became of it */
+    const left = [...queuedDrafts.current].filter(([id, queued]) => queued.turn === turn && turn.inputStateOf(id) !== null);
+    for (const [id] of left) queuedDrafts.current.delete(id);
+    const unsent = left.filter(([id]) => turn.inputStateOf(id) === 'unsent').map(([, queued]) => queued);
+    if (unsent.length) putBack(unsent[0]!.conversation, unsent.map(queued => queued.draft), unsent.flatMap(queued => queued.files));
+  }
+
   async function recallQueued(turn: LocalAgentTurn, id = latestQueuedInput(turn)?.messageId) {
     if (!id || turn.state.preparingInput || pendingDrops.current.size || latestDraft.current.trim() || quoteDrafts.length) return;
     const original = queuedDrafts.current.get(id);
@@ -1530,33 +1586,18 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (!draft) return;
     turn.patch({ preparingInput: true });
     try {
-      // Pi may already have taken the message. Restore only after it confirms removal.
+      // Restore only after the queue confirms removal. The agent may already have taken the message.
       if (!await recallLocalAgentInput(turn, id)) return;
       queuedDrafts.current.delete(id);
-      const files = composerFiles.restore(original?.files ?? saved?.attachments ?? []);
-      // Keep anything typed while waiting, even if the person switched chats.
-      const next = drafts.rows.get(sessionId);
-      const value = next ? {
-        text: [draft.text, next.text].filter(Boolean).join('\n'),
-        references: [...draft.references, ...next.references], quotes: [...draft.quotes, ...next.quotes],
-        studio: new Map([...draft.studio, ...next.studio]), files: [...draft.files, ...next.files], skills: [...draft.skills, ...next.skills],
-      } : draft;
-      if (shownSession.current !== sessionId || !composerRef.current) {
-        drafts.restore(sessionId, value, files);
-        return;
-      }
-      const text = loadComposer(value, files);
-      composerRef.current.setText(text, value.references);
-      composerRef.current.focus();
-      setFollowUpError(null);
+      putBack(sessionId, [draft], original?.files ?? saved?.attachments ?? []);
     } finally {
       turn.patch({ preparingInput: false });
     }
   }
 
   /** False when the message could not enter the send queue and the comment must stay in the composer. */
-  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[], queue = false): boolean {
-    if (starting || live?.state.preparingInput) return false;
+  function submitWithQuotes(quoteDraftItems: readonly ChatQuoteDraftItem[], queue = false, freeOnly = false): boolean {
+    if (starting || live?.state.preparingInput || needsSourceSession) return false;
     const chatQuotes = toChatQuoteItems(quoteDraftItems);
     const draftText = latestDraft.current;
     if (queue && active) {
@@ -1592,6 +1633,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     const meant = partsMeant(parts, chatMode);
     const message: ChatMessage = {
       id: makeLocalAgentTurnId(), sessionId, agent, instruction,
+      ...(agent === 'openfilm' ? { offer: { submittedAt: Date.now(), ...(freeOnly || freeChatOffered ? { freeOnly: true as const } : {}) } } : {}),
       display: instruction ? buildPromptDisplay(draftText, followUpRefs.map((pill) => {
         const file = attachedById.get(pill.id);
         return file ? sentPill(attachmentPill(file)) : pill;
@@ -1616,8 +1658,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     setSkillRefs([]);
     const otherDraftFiles = new Set([...drafts.rows].flatMap(([id, draft]) => id === sessionId ? [] : draft.references.map(pill => pill.id)));
     const files = composerFiles.take(attached.map((f) => f.id), otherDraftFiles);
-    void sendMessage(message, files, live ? { input: queue
-      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText } }
+    void sendMessage(message, files, live ? { input: queue || queueOnly
+      ? { turn: live, behavior: 'followUp', draft: { ...composing, text: draftText, quotes: [...quoteDraftItems] } }
       : { turn: live, behavior: 'steer' } } : {});
     return true;
   }
@@ -1654,8 +1696,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     && !followUpFilled);
   const canContinue = continuing && chatRestored && online && Boolean(running.has(sessionId) || asset?.unsent
     || !nativeRecovery || shownSessionItem?.agentSessions?.[agent]);
-  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask' : live ? 'composer.steerTask' : 'project.sendFollowUp');
-  const canSend = followUpFilled && chatRestored && online && !starting;
+  const sendLabel = t(stopping ? 'composer.stopTask' : continuing ? 'composer.continueTask'
+    : queueOnly ? 'composer.queue' : live ? 'composer.steerTask' : 'project.sendFollowUp');
+  const canSend = followUpFilled && chatRestored && online && !starting && !needsSourceSession;
   /* spoken instead of typed: what was said, where one writes (lib/voice) */
   const voice = useSpoken(composerRef, followUp, submitFollowUp, sessionId);
   const speaking = isSpeaking(voice);
@@ -1672,9 +1715,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       setVideoAsk(current => current === videoAsk ? { ...videoAsk, ready: true } : current);
     });
   }, [videoAsk, running, sessionId]);
-  const continueTask = () => {
+  const continueTask = (confirmed = false) => {
     if (!asset || !canContinue || resumeRequests.current.has(asset.id)) return;
+    if (offerPause && Date.now() >= offerPause.end && !confirmed) { setPaidResume(errorNoticeKey); return; }
     if (videoLimit) { setVideoAsk({ id: asset.id, ready: false }); return; }
+    const submittedAt = Date.now();
     const restart = () => {
       const comparison = firstHandoff && fileComparisons.current.get(asset.id);
       if (comparison) {
@@ -1692,18 +1737,22 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
       if (firstHandoff && history.length !== 1) return;
       const saved = history.find(({ turn }) => turn.id === asset.id);
       if (!saved || (saved.turn.status !== 'cancelled' && saved.turn.status !== 'error')) return;
-      const stopped: ChatTurn = saved.turn;
+      const prior: ChatTurn = saved.turn;
+      // Only a positive response to the standard-rate dialog releases a previous free-only request.
+      const offer: ChatTurn['offer'] = confirmed ? { submittedAt, paidResume: true }
+        : offerPause ? { submittedAt, freeOnly: true }
+        : prior.offer ?? (agent === 'openfilm' ? { submittedAt } : undefined);
+      const stopped: ChatTurn = { ...prior, ...(offer ? { offer } : {}) };
       const unsent = stopped.unsent;
       if (unsent) {
         void checkAttachments(stopped, unsent).then(ok => {
-          if (ok && !latestDraft.current.trim()) void sendMessage({ ...unsent, agent }, unsent.files, { recovery: stopped });
+          if (ok && !latestDraft.current.trim()) void sendMessage({ ...unsent, agent, offer }, unsent.files, { recovery: stopped });
         });
         return;
       }
-      const partialReply = saved.items.filter((item) => item.kind === 'text').map((item) => item.text).join('\n\n').slice(-8_000);
       const handoff = agent !== stopped.localAgent?.id;
       const text = handoff ? withInterruptedTask(history.filter(({ turn }) => turn.id !== stopped.id), saved)
-        : nativeRecovery ? '' : JSON.stringify({ originalRequest: stopped.prompt, partialReply });
+        : nativeRecovery ? '' : interruptedPrompt(saved);
       void runTurn(openTurn(stopped.id, stopped.prompt, stopped.promptDisplay ?? null, stopped.attachments,
         { by: agent, recovery: stopped, handoff }), Promise.resolve({ text, images: [] }));
     };
@@ -1749,7 +1798,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     if (saved?.turn.id !== asset.id || saved.turn.status !== 'error' || runningLocalTurns(projectKey).some(r => r.sessionId === sessionId)) return;
     const next = newSession().id;
     continueConversationView(project.id, sessionId, next);
-    void sendMessage({ id: makeLocalAgentTurnId(), sessionId: next, agent, continuedFromTurn: asset.id,
+    void sendMessage({ id: makeLocalAgentTurnId(), sessionId: next, agent, continuedFromTurn: asset.id, offer: asset.offer,
       instruction: videoHandoff(history, t('composer.videoHandoff')), display: null,
       refs: [], skills: [], files: [], parts: parts?.tabs.filter(tab => tab.aim).map(tab => tab.id) });
     switchSession(next);
@@ -1900,7 +1949,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
     /* as this render has it: what is put in the composer reaches it a moment later, its files once they are looked at */
     if (!followUpFilled || attachmentsInText(composerFiles.files, followUpRefs).some((file) => file.state === 'pending')) return;
     setFirstMessage(null);
-    if (firstPlaced.current?.id === sessionId && latestDraft.current === firstPlaced.current.text && !quoteDrafts.length) submitFollowUp();
+    if (firstPlaced.current?.id === sessionId && latestDraft.current === firstPlaced.current.text && !quoteDrafts.length) {
+      submitWithQuotes(quoteDrafts, false, firstMessage.message.freeOnly);
+    }
   });
   /* the sidebar renames, pins, archives or deletes one of these conversations (it asked the person before a delete);
      one that is working is not archived or deleted */
@@ -2014,9 +2065,11 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   const tall = studioStart || heldFiles.length > 0 || quoteDrafts.length > 0 || !oneLine || (speaking && Boolean(written.trim()));
   const specialHint = dropping ? t('project.dropReference') : voicePlaceholder(voice, t);
   const recalling = hasQueue && !followUpFilled;
-  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder') : live ? t('composer.workingPlaceholder')
+  const placeholder = specialHint || (recalling ? t('composer.recallPlaceholder')
+    : queueOnly ? t('composer.queuePlaceholder') : live ? t('composer.workingPlaceholder')
     : t(blank ? 'project.composerPlaceholderBlank' : 'project.composerPlaceholder')).replace('{key}', QUEUE_KEY);
-  const compactHint = recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
+  const compactHint = queueOnly && !recalling ? t('composer.queue')
+    : recalling || live ? `${QUEUE_KEY} · ${t(recalling ? 'composer.recall' : 'composer.queue')}`
     : `@ ${t('project.assets')} · / ${t('project.tools')}`;
   const editComposerCard = (
     <div className="flex flex-col gap-1">
@@ -2041,7 +2094,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
           onChange={setQuoteDrafts}
           onSend={(drafts) => {
             const sent = submitWithQuotes(drafts);
-            if (!sent) setFollowUpError((said) => said ?? t('chatQuote.sendBlocked'));
+            if (!sent && !needsSourceSession) setFollowUpError((said) => said ?? t('chatQuote.sendBlocked'));
             return sent;
           }}
           onFocusComposer={() => composerRef.current?.focus()}
@@ -2092,7 +2145,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
             <VoiceButton voice={voice}>
               {stopping || continuing || followUpFilled || !voice.available ? (
                 <ComposerAction label={sendLabel} shortcut={stopping ? 'Esc' : continuing ? undefined : 'Enter'} look={stopping ? 'stop' : 'send'} data-composer-action=""
-                  onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? continueTask : submitFollowUp}
+                  onClick={stopping ? () => { if (asset) stopTurn(asset.id); } : continuing ? () => continueTask() : submitFollowUp}
                   disabled={!stopping && (continuing ? !canContinue : !canSend)}>
                   {stopping ? <Square size={11} fill="currentColor" /> : continuing ? <Play size={13} fill="currentColor" /> : <ArrowUp size={17} strokeWidth={2.2} />}
                 </ComposerAction>
@@ -2149,8 +2202,12 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
   return (
     <ChatProjectContext.Provider value={projectKey}>
       <PromptPillHoverContext.Provider value={pillHover.hover}>
-        <WaitingContext.Provider value={Boolean(localTurn?.state.question || localTurn?.state.access || spendAsk)}>
+        <WaitingContext.Provider value={Boolean(localTurn?.state.question || spendAsk)}>
           <StickToBottomContext.Provider value={thread}>
+            {offerPause && canContinue && paidResume === errorNoticeKey ? (
+              <ResumeAfterOffer onCancel={() => setPaidResume(null)}
+                onConfirm={() => { setPaidResume(null); continueTask(true); }} />
+            ) : null}
             <ConfirmDialog open={Boolean(videoAsk && videoAsk.id === asset?.id && videoLimit && canContinue)}
               title={t('composer.videoLimit')} initialFocus="cancel" confirmDisabled={!videoAsk?.ready || running.has(sessionId)}
               cancelLabel={t('projectMenu.cancel')} confirmLabel={t('composer.continueInNewChat')}
@@ -2253,9 +2310,6 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       own trouble, the asks waiting on the person, then this conversation's */}
                   {assetsOverlay ? null : banners}
                   <AppControls sessionId={sessionId} />
-                  {asset && localTurn?.state.access ? (
-                    <AccessCard key={localTurn.state.access.requestId} turnId={asset.id} request={localTurn.state.access} />
-                  ) : null}
                   {spendAsk ? <SpendAskCard key={spendAsk.id} ask={spendAsk} /> : null}
                   {localTurn?.state.question ? (
                     <LocalAgentQuestionCard
@@ -2275,7 +2329,9 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                       {t('undo.description')}
                     </Notice>
                   ) : null}
-                  {turnError && !closed.has(errorNoticeKey) ? (
+                  {turnError && !closed.has(errorNoticeKey) ? offerPause ? (
+                    <DeepSeekPause pause={offerPause} onClose={() => close(errorNoticeKey)} />
+                  ) : (
                     <Notice tone="error" below onClose={() => close(errorNoticeKey)}
                       actions={<>
                         {/* what to send when it keeps failing */}
@@ -2295,6 +2351,7 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   ) : null}
                   {localTurn?.state.balance && !closed.has(`balance:${sessionId}`) ? <BalanceNotice balance={localTurn.state.balance} onClose={() => close(`balance:${sessionId}`)} /> : null}
                   {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
+                  {needsSourceSession && <Notice>{t('composer.localSourcesWait')}</Notice>}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
                   {editComposerCard}
                   {studioStart && <ProjectStarters compact assetsOpen={assetsOpen} />}

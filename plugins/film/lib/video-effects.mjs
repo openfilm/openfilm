@@ -40,12 +40,16 @@ function processFrame(frame, options, progress = () => {}, lane = 'interactive')
     catch (error) { clearTimeout(timer); pending.delete(id); frame?.close(); reject(error); }
   });
 }
-async function identity(c) {
-  const src = c.el.currentSrc || c.el.src;
+// A still can be reloaded in place. Share its file stamp across effects and masks only for that decoded picture.
+const stillVersions = new WeakMap();
+const replaced = (el, image) => image && (!hasPicture(el) || decodedPicture(el, 0) !== image);
+async function identity(c, image) {
+  const src = image?.url ?? (c.el.currentSrc || c.el.src);
   /* a frame of a moving picture is a picture made in this page: no file of the project's */
   if (!src || src.startsWith('blob:')) return null;
-  if (!identities.has(src)) identities.set(src, fetch(src, { method: 'HEAD' }).then((r) => r.headers.get('x-openfilm-media-id'), () => null));
-  return identities.get(src);
+  const versions = image ? stillVersions : identities, key = image ?? src;
+  if (!versions.has(key)) versions.set(key, fetch(src, { method: 'HEAD', cache: image ? 'no-store' : 'default' }).then((r) => r.headers.get('x-openfilm-media-id'), () => null));
+  return versions.get(key);
 }
 let style;
 const APPEARANCE = [
@@ -177,6 +181,30 @@ export async function clearVideoAnalysisCache() {
   for (const s of states.values()) { s.output = null; s.fine = s.known = null; }
   await Promise.all([...new Set(['interactive', ...lanes.keys()])].map((lane) => processFrame(null, { type: 'clear' }, undefined, lane)));
 }
+const hdrTransfer = (transfer) => transfer === 'hlg' || transfer === 'pq';
+const stillHdr = new WeakMap();
+function isStillHdr(img, picture) {
+  if (picture && stillHdr.has(picture)) return stillHdr.get(picture);
+  if (!globalThis.VideoFrame) return false;
+  let probe;
+  try {
+    probe = new VideoFrame(img, { timestamp: 0 });
+    const transfer = probe.colorSpace?.transfer;
+    const hdr = hdrTransfer(transfer);
+    if (picture && transfer != null) stillHdr.set(picture, hdr);
+    return hdr;
+  } catch {
+    return false;
+  } finally { probe?.close(); }
+}
+function toneMapHdr(source, width, height, straight) {
+  const canvas = new OffscreenCanvas(width, height);
+  const ctx = canvas.getContext('2d', { colorSpace: 'srgb' }) ?? canvas.getContext('2d');
+  if (!ctx) throw new Error('2D canvas is unavailable for HDR video effects.');
+  if (straight) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(source, 0, 0, width, height);
+  return straight ? createImageBitmap(canvas, { premultiplyAlpha: 'none' }) : canvas.transferToImageBitmap();
+}
 function ensureState(c) {
   let s = states.get(c);
   if (!s) { s = { active: true, phase: 'loading', settings: '', generation: 0, edit: 0, job: null, desired: null, playing: false, side: 256, frames: 0 }; states.set(c, s); }
@@ -184,17 +212,17 @@ function ensureState(c) {
 }
 async function run(c, s, request) {
   let bitmap;
-  const { settings, config, generation, exact, policy, draft } = request;
+  const { settings, config, generation, exact, policy, draft, image } = request;
   const lane = exact ? 'export' : draft ? 'interactive' : 'precise', still = isStill(c.el);
   s.lane = lane;
   try {
-    if (!s.active || s.generation !== generation || !hasPicture(c.el)) return;
+    if (!s.active || s.generation !== generation || !hasPicture(c.el) || replaced(c.el, image)) return;
     // A draft LUT is local to this editor page. Never reuse an ungraded
     // mask for it or persist it as analysis of the source on disk.
     const lut = request.lut;
     const current = c.el.currentSrc || c.el.src;
-    const sourceVersion = lut || keyOnly(settings) ? null : await identity(c);
-    const stale = () => !s.active || s.generation !== generation ||
+    const sourceVersion = lut || keyOnly(settings) ? null : await identity(c, image);
+    const stale = () => !s.active || s.generation !== generation || replaced(c.el, image) ||
       (!exact && (!hasPicture(c.el) || current !== (c.el.currentSrc || c.el.src)));
     if (stale()) return;
     const playing = draft || (!exact && s.playing);
@@ -206,10 +234,10 @@ async function run(c, s, request) {
     const size = pictureSize(c.el), ratio = Math.min(1, plan.side / Math.max(size.w, size.h));
     const resizeWidth = Math.max(1, Math.round(size.w * ratio)), resizeHeight = Math.max(1, Math.round(size.h * ratio));
     const paused = still || (!s.playing && c.el.paused);
-    let frame, snapshot, picture, texture, graded;
+    let frame, snapshot, picture, texture, graded, hdr = false;
     try { if (!still && globalThis.VideoFrame && (!lut || paused)) snapshot = new VideoFrame(c.el); } catch {}
     try {
-      if (still) picture = decodedPicture(c.el, 0);
+      if (still) picture = image;
       else if (snapshot && paused) picture = decodedPicture(c.el, snapshot.timestamp);
       // Higher output frame rates, slow motion and holds can request the
       // same source picture repeatedly. Only reuse an exact canvas, never
@@ -225,13 +253,27 @@ async function run(c, s, request) {
       // the worker has already, is drawn anew from it: a slider then costs one draw, and no bitmap is made at all.
       // Where the worker has let either go, it says so and is asked again with the pixels.
       if (picture) texture = `${picture.id}:${resizeWidth}x${resizeHeight}:${lut?.revision ?? 0}`;
-      if (!texture || request.refresh || lanes.get(lane)?.texture !== texture
-        || (!keyOnly(settings) && s.known !== `${lane}\0${texture}\0${analysisVariant(plan.settings)}`)) {
+      const needFrame = !texture || request.refresh || lanes.get(lane)?.texture !== texture
+        || (!keyOnly(settings) && s.known !== `${lane}\0${texture}\0${analysisVariant(plan.settings)}`);
+      if (needFrame) {
         graded = lut?.capture(plan.side, picture);
-        if (lut && !graded) texture = null;
-        /* a photo is made much smaller, and may be clear in places: its colors there are kept as they are */
-        const fine = still ? { resizeQuality: 'high', premultiplyAlpha: 'none' } : {};
-        frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight, ...fine }));
+        if (lut && !graded) {
+          texture = null;
+          try { if (!still && !snapshot && globalThis.VideoFrame) snapshot = new VideoFrame(c.el); } catch {}
+        }
+      }
+      // WebGL RGBA8 unpacks HDR ImageBitmaps linearly and clips highlights above SDR white.
+      // Tone-map ungraded HLG/PQ frames through an sRGB 2D canvas before worker upload and inference.
+      hdr = (!lut || (needFrame && !graded)) && (still ? isStillHdr(c.el, picture) : hdrTransfer(snapshot?.colorSpace?.transfer));
+      if (needFrame) {
+        if (hdr) {
+          const straight = still || Boolean(snapshot?.format?.includes('A'));
+          frame = await toneMapHdr(still ? c.el : snapshot ?? c.el, resizeWidth, resizeHeight, straight);
+        } else {
+          /* a photo is made much smaller, and may be clear in places: its colors there are kept as they are */
+          const fine = still ? { resizeQuality: 'high', premultiplyAlpha: 'none' } : {};
+          frame = await (graded ?? createImageBitmap(snapshot ?? c.el, { resizeWidth, resizeHeight, ...fine }));
+        }
       }
     } finally { snapshot?.close(); }
     // Slider changes, playback jumps and source swaps may supersede a
@@ -239,9 +281,9 @@ async function run(c, s, request) {
     if (stale()) { frame?.close(); return; }
     const started = now();
     const result = await processFrame(frame, {
-      src: lut ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion, still,
+      src: lut ? `${current}\0live:${lut.revision}` : c.src, time: pts, settings, exact, playing, policy, sourceVersion, still, stillId: image?.id, sdr: hdr,
       sourceSize: `${size.w}x${size.h}`, frameSize: `${resizeWidth}x${resizeHeight}`, analysisSide: s.side, texture, detail: request.fullKey,
-    }, (status) => { if (s.active && s.generation === generation) { s.phase = status.phase; s.download = status.download; } }, lane);
+    }, (status) => { if (!stale()) { s.phase = status.phase; s.download = status.download; } }, lane);
     bitmap = result.bitmap;
     if (stale() || s.bypassed) return;
     if (result.meta?.needFrame) return request.refresh ? undefined : run(c, s, { ...request, refresh: true });
@@ -281,7 +323,7 @@ async function run(c, s, request) {
     if (!exact && !draft && !s.playing && !lut) s.fine = fineKey(c, pts, settings);
     sync(c, s);
   } catch (error) {
-    if (error?.name === 'AbortError' || !s.active || s.generation !== generation) return;
+    if (error?.name === 'AbortError' || !s.active || s.generation !== generation || replaced(c.el, image)) return;
     s.phase = 'error'; s.error = error?.message ?? String(error); s.canvas?.remove(); s.canvas = null; restoreVideo(c);
     if (exact) throw new Error(`clip "${c.id}": ${s.error}`);
   } finally { bitmap?.close(); }
@@ -294,8 +336,12 @@ function pump(c, s) {
   const job = run(c, s, request).finally(() => { if (s.job === job) s.job = null; if (s.desired) queueMicrotask(() => pump(c, s)); });
   s.job = job;
 }
-/** People asked for of each clip: the last found, what is being looked at, and how far that is. @type {Map<object, { found: { w: number, h: number, data: Uint8Array, id: string, time: number, some?: boolean } | null, job: Promise<void> | null, picture: string, failed: string, phase: 'loading' | 'processing', download: { received: number, bytes: number } | null, error: string }>} */
+/** People asked for of each clip: the last found, what is being looked at, and how far that is. @type {Map<object, { image: ReturnType<typeof decodedPicture>, found: { w: number, h: number, data: Uint8Array, id: string, time: number, some?: boolean } | null, job: Promise<void> | null, picture: string, failed: string, phase: 'loading' | 'processing', download: { received: number, bytes: number } | null, error: string }>} */
 const crowds = new Map();
+function currentCrowd(c) {
+  const s = crowds.get(c);
+  return s && !replaced(c.el, s.image) ? s : null;
+}
 /** What the people of a picture are found as: a cutout of them, whatever the clip's own effects are. */
 const PEOPLE = () => ({ ...videoEffects(() => ''), cutout: true, mode: 1 });
 /** What a video or a still shows now, in a word: its file and the picture's own time (a still's: its only one). */
@@ -308,10 +354,11 @@ const pictureNow = (el) => `${el.currentSrc || el.src}\0${isStill(el) ? 0 : el.c
  * @param {{ exact?: boolean, playing?: boolean, then?: () => void }} [how]
  */
 export async function findPeople(c, { exact = false, playing = false, then } = {}) {
-  let s = crowds.get(c);
-  if (!s) { s = { found: null, job: null, picture: '', failed: '', phase: 'processing', download: null, error: '' }; crowds.set(c, s); }
+  if (!hasPicture(c.el)) return;
+  let s = currentCrowd(c);
+  if (!s) { s = { image: isStill(c.el) ? decodedPicture(c.el, 0) : null, found: null, job: null, picture: '', failed: '', phase: 'processing', download: null, error: '' }; crowds.set(c, s); }
   if (s.job && exact) await s.job;
-  if (s.job || !hasPicture(c.el)) return;
+  if (s.job || !hasPicture(c.el) || s !== currentCrowd(c)) return;
   const asked = `${pictureNow(c.el)}\0${playing ? 'draft' : exact ? 'export' : 'fine'}`;
   if (s.picture === asked || s.failed === asked) return;
   const mine = s, still = isStill(c.el), time = still ? 0 : c.lastWant ?? c.el.currentTime, at = still ? 0 : c.el.currentTime;
@@ -321,16 +368,17 @@ export async function findPeople(c, { exact = false, playing = false, then } = {
       const size = pictureSize(c.el), k = Math.min(1, plan.side / Math.max(size.w, size.h));
       /* the picture before anything is waited for: another may be shown by then */
       const frame = await createImageBitmap(c.el, { resizeWidth: Math.max(1, Math.round(size.w * k)), resizeHeight: Math.max(1, Math.round(size.h * k)) });
-      const sourceVersion = await identity(c);
+      const sourceVersion = await identity(c, mine.image);
+      if (currentCrowd(c) !== mine) { frame.close(); return; }
       const { meta } = await processFrame(frame, {
-        type: 'people', src: c.src ?? c.id, time, settings, exact, playing, policy: previewMode, sourceVersion, still, sourceSize: `${size.w}x${size.h}`, frameSize: `${frame.width}x${frame.height}`,
+        type: 'people', src: c.src ?? c.id, time, settings, exact, playing, policy: previewMode, sourceVersion, still, stillId: mine.image?.id, sourceSize: `${size.w}x${size.h}`, frameSize: `${frame.width}x${frame.height}`,
       }, (status) => { mine.phase = status.phase === 'loading' ? 'loading' : 'processing'; mine.download = status.download ?? null; }, exact ? 'export' : playing ? 'interactive' : 'precise');
-      if (crowds.get(c) !== mine) return;
+      if (currentCrowd(c) !== mine) return;
       mine.picture = asked;
       mine.found = { ...meta.people, id: `${++crowd}`, time: at };
       mine.failed = '';
     } catch (error) {
-      if (error?.name === 'AbortError') return;
+      if (error?.name === 'AbortError' || currentCrowd(c) !== mine) return;
       mine.failed = asked;
       mine.error = error?.message ?? String(error);
       if (exact) throw new Error(`clip "${c.id}": the people in it could not be found (${error?.message ?? error})`);
@@ -339,12 +387,12 @@ export async function findPeople(c, { exact = false, playing = false, then } = {
   })();
   s.job = job.then(() => {}, () => {}).finally(() => { mine.job = null; mine.download = null; });
   if (exact) return job;
-  void s.job.then(() => { if (crowds.get(c) === mine && mine.picture === asked) then?.(); });
+  void s.job.then(() => { if (currentCrowd(c) === mine && mine.picture === asked) then?.(); });
 }
 let crowd = 0;
 /** Those found last in clip `c`'s picture; null when there are none known, or it has gone on too far since. @param {{ el: HTMLVideoElement | HTMLImageElement }} c */
 export function peopleIn(c) {
-  const found = crowds.get(c)?.found;
+  const found = currentCrowd(c)?.found;
   return found && (isStill(c.el) || Math.abs(c.el.currentTime - found.time) < 0.35) ? found : null;
 }
 /**
@@ -355,7 +403,7 @@ export function peopleIn(c) {
  * @returns {{ phase: 'idle' | 'loading' | 'processing' | 'ready' | 'error', download?: { received: number, bytes: number }, error?: string, none?: boolean }}
  */
 export function peopleState(c, retry = false) {
-  const s = crowds.get(c);
+  const s = currentCrowd(c);
   if (!s) return { phase: 'idle' };
   if (retry) s.failed = '';
   if (s.failed && !s.job) return { phase: 'error', error: s.error };
@@ -379,11 +427,15 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   /* a video's exact picture is of its graded copy; a still has none, and a color that moves is in no copy */
   const still = isStill(c.el), lut = context.lut ?? null;
   const source = c.el.currentSrc || c.el.src;
-  if (s.settings !== config || s.lut !== lut || s.source !== source) {
+  // Check the load before deduplicating requests. A replacement can have the same URL, size and paused time.
+  const image = still && hasPicture(c.el) ? decodedPicture(c.el, 0) : null;
+  const changed = s.source !== source || s.image !== image;
+  if (s.settings !== config || s.lut !== lut || changed) {
     const model = `${settings.mode}:${settings.quality}`;
     /* a control moved, on the same picture: what is being made of it is still worth showing (see run) */
-    const moved = s.model === model && s.lut === lut && s.source === source && !s.bypassed;
-    s.lut = lut; s.source = source;
+    const moved = s.model === model && s.lut === lut && !changed && !s.bypassed;
+    if (changed) s.output = s.fine = s.known = null;
+    s.lut = lut; s.source = source; s.image = image;
     if (s.job && s.model !== model) rejectLane(s.lane, new DOMException('Video effects model changed.', 'AbortError'));
     s.needsDetail = (settings.cutout && [2, 4].includes(settings.mode)) || (hasBeauty(settings) && settings.quality >= .5);
     s.settings = config; s.model = model; s.edit++; if (!moved) s.generation++;
@@ -406,7 +458,7 @@ export async function drawVideoEffects(c, time, exact = false, context = {}) {
   if (!exact && !still && s.canvas && Math.abs((picture ?? time) - (s.time ?? time)) > .18) { hideVideoEffects(c); restoreVideo(c); }
   if (!hasPicture(c.el)) { if (exact) throw new Error(`clip "${c.id}": its ${still ? 'picture' : 'video frame'} is not decoded for processing`); return; }
   const request = {
-    settings, config, lut, generation: s.generation, edit: s.edit, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality',
+    settings, config, lut, image, generation: s.generation, edit: s.edit, time: pts, exact, policy: previewMode, draft: playing && previewMode !== 'quality',
     scrubPicture: picture != null ? context.scrubPicture : null, ahead: Boolean(context.ahead),
   };
   if (exact) {

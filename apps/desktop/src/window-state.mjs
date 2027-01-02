@@ -1,6 +1,8 @@
 /**
  * What the window looked like when it was last closed: where it was, how wide the chat was, whether it was shown,
- * which tabs were open, which language its page was in; and the editors in windows of their own (workbench-windows.mjs).
+ * which tabs were open, which language its page was in; the editors in windows of their own (workbench-windows.mjs);
+ * which version of the welcome was gone through, and the port Studio takes while its own is in use. The last two are here
+ * and not in the page's storage: that is kept by address, so on another port it starts empty.
  * Kept in the app's data folder. Reads no Electron module, so `node --test` can use it.
  */
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -13,11 +15,13 @@ export const STUDIO_MIN = 640;
 export const WINDOW_MIN = { width: CHAT_MIN + STUDIO_MIN, height: 600 };
 
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+/** The version of the welcome there was before the file told of it. */
+const GUIDE_BEFORE = 1;
 
 /** The saved state, made sensible: anything missing or odd is the default. */
 export function readWindowState(dir) {
-  let raw = {};
-  try { raw = JSON.parse(readFileSync(join(dir, 'window.json'), 'utf8')); } catch { /* first launch */ }
+  let raw = {}, before = false;
+  try { raw = JSON.parse(readFileSync(join(dir, 'window.json'), 'utf8')); before = true; } catch { /* first launch */ }
   const b = raw.bounds;
   const bounds = b && [b.x, b.y, b.width, b.height].every(finite)
     ? { x: Math.round(b.x), y: Math.round(b.y), width: Math.max(WINDOW_MIN.width, Math.round(b.width)), height: Math.max(WINDOW_MIN.height, Math.round(b.height)) }
@@ -36,6 +40,10 @@ export function readWindowState(dir) {
     language: typeof raw.language === 'string' && raw.language.length <= 20 ? raw.language : null,
     /* the editors in windows of their own, where each was and whether it was open (workbench-windows.mjs reads them with care) */
     windows: readBenchWindows(raw.windows),
+    /* the version of the welcome gone through (0: none yet); a file from before this was kept is of someone who has used the app */
+    guide: Number.isInteger(raw.guide) && raw.guide >= 0 ? raw.guide : before ? GUIDE_BEFORE : 0,
+    /* the port Studio had last while its own was taken by another program; null: never was */
+    sparePort: Number.isInteger(raw.sparePort) && raw.sparePort > 1023 && raw.sparePort < 65534 ? raw.sparePort : null,
   };
 }
 

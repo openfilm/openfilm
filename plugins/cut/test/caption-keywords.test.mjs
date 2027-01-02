@@ -77,7 +77,8 @@ test('keywords of captions: words pressed and dragged over, the rest picked by t
     await until([mine, lines[1], '减脂<c.em>最难的</c>从来不是嘴馋'], 'the agent picked');
     assert.equal(asked.length, 1);
     assert.equal(asked[0].how?.light, true);
-    assert.ok(asked[0].text.includes(lines.map((line, i) => `${i + 1}. ${line}`).join('\n')));
+    const numbered = lines.map((line, i) => `${i + 1}. ${line}`).join('\n');
+    assert.ok(asked[0].text.includes(numbered), 'the prompt includes all three original lines in order');
     assert.equal(await page.locator('[data-keywords-count]').innerText(), '3 marked');
 
     /* pressed again it is none; all taken off, and undone in one step */

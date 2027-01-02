@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { MODEL_WAIT_MS, QUIET_MS, buildRuns, idleStatus, plainRows } from '../chat/src/lib/agent-activity-runs.ts';
+import { readFileSync } from 'node:fs';
+import { MODEL_WAIT_MS, QUIET_MS, buildRuns, idleStatus } from '../chat/src/lib/agent-activity-runs.ts';
 
 test('quiet, any agent says "Working", then "Still working" after half a minute', () => {
   for (const ownAgent of [false, true]) {
@@ -27,17 +28,9 @@ test('a conversation kept from before with "Still working on this turn." every t
   assert.deepEqual(buildRuns([a, beat, beat, b, beat, other, beat, c]), [{ items: [a, b] }, { items: [other] }, { items: [c] }]);
 });
 
-test('told plainly, a turn is what the agent says and the steps about the film: no command, no file', () => {
-  const said = { kind: 'text', text: 'Making it' };
-  const music = { kind: 'act', label: 'act.audio.music', query: 'soft piano' };
-  const scene = { kind: 'act', label: 'act.scene.write', detail: 'greeting.html', pending: true };
-  const rows = [said, { kind: 'act', label: 'act.command.run', detail: 'ls; cat film.html' }, { kind: 'act', label: 'act.files.read', detail: 'film.html' }, music, scene, { kind: 'thought', text: 'Hm' }];
-  const plain = plainRows(rows);
-  assert.deepEqual(plain, [said, music, { kind: 'act', label: 'act.scene.write', pending: true }, { kind: 'thought', text: 'Hm' }]);
-  assert.equal(plain[0], said);
-  assert.equal(plainRows(rows)[2], plain[2], 'the same row each time');
-  assert.equal(scene.detail, 'greeting.html', 'the turn\'s own left as it is');
-  /* a command that made something is told by what it made */
-  const made = { kind: 'act', label: 'act.command.run', asset: { kind: 'image', src: 'assets/a.png' } };
-  assert.deepEqual(plainRows([made]), [made]);
+test('the conversation is the same in Chat and in Studio: every step, what changed in the files, the log, the greeting', () => {
+  const read = (path) => readFileSync(new URL(`../chat/src/${path}`, import.meta.url), 'utf8');
+  for (const path of ['components/ProjectConversation.tsx', 'components/AgentActivityRow.tsx', 'components/ProjectStarters.tsx', 'components/TurnLog.tsx', 'components/FileChangesList.tsx', 'lib/developer.ts', 'lib/agent-activity-runs.ts']) {
+    assert.doesNotMatch(read(path), /app-mode|useAppMode/, `${path} asks which mode it is in`);
+  }
 });

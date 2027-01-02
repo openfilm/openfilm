@@ -1,6 +1,6 @@
 {
   "name": "openfilm",
-  "version": "0.6.1",
+  "version": "1.0.0",
   "description": "The open source AI video agent: films as web pages, the skills that teach your coding agent to make them, the `openfilm` command, and Studio, the editor to change anything in them.",
   "license": "MIT",
   "homepage": "https://openfilm.dev",
@@ -183,7 +183,7 @@
   },
   "scripts": {
     "dev": "node scripts/dev.mjs",
-    "test": "node --test --test-concurrency=1 --test-timeout=600000 src/*.test.mjs src/color/*.test.mjs scripts/*.test.mjs studio/server/*.test.mjs studio/server/providers/*.test.mjs studio/ui/src/lib/*.test.ts studio/ui/src/components/*.test.ts",
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 src/*.test.mjs src/color/*.test.mjs scripts/*.test.mjs studio/server/*.test.mjs studio/server/providers/*.test.mjs studio/ui/src/lib/*.test.ts studio/ui/src/components/*.test.ts studio/ui/src/components/festival/*.test.ts studio/ui/src/components/library/badges/*.test.mjs",
     "typecheck": "tsc -p studio/server && tsc -p studio/ui",
     "build:ui": "node scripts/build-color-ledger.mjs && vite build --config studio/ui/vite.config.ts",
     "build:native-preview": "node scripts/build-native-preview.mjs",
@@ -240,6 +240,7 @@
     "shiki": "4.6.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
+    "uqr": "0.1.3",
     "vite": "^7.3.8"
   }
 }

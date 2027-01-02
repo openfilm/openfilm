@@ -11,7 +11,7 @@ Descript, Riverside, OpusClip, HeyGen, Tella, Eddie AI, vidIQ, Metricool, Typefu
 Frontify, Kit, Kajabi, Framer, Feishu, Lark, Tencent Docs, Trello, Evernote, Read AI, Hugging Face, Cardboard, VideoDB,
 Picsart, Stewdio, Orshot, Moda, Beautiful.ai, Brightdeck, Subframe, Unsplash, Shutterstock, Brandfetch, Mapbox,
 SketchUp, Scriptivox, Windsor.ai, Livestorm, Files.com, Craft, Fibery, Grain, tl;dv, Fastmail, Wispr Flow, Jimeng,
-Dreamina, Kling AI, Kling AI China, Magnific, LottieFiles, 58pic, Aigei, Storyblocks, Vecteezy, Depositphotos, Icons8,
+Dreamina, Kling AI, Kling AI China, LibTV, Magnific, LottieFiles, 58pic, Aigei, Storyblocks, Vecteezy, Depositphotos, Icons8,
 Coverr, Canva China, Gaoding, Huaban, Boords, Zernio, bundle.social, Upload-Post, Filestage, Basecamp, Mailchimp,
 Tencent Meeting, Kapwing, invideo, Submagic, sync.so, VEED, Spline, Wistia, HappyScribe, Cleanvoice, Loudly, 1of10,
 DeepL, Fathom, Circleback, Krisp, Plaud, Otter.ai, Tactiq, Fellow, Readwise, Lucid, Whimsical, Eraser, Excalidraw+,

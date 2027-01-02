@@ -178,7 +178,7 @@ export function ToolsPage({ sort, at = '' }: { sort: 'editors' | 'skills'; at?: 
       more={!desktop && skills && !opened ? <CommunitySkillsButton className={page.headAction} /> : undefined} order={NONE}
       back={opened ? { label: title, onBack: close } : !desktop && skills ? { label: t('libraryKinds.skill'), onBack: () => go({ kind: 'skill', at: '' }) } : undefined}>
       <div className={page.pane} data-library-pane="tools">
-        {detail ? <SceneSkill key={detail.key} thing={detail} enabled={enabled(detail)} toggle={toggle(detail)} /> :
+        {detail ? <SceneSkill key={detail.key} thing={detail} enabled={enabled(detail)} toggle={toggle(detail)} turnOn={() => standAs(scene(detail), 'on')} /> :
           <React.Suspense fallback={null}>
             <PluginsPane line="tools" sub={sort} query={query} projectId={projectId} opened={opened} onOpen={setOpened} bare
               toolFilter={desktop ? selected : undefined} builtIns={builtIns} />

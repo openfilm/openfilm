@@ -16,6 +16,7 @@
  * What a page puts in it may have a title of its own (a window's page): inside a side page it leaves that out, the
  * bar says it (`useInSidePage`).
  */
+import { KeepsakeSlot } from '@/components/KeepsakeNotice';
 import * as React from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, LayoutGrid, List, Search, X } from 'lucide-react';
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu';
@@ -65,7 +66,7 @@ export function SidePageToolbar({ children, className = '' }: { children: React.
 
 /** The bar at a page's top (see above). `className`: a page's own look of what is in it. */
 export function SidePageBar({ children, className = '', ...rest }: React.HTMLAttributes<HTMLDivElement>) {
-  return <div {...rest} className={`side-page-bar ${className}`} data-side-page-bar="">{children}</div>;
+  return <div {...rest} className={`side-page-bar ${className}`} data-side-page-bar="">{children}<KeepsakeSlot /></div>;
 }
 
 /**

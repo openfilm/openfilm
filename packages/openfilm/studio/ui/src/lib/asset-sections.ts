@@ -1,5 +1,9 @@
 import type { LibraryKind, LibraryRowKind } from './library-kinds.ts';
 
+/** Shared order for the library tree, its pickers and submission filters. */
+export const SUBJECTS = ['person', 'avatar', 'place', 'object', 'product', 'brand', 'style', 'other'] as const;
+export const MATERIALS = ['template', 'text', 'music', 'sound', 'sticker', 'effect', 'transition', 'filter'] as const;
+
 /** The three destinations in the app sidebar. Each keeps an existing library route as its landing page. */
 export const ASSET_SECTIONS = [
   { id: 'files', kind: 'files' },

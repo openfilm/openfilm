@@ -9,7 +9,7 @@
  * own), Import (Markdown, a web page, Word, Notion's export), Preview (the page as it will read) and Publish, the one
  * way out: a window over the page (closed by its × or Esc, nothing in it
  * lost) with the post as Posts will show it, its cover, More options (the language it is written in, its other
- * languages, tags, licence, what changed); no board or topic to choose, as the Posts show none (River, 2026-12-05), the word that it is the author's (said once, then
+ * languages, tags, licence, what changed); the kind of post and an optional film, the word that it is the author's (said once, then
  * remembered), what still stops it in one line, and Publish; on its way, how far it is. Published, the page becomes
  * the article's own.
  *
@@ -35,6 +35,7 @@ import { usePublicMaker } from '@/lib/community-profiles';
 import { showPluginsLine } from '@/lib/plugins-window';
 import { askPublishKind, takeAskedBoard } from '@/lib/community-share';
 import { ago } from './CommunitySocial';
+import { filmEntry, useFilms } from '@/lib/film-pages';
 import { ARTICLE_TYPES, articleAgain, postKind, refreshArticles, tutorialsApi, type ArticleType } from '@/lib/community-tutorials';
 import { AUDIO_EXT, MEDIA_PATH, VIDEO_EXT, oversizedArticleVideo, articleSlug, docToMarkdown, mediaOf, plainText, type DocBlock } from '@/lib/article-doc';
 import { importFile } from '@/lib/article-import';
@@ -55,6 +56,7 @@ import { ArticleMark, nameIsHandle } from './ArticlesPage';
 import { MakerMark } from './CommunityHome';
 import { MakerPicture } from './WorkPage';
 import { ContextMenu } from '../ContextMenu';
+import { Choose } from './social/Choose';
 import { Toast, useToast } from '../Toast';
 import type { ArticleEditor } from './article-blocks';
 import styles from './ArticleWritePage.module.css';
@@ -65,7 +67,7 @@ import { ArticleBlockEditor } from './article-block-editor-load';
 interface ArticleDraft {
   /** its name in the Community once it was shared (its next version keeps it) */
   name: string | null;
-  title: string; about: string; type: ArticleType; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
+  title: string; about: string; type: ArticleType; film?: string; tags: string; license: 'CC0-1.0' | 'CC-BY-4.0';
   /** its cover, `pictures/<sha256>.jpg`; none: a post of words only */
   cover: string | null;
   /** the default cover it is (lib/article-covers), when it is one */
@@ -143,7 +145,7 @@ export function readDrafts(): KeptDraft[] {
 function keepPostDraft(id: string, draft: ArticleDraft) {
   try { localStorage.setItem(DRAFTS_AT, JSON.stringify([{ id, at: Date.now(), draft }, ...readDrafts().filter((d) => d.id !== id)].slice(0, 20))); } catch { /* full or off */ }
 }
-function dropPostDraft(id: string) {
+export function dropPostDraft(id: string) {
   try { localStorage.setItem(DRAFTS_AT, JSON.stringify(readDrafts().filter((d) => d.id !== id))); } catch { /* off */ }
 }
 
@@ -312,6 +314,13 @@ export function ArticleWritePage({ of = null, start = null }: { of?: string | nu
     return () => { live = false; };
   }, [opening, of]);
   const me = you.who?.profile?.name ?? null;
+  const films = useFilms(dialog && (w.type === 'review' || w.type === 'making-of') ? undefined : null);
+  const entries = new Map((films ?? []).flatMap(film => {
+    const id = filmEntry(film);
+    if (!id || (w.type === 'making-of' && film.owner !== me)) return [];
+    return [[id, film.title + ' · @' + film.owner] as const];
+  }));
+  if (w.film && !entries.has(w.film)) entries.set(w.film, w.film.replace(/^example:/, '@'));
   /* signed in with no Community page yet: one made for them (a name of OpenFilm's picking, theirs to change), once */
   const [making, setMaking] = React.useState(false);
   const madeOnce = React.useRef(false);
@@ -431,7 +440,7 @@ export function ArticleWritePage({ of = null, start = null }: { of?: string | nu
         return [code, { title: v.title.trim(), about: v.about.trim() || excerptOf(plainText(v.blocks)), ...(words.trim() ? { body: words, doc: { v: 1, blocks: v.blocks } } : {}) }];
       }));
       return tutorialsApi.share({
-        language: writtenIn, agreed: true, name, title: w.title.trim(), about: w.about.trim() || excerptOf(plainText(w.blocks)), body, type: w.type,
+        language: writtenIn, agreed: true, name, title: w.title.trim(), about: w.about.trim() || excerptOf(plainText(w.blocks)), body, type: w.type, ...(w.film ? { film: w.film } : {}),
         tags: w.tags.split(/[,，、#\s]+/).map((x) => x.trim()).filter(Boolean).slice(0, 8), license: w.license,
         ...(cover ? { cover: MEDIA_PATH.exec(cover)![1]!, ...(w.coverStyle ? { coverDrawn: true } : {}) } : {}), pictures: all.filter((p) => p !== cover).map((p) => ({ id: MEDIA_PATH.exec(p)![1]!, as: p })),
         doc: { v: 1, blocks: w.blocks },
@@ -642,6 +651,18 @@ export function ArticleWritePage({ of = null, start = null }: { of?: string | nu
                       <button type="button" onClick={openCovers} disabled={coverBusy} data-cover-choose="">{t(w.cover ? 'articleEditor.changeCover' : 'articleEditor.coverChoose')}</button>
                     </div>
                   </div></div>
+                <label className={styles.field}><span>{t('articleEditor.postType')}</span>
+                  <Choose label={t('articleEditor.postType')} value={w.type} disabled={sending}
+                    choices={ARTICLE_TYPES.map(value => ({ value, label: t(`articleEditor.post_${value}`) }))}
+                    onPick={value => set({ type: value as ArticleType, film: undefined })} />
+                </label>
+                {w.type === 'making-of' || w.type === 'review' || w.film ? (
+                  <label className={styles.field}><span>{t('articleEditor.relatedFilm')}</span>
+                    <Choose label={t('articleEditor.relatedFilm')} value={w.film ?? ''} disabled={sending}
+                      choices={[{ value: '', label: t('articleEditor.noFilm') }, ...[...entries].map(([value, label]) => ({ value, label }))]}
+                      onPick={value => set({ film: value || undefined })} />
+                  </label>
+                ) : null}
                 <button type="button" className={styles.more} aria-expanded={more} onClick={() => setMore((m) => !m)} data-article-more="">
                   {t('articleEditor.moreOptions')}<ChevronDown size={14} aria-hidden />
                 </button>

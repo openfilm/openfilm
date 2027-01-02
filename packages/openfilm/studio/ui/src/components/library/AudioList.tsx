@@ -17,6 +17,7 @@ import { coverLook, failedHere, heardHere, isLibraryItemReady, libraryUrl, sound
 import { createPreviewPlayer, type Playable, type PreviewError, type PreviewState } from '@/lib/library-player';
 import { keyAction } from '@/lib/keymap-store';
 import { useMediaImage } from '@/lib/media-queue';
+import { projectTakesKey } from '@/lib/side-page';
 import { PANE_BAR, PANE_BTN, PANE_ICON } from '../dock-pane-bar';
 import { isTextField, isTypingTarget } from '../typing-target';
 import { voicePalette, voicePaletteLook } from '@/lib/library-voices';
@@ -310,7 +311,7 @@ export function useAssetPlaybackKey(active: boolean, toggle: () => void) {
       /* the key that plays and pauses (a plugin's, as the person set it), or Space when no plugin plays anything */
       const pressed = keyAction(event);
       const plays = pressed === 'play-pause' || (pressed === null && event.code === 'Space' && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey);
-      if (event.defaultPrevented || el?.closest?.('[role="dialog"], [role="menu"]') || !plays) return;
+      if (!plays || !projectTakesKey(event) || el?.closest?.('[role="dialog"], [role="menu"]')) return;
       if (el?.closest?.('[data-studio-library]') ? isTextField(el) : isTypingTarget(el)) return;
       if (el?.closest?.('button:focus-visible')) return;
       event.preventDefault();

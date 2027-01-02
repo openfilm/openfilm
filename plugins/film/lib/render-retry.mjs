@@ -23,8 +23,9 @@ export const diskFull = (e) => /** @type {{ code?: unknown }} */ (e)?.code === '
 
 /** What a program out of memory says: x264's failed malloc, ENOMEM, or Windows ending it (STATUS_NO_MEMORY, STATUS_COMMITMENT_LIMIT). */
 const OUT_OF_MEMORY = /malloc of size \d+ failed|cannot allocate memory|out of memory|\bENOMEM\b|exit (?:3221225495|3221225773)\b/i;
-/** And what is no shortage of the computer's: a graphics chip's own memory, a script past the most it may take. */
-const OWN_LIMIT = /out of memory \(10\)|CUDA_ERROR_OUT_OF_MEMORY|heap out of memory/i;
+/** And what is no shortage of the computer's: a graphics chip's own memory, a script past the most it may take, a filter
+    ffmpeg could not set up (it says so of an expression it finds too long, 0.6.1's volume lines among them). */
+const OWN_LIMIT = /out of memory \(10\)|CUDA_ERROR_OUT_OF_MEMORY|heap out of memory|Failed to configure (?:in|out)put pad on Parsed_a?eval/i;
 /** @param {string} message */
 export const ranOutOfMemory = (message) => OUT_OF_MEMORY.test(message) && !OWN_LIMIT.test(message);
 
@@ -69,12 +70,13 @@ const TRIES = { film: 0, disk: 0, memory: 8, passing: 4, encoder: 2, other: 2 };
  * @template T
  * @param {(start: Start, onKept: (frames: number, folder?: string) => void, onBrowsers: (n: number) => void) => Promise<T>} attempt
  *   one try; it says the frames kept for the next and the folder they are in, and how many browsers draw, as they change
- * @param {{ signal?: AbortSignal, short?: () => boolean, room?: () => boolean, wait?: (ms: number) => Promise<unknown>,
+ * @param {{ signal?: AbortSignal, short?: () => boolean, plenty?: () => boolean, room?: () => boolean, wait?: (ms: number) => Promise<unknown>,
  *   onRetry?: (why: { failure: Failure, memory: boolean, browsers: number, kept: number, error: Error }) => unknown }} [how]
- *   `short`: whether memory was short as it failed; `room`: whether there is enough again for a browser
+ *   `short`: whether memory was short as it failed; `plenty`: whether there was a lot of it all along, so that a program
+ *   that said it had none met another limit, and says which (its error is kept as it is); `room`: whether there is enough again for a browser
  * @returns {Promise<T>}
  */
-export async function keepRendering(attempt, { signal, short = () => false, room = () => true, onRetry, wait = (ms) => sleep(ms, undefined, { signal }) } = {}) {
+export async function keepRendering(attempt, { signal, short = () => false, plenty = () => false, room = () => true, onRetry, wait = (ms) => sleep(ms, undefined, { signal }) } = {}) {
   /** @type {Start} */
   let start = {};
   /* the folder the tries draw in when it is their own */
@@ -91,7 +93,8 @@ export async function keepRendering(attempt, { signal, short = () => false, room
       } catch (e) {
         if (signal?.aborted) throw e;
         const error = e instanceof Error ? e : new Error(String(e));
-        const failure = failureOf(error);
+        const told = failureOf(error);
+        const failure = told === 'memory' && plenty() ? 'encoder' : told;
         const memory = failure === 'memory' || (failure === 'passing' && short());
         barren = kept > best ? 0 : barren + 1;
         best = Math.max(best, kept);

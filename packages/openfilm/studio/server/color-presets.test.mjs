@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import fs, { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
@@ -77,4 +78,52 @@ test('a preset of several layers keeps each, with its own finish and where it wo
   assert.deepEqual(readColorPresets().find((p) => p.id === id)?.over, [LAYER, null, OTHER]);
   for (const bad of [['x'], [], Array(10).fill(LAYER), [null, null], 'all']) assert.throws(() => saveColorPreset({ layer: LAYER, over: /** @type {any} */ (bad) }), /over/);
   deleteColorPreset(id);
+});
+
+
+test('a saved color preset list that cannot be read keeps every preset and fails the save', (t) => {
+  const other = mkdtempSync(join(tmpdir(), 'openfilm-color-presets-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = other;
+  try {
+    saveColorPreset({ name: 'Original preset', layer: LAYER });
+    const at = join(other, 'color-presets', 'presets.json');
+    const read = fs.readFileSync;
+    const before = read(at, 'utf8');
+    t.mock.method(fs, 'readFileSync', (file, ...rest) => {
+      if (String(file) === at) throw Object.assign(new Error('the file is held'), { code: 'EBUSY' });
+      return read(file, ...rest);
+    });
+    syncBuiltinESMExports();
+    t.after(() => { t.mock.restoreAll(); syncBuiltinESMExports(); });
+    assert.throws(() => saveColorPreset({ name: 'New preset', layer: LAYER }), (e) => e.code === 'EBUSY');
+    assert.equal(read(at, 'utf8'), before);
+  } finally {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    rmSync(other, { recursive: true, force: true });
+  }
+});
+
+test('a damaged list is kept beside the new one, and no stored LUT it may name is erased', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'openfilm-damaged-color-'));
+  const was = process.env.OPENFILM_HOME;
+  process.env.OPENFILM_HOME = dir;
+  t.after(() => {
+    if (was === undefined) delete process.env.OPENFILM_HOME; else process.env.OPENFILM_HOME = was;
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const original = saveColorPreset({ name: 'Original', after: [LUT] }).preset;
+  const at = join(dir, 'color-presets', 'presets.json');
+  for (const damaged of [fs.readFileSync(at, 'utf8').slice(0, -2), '{}', '{"presets":[null]}']) {
+    fs.writeFileSync(at, damaged);
+    const before = new Set(fs.readdirSync(join(dir, 'color-presets')));
+    const { presets } = saveColorPreset({ name: 'New', layer: LAYER });
+    assert.deepEqual(presets.map((p) => p.name), ['New']);
+    renameColorPreset(presets[0].id, 'Edited');
+    assert.equal(JSON.parse(fs.readFileSync(at, 'utf8')).presets[0].name, 'Edited');
+    const aside = fs.readdirSync(join(dir, 'color-presets')).filter((file) => file.startsWith('presets.json.damaged-') && !before.has(file));
+    assert.equal(aside.length, 1);
+    assert.equal(fs.readFileSync(join(dir, 'color-presets', aside[0]), 'utf8'), damaged);
+    assert.equal(colorPresetFile(original.after[0].file), LUT.text);
+  }
 });

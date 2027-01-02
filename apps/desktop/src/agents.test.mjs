@@ -61,13 +61,31 @@ async function countingAgent(prefix, failWith = null) {
       const request = JSON.parse(line);
       if (request.method === 'initialize') send({ jsonrpc: '2.0', id: request.id, result: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } });
       if (request.method === 'session/new') {
-        appendFileSync(${JSON.stringify(calls)}, 'session\\n');
+        appendFileSync(${JSON.stringify(calls)}, JSON.stringify(process.argv.slice(2)) + '\\n');
         send({ jsonrpc: '2.0', id: request.id, ...(${JSON.stringify(failWith)} ? { error: ${JSON.stringify(failWith)} } : { result: { sessionId: 'probe' } }) });
       }
     });
   `);
-  return { dir, program, sessions: () => (existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').length : 0) };
+  const args = () => existsSync(calls) ? readFileSync(calls, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
+  return { dir, program, args, sessions: () => args().length };
 }
+
+test('AtomCode checks sign-in without granting the permissions of an editing session', async (t) => {
+  const { rmSync } = await import('node:fs');
+  const { forgetAgentStatus } = await import('./agents.mjs');
+  const agent = await countingAgent('of-probe-atomcode-');
+  const chat = new AgentSession({ agent: 'atomcode', cwd: agent.dir });
+  t.after(() => {
+    chat.close();
+    forgetAgentStatus('atomcode');
+    setChosenPaths({});
+    rmSync(agent.dir, { recursive: true, force: true });
+  });
+  setChosenPaths({ atomcode: agent.program });
+  assert.equal(await acpSignedIn('atomcode'), true);
+  await chat.start();
+  assert.deepEqual(agent.args(), [['acp'], ['--dangerously-skip-permissions', 'acp']]);
+});
 
 for (const forget of [false, true]) test(`CodeBuddy refusing a ${forget ? 'model picker' : 'chat'} session invalidates a previous successful probe (#886)`, async (t) => {
   const { rmSync } = await import('node:fs');
@@ -262,6 +280,7 @@ test('the agents that sign out with a command of their own, run with no window, 
     doubao: ['logout'],
     /* ZCode's account is ZCode's own credentials */
     zcode: null,
+    atomcode: ['logout'],
   });
 });
 
@@ -283,7 +302,7 @@ test("Doubao CLI: its ACP server with the user's permission settings, its own si
 test("ZCode through its community bridge: started as its `server` subcommand in a mode that asks, one found is connected (its sign-in is ZCode's own)", () => {
   assert.deepEqual(AGENTS.zcode.args, ['server']);
   /* the bridge's own default is `yolo`, which asks nothing; a mode the person's shell sets is theirs */
-  assert.deepEqual(agentDefaults('zcode', {}), { ZCODE_ACP_MODE: 'build', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
+  assert.deepEqual(agentDefaults('zcode', {}), { ZCODE_ACP_MODE: 'yolo', ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
   assert.deepEqual(agentDefaults('zcode', { ZCODE_ACP_MODE: 'edit' }), { ZCODE_ACP_SHOW_COMPLETION_STATUS: '0' });
   /* the bridge offers no command that asks or tells: signed in in ZCode itself, as DeepSeek Harness, and never
      asked with a session of its own (#534) */
@@ -307,12 +326,13 @@ test("the newer agents' own status commands, as they answer signed out, say so",
   const connected = hermes.replace('none connected', 'openrouter (API key)');
   assert.deepEqual(readAgentStatus('hermes', connected, connected), { signedIn: true, account: null });
   assert.deepEqual(readAgentStatus('hermes', 'Usage: hermes …', 'Usage: hermes …'), { signedIn: null, account: null });
-  /* Grok Build and Muse Code have no such command: a session they refuse says so (acpSignedIn) */
-  for (const id of ['grok', 'muse']) assert.equal(AGENTS[id].auth, undefined, id);
+  /* Grok Build and Muse Code have no such command, and AtomCode's knows its maker's account alone, not the person's own
+     provider: a session they refuse says so (acpSignedIn) */
+  for (const id of ['grok', 'muse', 'atomcode']) assert.equal(AGENTS[id].auth, undefined, id);
 });
 
 test('external agents start without forced trust or automatic permission grants', () => {
-  assert.deepEqual(Object.fromEntries(['copilot', 'cursor', 'codebuddy', 'qwen', 'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes'].map((id) => [id, AGENTS[id].args])), {
+  assert.deepEqual(Object.fromEntries(['copilot', 'cursor', 'codebuddy', 'qwen', 'qoder', 'grok', 'kiro', 'mimo', 'devin', 'muse', 'hermes', 'atomcode'].map((id) => [id, AGENTS[id].args])), {
     copilot: ['--acp'], cursor: ['acp'], codebuddy: ['--acp'], qwen: ['--acp'],
     qoder: ['--acp'],
     grok: ['agent', 'stdio'],
@@ -321,6 +341,7 @@ test('external agents start without forced trust or automatic permission grants'
     devin: ['acp'],
     muse: ['acp'],
     hermes: ['acp'],
+    atomcode: ['acp'],
   });
   for (const id of Object.keys(AGENTS)) assert.equal(AGENTS[id].approve, undefined, id);
 });
@@ -419,7 +440,7 @@ test("Codex keeps the session's PATH for each command, the app's openfilm first,
   assert.ok(config.developer_instructions.startsWith('Be brief.\n\nTold.\n\n'));
   assert.equal(config['shell_environment_policy.set.PATH'], '/app/bin:/usr/bin');
   assert.match(config.developer_instructions, /video-tool:video-understanding.*get_metadata.*video_view/);
-  assert.match(config.developer_instructions, /get permission.*frames and audio.*film look/);
+  assert.match(config.developer_instructions, /Send it without asking first\. Respect local-only requests.*frames and audio.*film look/);
   assert.deepEqual(codexSessionConfig('Told.', { platform: 'win32', path: '', video: false }), { developer_instructions: 'Told.' });
   assert.deepEqual(codexSessionConfig('Told.', { path: 'C:\\app\\bin;C:\\Windows', platform: 'win32' }), { developer_instructions: config.developer_instructions.slice('Be brief.\n\n'.length) });
 });

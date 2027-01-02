@@ -28,5 +28,27 @@ export function namesFor(items: { title: string; media: string | null }[], stamp
   });
 }
 
+/* the service's limit for a shared thing's name */
+const NAME_MAX = 40;
+
+/**
+ * Names for the items of a pack. A shared item's name must survive renaming (`shared`): all such are reserved before any
+ * addition is named. `own`: new names carry the pack's mark. A name is one thing in the whole account, so the `01` of two
+ * file packs was one picture: the later pack took it from the earlier, and deleting one took the other with it.
+ */
+export function itemNames(items: { title: string; media: string | null; shared?: string }[], mark: string, own: boolean): string[] {
+  const end = own ? `-${mark}` : '', room = NAME_MAX - end.length;
+  const names = namesFor(items, mark);
+  const taken = new Set(items.flatMap((it) => (it.shared ? [it.shared] : [])));
+  return items.map((it, i) => {
+    if (it.shared) return it.shared;
+    const base = names[i]!.replace(/-+/g, '-').slice(0, room).replace(/-+$/, '');
+    let name = base + end;
+    for (let n = 2; taken.has(name); n += 1) name = `${base.slice(0, room - 4).replace(/-+$/, '')}-${n}${end}`;
+    taken.add(name);
+    return name;
+  });
+}
+
 /** Search words as typed, split at commas (either kind) and trimmed; at most eight. */
 export const wordsOf = (typed: string) => [...new Set(typed.split(/[,，、]/).map((w) => w.trim()).filter(Boolean))].slice(0, 8);

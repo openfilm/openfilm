@@ -2403,8 +2403,12 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
     // connection while those copies are made, keeping even the first frame from reading its own bytes.
     nearOf('video', AWAKE_MAX, t, only || (EXACT_HOST && window.filmHost?.preparingVideo), WAKE_AHEAD, exact);
   }
-  if (scrub) dwell(t);
-  else nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD, exact);
+  if (scrub) scrubPages(t);
+  else {
+    lastScrub = null;
+    cancelScrubPoster();
+    nearOf('page', PAGES_AWAKE, t, only, playing ? PAGE_WAKE_AHEAD : WAKE_AHEAD, exact);
+  }
   if (!only) stillsNear(t, playing);
   colorsAhead(t);
 }
@@ -2419,6 +2423,70 @@ function near(t, { only = false, playing = false, scrub = false, exact = false }
  */
 /** this page's real clock: a host holds performance.now() at a frame's t while it draws (host.mjs FILM_CLOCK) */
 const realNow = () => (window.filmHost?.now ?? performance.now.bind(performance))();
+
+// An animation can spend the entire time the pointer is over it just running its
+// startup scripts. For a single plain page, try its existing poster under the live
+// captions. Keep at most the image in sight and the latest request. A slow drag
+// within one scene starts opening the page too, even if the pointer never rests.
+const POSTER_LEAD_MS = 65;
+let lastScrub = null, posterRequest = null, scrubPoster = null;
+function cancelScrubPoster() {
+  if (!posterRequest) return;
+  const { image, timer } = posterRequest;
+  posterRequest = null;
+  clearTimeout(timer);
+  if (image !== scrubPoster) image.removeAttribute('src');
+}
+function hideScrubPoster() {
+  scrubPoster?.remove();
+  scrubPoster = null;
+}
+function scrubPages(t) {
+  // A click starts with a single scrub sample. Open its page immediately.
+  const moving = lastScrub != null && (lastScrub !== t || posterRequest);
+  lastScrub = t;
+  if (moving && tryScrubPoster(t)) return;
+  cancelScrubPoster();
+  dwell(t);
+}
+function tryScrubPoster(t) {
+  if (!LIVE_PREVIEW() || INSIDE || !pageClips.length || document.hidden) return false;
+  const page = pageClips.find(c => !c.child && activeAt(c, t));
+  if (!page || page.preview || page.overrides || page.dissolve || page.fade || page.css || page.row.class || page.row.box ||
+      page.nw !== stage.w || page.nh !== stage.h || pictureClips.some(c => c !== page && activeAt(c, t))) return false;
+  if (posterRequest?.page === page) {
+    // A previous opening may have occupied the only slot at the deadline.
+    if (posterRequest.opening && !page.awake) dwell(t);
+    return true;
+  }
+  const src = url(page.row.src);
+  if (src.origin !== location.origin || src.search || nestedFilm(page.row.src)) return false;
+  let file;
+  try { file = decodeURIComponent(fromFilm(src)); } catch { return false; }
+  if (file.startsWith('../')) return false;
+  cancelScrubPoster();
+  const image = new Image();
+  const open = () => {
+    if (posterRequest?.image !== image) return;
+    clearTimeout(posterRequest.timer);
+    posterRequest.opening = true;
+    if (!page.child && !page.awake && activeAt(page, shownT)) dwell(shownT);
+  };
+  posterRequest = { page, image, opening: false, timer: setTimeout(open, POSTER_LEAD_MS) };
+  image.dataset.scrubPoster = page.id;
+  image.src = '__film/scrub-poster?' + new URLSearchParams({ of: file, w: String(stage.w), h: String(stage.h) });
+  void image.decode().then(() => {
+    if (posterRequest?.image !== image || !activeAt(page, shownT) || page.child) return;
+    Object.assign(image.style, {
+      position: 'absolute', left: '0', top: '0', width: stage.w + 'px', height: stage.h + 'px',
+      background: 'black', pointerEvents: 'none', zIndex: page.el.style.zIndex,
+    });
+    hideScrubPoster();
+    scrubPoster = image;
+    document.body.append(image);
+  }, open);
+  return true;
+}
 function dwell(t) {
   let opening = 0;
   for (const c of pagesAwake) if (!c.child && !c.wakeFailed) opening++;
@@ -2669,6 +2737,8 @@ function pendingScrub(t, reconsider) {
   return pending.length ? to => pending.some(holds => holds(to)) : null;
 }
 function prepareSeekPages(t) {
+  lastScrub = null;
+  cancelScrubPoster();
   clearTimeout(settleNear);
   for (const c of pagesAwake) {
     if (c.seekLoading && !c.shown && !activeAt(c, t) && !cueing.has(c)) restPage(c, true);
@@ -4186,6 +4256,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
   if (live) standsSince = NaN;
   if (live) { watchedAt = realNow(); warmSoon(); }
   if (!playing) stopRolling();
+  if (!live || playing) hideScrubPoster();
   clearTimeout(settleNear);
   if (live && !playing) { near(t, { only: true, scrub }); settleNear = setTimeout(() => near(t), 250); } else near(t, { playing, exact: !live });
   if (scrub && how.moving) {
@@ -4314,6 +4385,7 @@ async function draw(t, live, play = null, how = null, sampling = PREVIEW) {
          stays until the one coming is open (a moment of the scene before, not of nothing); over a video or a still,
          which are drawn, an old page would be the wrong title on the right picture, and goes as always */
       const held = partial && !clips.some((c) => c.shown && c.kind !== 'sound' && (c.kind !== 'page' || c.child));
+      if (!held || !posterRequest) hideScrubPoster();
       if (held) unlinger(going.flatMap((c) => (c.kind === 'page' ? [c.el] : [])));
       if (complete) {
         standsSince = realNow();
@@ -5113,13 +5185,67 @@ function captionLayouts() {
 
 window.__filmVideos = () => ({ ...videoSeen });
 
+// A flat SVG page draws synchronously at the film clock. The new-surface screenshot still
+// rasterizes every pose in Chromium, including fractional edges and group opacity.
+const paintedSvgs = new WeakMap();
+window.__filmPresentedSvg = () => {
+  if (!EXACT_HOST || !window.filmHost?.reuseWakeFrame || captionLayers.length) return false;
+  let page;
+  for (const c of clips) {
+    // The SVG may already be warm from drawing over the outgoing video.
+    if (!c.seen && c.kind !== 'sound' && c.visibilityDraw === draws) return false;
+    if (!c.seen || c.kind === 'sound') continue;
+    if (page || c.kind !== 'page') return false;
+    page = c;
+  }
+  return presentedSvg(page);
+};
+
+function presentedSvg(page) {
+  if (!page || page.exactAt !== draws || page.moves || page.fade || page.overrides?.length) return false;
+  const win = page.win, doc = win?.document;
+  const svg = doc?.body?.querySelector(':scope > svg');
+  if (!svg || svg.namespaceURI !== 'http://www.w3.org/2000/svg' || !win.filmHost || win.filmHost.frameRequested
+    || document.getAnimations().length || document.fonts.status !== 'loaded'
+    || doc.readyState !== 'complete' || doc.fonts.status !== 'loaded' || doc.adoptedStyleSheets.length
+    || doc.querySelector('link, base, meta[http-equiv], script[src]')) return false;
+  for (const el of doc.body.childNodes) {
+    if (el.nodeType === 3 && el.textContent.trim()) return false;
+    if (el.nodeType === 1 && el !== svg && !['script', 'style'].includes(el.localName)) return false;
+  }
+  // SMIL, external paint servers, text, filters and 3D layers can change after layout.
+  const nodes = svg.getElementsByTagName('*');
+  if (nodes.length > 256) return false;
+  for (const el of nodes) {
+    if (el.namespaceURI !== svg.namespaceURI || !/^(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon|title|desc)$/.test(el.localName)) return false;
+  }
+  for (const el of [page.el, doc.documentElement, doc.body, svg, ...nodes]) {
+    const css = el.ownerDocument.defaultView.getComputedStyle(el);
+    // The individual transform properties do not appear in the computed transform matrix.
+    if (el.shadowRoot || !flatLayer(css) || css.filter !== 'none' || css.clipPath !== 'none' || css.maskImage !== 'none'
+        || css.rotate !== 'none' || css.translate.split(' ').length > 2 || css.scale.split(' ').length > 2
+        || css.backgroundImage !== 'none' || css.mixBlendMode !== 'normal' || css.fill.startsWith('url(') || css.stroke.startsWith('url(')
+        || css.markerStart !== 'none' || css.markerMid !== 'none' || css.markerEnd !== 'none') return false;
+  }
+  for (const animation of doc.getAnimations()) {
+    const effect = animation.effect;
+    if (!(animation instanceof win.CSSAnimation) || animation.playState !== 'paused' || animation.timeline !== doc.timeline
+      || !(effect instanceof win.KeyframeEffect) || !svg.contains(effect.target) || effect.pseudoElement
+      || effect.getKeyframes().some(key => Object.keys(key).some(k =>
+        !['offset', 'computedOffset', 'easing', 'composite', 'transform', 'translate', 'scale', 'opacity'].includes(k)))) return false;
+  }
+  const previous = paintedSvgs.get(svg);
+  paintedSvgs.set(svg, draws);
+  return previous === draws - 1 && page.visibilityDraw !== draws;
+}
+
 // The Windows host asks this only for an immediate new-surface screenshot. Every visible video needs this
 // draw's presentation. Return 'video-only' only when the same layers are already on screen and a fresh
 // video frame is all that needs compositing. Keep a layout tick for changed text and flat transforms.
 const paintedClips = new WeakMap();
-window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
+window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false, svgOverlay = false) => {
   if (doc.colorLayers?.length || !EXACT_HOST || !window.filmHost?.reuseWakeFrame) return false;
-  let video = false, settled = true, same = allowImmediate;
+  let video = false, settled = true, same = allowImmediate, movingSvg = false;
   for (const c of clips) {
     if (c.visibilityDraw === draws) settled = false;
     if (!c.seen || c.kind === 'sound') continue;
@@ -5137,13 +5263,19 @@ window.__filmPresentedVideo = (stillPictures = [], allowImmediate = false) => {
           || (!/\.jpe?g$/i.test(url(c.row.src).pathname) && !stillPictures.includes(c.el.currentSrc))) return false;
     } else if (c.kind === 'page') {
       const page = settledPage(c, stillPictures);
-      if (!page) settled = false;
-      if (page !== 'unchanged') same = false;
+      if (!page && svgOverlay && !captionLayers.length && presentedSvg(c)) movingSvg = true;
+      else {
+        if (!page) settled = false;
+        if (page !== 'unchanged') same = false;
+      }
     } else return false;
   }
   if (!video || !settled || captionLayers.some((layer) => layer.changedAtDraw === draws)) return false;
   if (!document.getAnimations().every(({ effect }) => effect?.target?.style?.visibility === 'hidden'
     && getComputedStyle(effect.target).visibility === 'hidden')) return false;
+  // Only the SVG contents may have changed. The video must have presented
+  // this seek's decoded frame and the new SVG pose still gets a layout tick.
+  if (movingSvg) return same && 'svg-video';
   return same ? 'video-only' : true;
 };
 

@@ -1,0 +1,231 @@
+/* Home's third corner action, aligned with the existing appearance and GitHub controls. */
+.gift { --beside: calc(2 * (var(--button-size) + 4px)); }
+.gift ~ :global(.of-inbox-slot[data-home]) { margin-right: 38px; }
+/* The banner and corner actions fill the first row. Keep the notice clear of both. */
+:global([data-scroller]):has(.banner):not(:has(:global([data-home-inspiration] [data-pinned]))) > :global(.of-inbox-slot[data-home]) { top: 52px; right: 18px; margin-right: 0; }
+.gift img { width: calc(var(--button-size) - 10px); height: auto; transform-origin: 50% 84%; }
+@media (prefers-reduced-motion: no-preference) {
+  .gift button:not([data-opened]) img { animation: offer 6.8s ease infinite; transition: translate .24s, rotate .24s; }
+  .gift button:not([data-opened]):is(:hover, :focus-visible) img { animation: none; translate: 0 -2px; rotate: -8deg; }
+  .receipt img { animation: unwrap .44s cubic-bezier(.16,.92,.48,1.24); }
+}
+@keyframes offer {
+  68%, 82% { transform: none; }
+  72% { transform: rotate(-6deg) translateY(-1px); }
+  76% { transform: rotate(4deg); }
+}
+@keyframes unwrap { from { opacity: .2; transform: scale(.75) rotate(-8deg); } }
+
+/* The band shares the titlebar's centre line and leaves both corners free for window actions. */
+.banner {
+  --ink: #33424f;
+  --gold: #8c501d;
+  --wash: #768fa915;
+  --sheen: #dea45126;
+  --edge: #32476620;
+  position: absolute;
+  z-index: 4;
+  inset: 12px calc(140px + var(--titlebar-right-x, 0px)) auto 140px;
+  container: festival-bar / inline-size;
+  pointer-events: none;
+}
+:global([data-side-page-host]:not([data-docked])) .banner { left: calc(var(--titlebar-logo-x) + 100px); }
+:global([data-host-titlebar-right]) .banner { top: 1px; }
+.banner[data-tone='dark'] {
+  --ink: #e2e9f2;
+  --gold: #ffdfac;
+  --wash: #a4c1e411;
+  --sheen: #fabc6723;
+  --edge: #d1e5fe24;
+}
+.banner nav {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  position: relative;
+  isolation: isolate;
+  margin: auto;
+  height: 34px;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.banner nav::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 -12px;
+  background:
+    radial-gradient(ellipse 24% 160% at 10% 115%, var(--sheen), transparent),
+    linear-gradient(110deg, var(--wash), transparent 66%, var(--wash)),
+    var(--wall, transparent);
+  box-shadow: inset 0 1px var(--edge), inset 0 -1px var(--edge);
+  backdrop-filter: blur(8px);
+  mask-image: linear-gradient(90deg, transparent, #000 42px calc(100% - 42px), transparent);
+}
+.banner[data-walled] nav::before { --wall: rgb(250 251 255 / .84); border-radius: 18px; inset-inline: 0; mask-image: none; }
+.banner[data-walled][data-tone='dark'] nav::before { --wall: rgb(16 22 32 / .8); }
+.banner button {
+  display: flex;
+  align-items: center;
+  height: 28px;
+  border-radius: 14px;
+  padding-inline: 14px;
+  font-size: 12.5px;
+  font-weight: 450;
+  line-height: 1.25;
+  color: inherit;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.banner button:enabled:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+.banner .title {
+  gap: 7px;
+  color: var(--gold);
+  font: 600 14px/1.24 'Songti SC', STSong, 'Noto Serif CJK SC', serif;
+  letter-spacing: .08em;
+}
+.banner:lang(en) .title { font: 500 15px/1.15 'Iowan Old Style', Georgia, serif; letter-spacing: -.015em; }
+.banner button:disabled { cursor: default; opacity: .8; }
+.banner .title svg { margin-top: -2px; }
+.banner .title .brand {
+  display: inline-flex; align-items: center; gap: 9px;
+  font: 600 13px/1.2 system-ui, sans-serif; letter-spacing: -.02em;
+}
+.banner .title .brand::after { content: ''; width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .65; }
+@container festival-bar (width < 960px) {
+  .banner:lang(en) .title .brand { display: none; }
+}
+@container festival-bar (width < 820px) {
+  .banner:lang(zh) .title .brand { display: none; }
+}
+.offer, .price { position: relative; }
+.offer::before, .price::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  height: 11px;
+  width: 1px;
+  background: currentColor;
+  opacity: .2;
+}
+.offer span + span, .price .compact { display: none; }
+.banner .all { gap: 3px; padding-inline: 10px 7px; color: var(--gold); }
+.banner .close { padding: 0 8px; margin-right: 4px; opacity: .58; }
+.banner .close:is(:hover, :focus-visible) { opacity: 1; }
+@media (prefers-reduced-motion: no-preference) {
+  .banner button { transition: background-color .18s, opacity .18s; }
+  .banner svg { transition: transform .24s; }
+  .banner .title:hover svg { transform: translateY(-1px) rotate(-6deg); }
+  .banner .all:hover svg { transform: translateX(2px); }
+}
+
+/* Keep the two offers ahead of the repeated link when space is tight. */
+@container festival-bar (width < 855px) {
+  .banner button:not(.all, .close) { padding-inline: 10px; }
+  .banner:lang(en) .all { display: none; }
+}
+@container festival-bar (width < 730px) {
+  .banner .all { display: none; }
+  .banner:lang(en) .offer span:first-child { display: none; }
+  .banner:lang(en) .offer span:nth-child(2) { display: inline; }
+}
+@container festival-bar (width < 660px) {
+  .banner:lang(en) .title .name { display: none; }
+}
+@container festival-bar (width < 600px) {
+  .banner button:not(.all, .close) { padding-inline: 7px; font-size: 12px; }
+  .banner:lang(zh) .offer span:first-child { display: none; }
+  .banner:lang(zh) .offer span:nth-child(2) { display: inline; }
+}
+@container festival-bar (width < 510px) {
+  .banner .title .name { display: none; }
+}
+@container festival-bar (width < 450px) {
+  .banner:lang(en) .offer span:nth-child(2),
+  .banner:lang(zh) .offer span:nth-child(2), .price span:first-child { display: none; }
+  .banner .offer .compact, .banner .price .compact { display: inline; }
+}
+/* At the smallest window sizes the two offers share the same titlebar height. */
+@container festival-bar (width < 370px) {
+  .banner nav { display: grid; grid-template-columns: auto auto auto; grid-template-rows: 1fr 1fr; }
+  .banner .title, .banner .close { grid-row: 1 / 3; }
+  .banner .close { grid-column: 3; }
+  .banner :is(.offer, .price) { grid-column: 2; height: 17px; justify-content: center; }
+  .banner button:not(.all, .close) { font-size: 11px; padding-inline: 4px; }
+}
+@container festival-bar (width < 210px) {
+  .banner .title { display: none; }
+}
+@container festival-bar (width < 170px) {
+  .banner nav { display: none; }
+}
+/* On an unconfirmed start, retry is the only way to act on the banner. */
+@container festival-bar (width < 960px) {
+  .banner[data-offline] .title .brand { display: none; }
+}
+@container festival-bar (width < 855px) {
+  .banner[data-offline] .title { display: none; }
+  .banner[data-offline] .all { display: flex; }
+}
+@container festival-bar (width < 370px) {
+  .banner[data-offline] .all { grid-area: 1 / 1 / 3 / 2; padding: 0 3px; font-size: 11px; }
+  .banner[data-offline] .all svg { display: none; }
+}
+
+.receipt {
+  width: min(340px, calc(100% - 36px));
+  margin: auto;
+  padding: 0;
+  border-radius: 24px;
+  border: 1px solid var(--dialog-line);
+  background: var(--dialog-bg);
+  box-shadow: var(--dialog-shadow);
+  color: var(--text);
+  text-align: center;
+}
+.receipt::backdrop { background: var(--dialog-shade); }
+.receipt > div { padding: 32px 22px 24px; background: radial-gradient(ellipse at 50% -20%, #ff775638, transparent 68%); }
+.receipt img { margin: auto; }
+.receipt h2 { margin: 14px 0 4px; font: 600 28px/1.45 'Songti SC', STSong, serif; letter-spacing: .08em; }
+.receipt p { font-size: 14px; }
+.receipt strong { font-size: 18px; }
+.receipt small { display: block; margin: 12px 0 20px; color: var(--text-muted); font-size: 12px; }
+.receipt button { padding: 9px 30px; border-radius: 24px; color: var(--on-primary); background: var(--primary); font-size: 14px; }
+.receipt button:hover { background: var(--primary-hover); }
+.receipt:lang(en) h2 { font: 500 28px/1.4 'Iowan Old Style', Georgia, serif; letter-spacing: -.02em; }
+.receipt:lang(en) small { line-height: 1.5; }
+
+.gift .error { position:absolute; right:0; top:100%; min-width:210px; max-width:300px; padding:10px 14px; border-radius:12px; background:#252529; color:white; font-size:13px; line-height:1.5; }
+
+/* Anchor the post to the snow line, independently of the first-use label. */
+.wish {
+  position:absolute; z-index:2; bottom:100%; left:18px; min-width:44px; height:52px;
+  display:inline-flex; align-items:center; justify-content:center; gap:9px; cursor:pointer;
+  padding:0; border:0; background:transparent; border-radius:12px;
+  -webkit-app-region:no-drag; color:var(--text); text-shadow:var(--lift);
+}
+.wish span { display:flex; align-items:center; gap:2px; font-size:12.5px; font-weight:500; padding-right:6px; }
+.wish span svg { opacity:.62; }
+.wish:focus-visible { outline:1.5px solid currentColor; outline-offset:2px; }
+.post { flex:none; display:block; overflow:visible; pointer-events:none; filter:drop-shadow(0 2px 2px #50201626); }
+.post [data-post-snow][d] + g { display:none; }
+.postFlag { transform-origin:29px 55px; }
+.postLetter { transform-origin:64px 50px; }
+.postSpark { opacity:0; transform-origin:95px 16px; }
+.wish:is(:hover, :focus-visible) .postSpark { opacity:1; }
+@media (prefers-reduced-motion:no-preference) {
+  .postLetter, .postFlag { transition:transform .3s cubic-bezier(.22, .8, .24, 1); }
+  .wish:is(:hover, :focus-visible) .postFlag { transform:rotate(10deg); }
+  .wish:is(:hover, :focus-visible) .postLetter { transform:translate(5px, -4px) rotate(-15deg); }
+  .wish:active .postLetter { transform:translate(-3px, 1px); transition-duration:.1s; }
+  .postSpark { transform:scale(.4); transition:opacity .2s ease, transform .3s ease; }
+  .wish:is(:hover, :focus-visible) .postSpark { transform:scale(1); }
+  .wish span svg { transition:transform .2s ease; }
+  .wish:hover span svg { transform:translateX(2px); }
+}
+@container composer (max-width:690px) {
+  .wish { left:10px; height:44px; }
+  .wish span { display:none; }
+  .post { width:46px; height:auto; }
+}

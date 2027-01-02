@@ -10,10 +10,11 @@
  */
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { isImportedLut, lutParts } from '../../src/color/index.mjs';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
+import { readStoreSync, setAsideSync } from '../../src/store-file.mjs';
 
 /**
  * @typedef {{ path: string, file: string, originalFile?: string }} PresetFile `path` its place in a project; `file` its name in the store
@@ -89,8 +90,16 @@ export function colorPresetsOf(raw) {
 }
 
 /** @returns {ColorPreset[]} */
-export function readColorPresets() {
-  try { return colorPresetsOf(JSON.parse(readFileSync(listFile(), 'utf8'))?.presets); } catch { return []; }
+export function readColorPresets(forWrite = false) {
+  const text = readStoreSync(listFile());
+  if (text === null) return [];
+  let raw;
+  try { raw = JSON.parse(text); } catch { /* the list can still be shown as empty */ }
+  const list = raw?.presets;
+  const presets = colorPresetsOf(list);
+  /* what could not be read of it is kept beside it before the list is written anew, and the files it may name stay */
+  if (forWrite && (!Array.isArray(list) || list.length !== presets.length)) setAsideSync(listFile());
+  return presets;
 }
 
 /** The list written, and the files no preset names any more taken away. @param {ColorPreset[]} presets */
@@ -100,8 +109,10 @@ function writeColorPresets(presets) {
   const at = `${listFile()}.${process.pid}.tmp`;
   writeFileSync(at, `${JSON.stringify({ presets: next }, null, 2)}\n`);
   renameSync(at, listFile());
+  const files = readdirSync(folder());
+  if (files.some((file) => file.startsWith(`${basename(listFile())}.damaged-`))) return next;
   const named = new Set(next.flatMap((p) => p.after.flatMap((f) => f.originalFile ? [f.file, f.originalFile] : [f.file])));
-  for (const file of readdirSync(folder())) if (STORED.test(file) && !named.has(file)) rmSync(join(folder(), file), { force: true });
+  for (const file of files) if (STORED.test(file) && !named.has(file)) rmSync(join(folder(), file), { force: true });
   return next;
 }
 
@@ -133,7 +144,7 @@ export function saveColorPreset(body) {
   }
   const finish = finishOf(input.finish);
   if (input.layer == null && !over && !files.length && !Object.keys(finish).length) throw new HttpError(400, 'Nothing to save: this clip has no color of its own.');
-  const before = readColorPresets();
+  const before = readColorPresets(true);
   if (before.length >= MAX_COLOR_PRESETS) throw new HttpError(409, `There are ${MAX_COLOR_PRESETS} color presets already. Delete one first.`);
   /** @type {ColorPreset} */
   const preset = {
@@ -156,7 +167,7 @@ export function saveColorPreset(body) {
 export function renameColorPreset(id, name) {
   const next = cleanName(name);
   if (!next) throw new HttpError(400, 'Name the preset.');
-  const list = readColorPresets();
+  const list = readColorPresets(true);
   const was = list.find((p) => p.id === id);
   if (!was) throw new HttpError(404, 'No such color preset.');
   const preset = { ...was, name: next };
@@ -166,7 +177,7 @@ export function renameColorPreset(id, name) {
 /** @param {string} id @returns {{ presets: ColorPreset[] }} */
 export function deleteColorPreset(id) {
   if (!PRESET_ID.test(id)) throw new HttpError(400, 'Invalid preset id.');
-  return { presets: writeColorPresets(readColorPresets().filter((p) => p.id !== id)) };
+  return { presets: writeColorPresets(readColorPresets(true).filter((p) => p.id !== id)) };
 }
 
 /** A kept file's text (a filter's, a LUT's). @param {string} file */

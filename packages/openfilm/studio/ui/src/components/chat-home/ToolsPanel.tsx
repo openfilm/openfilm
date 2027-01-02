@@ -8,6 +8,7 @@
  * (tools/Bring, Create, Record), each a page of this window and never another over it. Where one is in it is told by who opened it (`place`), so that a
  * press on the small card (ToolMenu) or in a menu comes to the right page.
  */
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
 import { createPortal } from 'react-dom';
 import { Check, ChevronDown, ChevronLeft, ChevronRight, CircleUser, Mic, Search, WandSparkles, X, type LucideIcon } from 'lucide-react';
@@ -96,7 +97,8 @@ export function ToolsPanel({ tools, doing, hearing, place, onPlace, toast, makin
   const tongue = React.useSyncExternalStore(voiceTongue.subscribe, voiceTongue.get) || homeLanguage(language);
   const made = useMade(), more = useMore();
   const panel = React.useRef<HTMLDivElement>(null), body = React.useRef<HTMLDivElement>(null), search = React.useRef<HTMLInputElement>(null);
-  const publish = place.publish, given = publish?.thing ? tools.of(publish.thing) : undefined, make = publish ? undefined : place.make, opened = !publish && !make && place.thing ? tools.of(place.thing) : undefined;
+  const scope = useKeepsakeScope();
+  const publish = scope ? place.publish : undefined, given = publish?.thing ? tools.of(publish.thing) : undefined, make = publish ? undefined : place.make, opened = !publish && !make && place.thing ? tools.of(place.thing) : undefined;
   /* a page of its own in place of the list */
   const inside = Boolean(publish || make || opened);
   const embedded = Boolean(library);

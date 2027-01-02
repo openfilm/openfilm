@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,7 +10,7 @@ import { openProject } from 'openfilm/kernel/server/projects';
 import { startStudio } from 'openfilm/server';
 import { showWorkbench } from 'openfilm/testing/show-workbench';
 
-async function withBoard(nodes, run) {
+async function withBoard(nodes, run, setup) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-canvas-warm-'));
   const names = ['HOME', 'SHARED_HOME', 'LIBRARY', 'SAVED', 'EXPORTS', 'TRASH_DIR'];
   const saved = new Map(names.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
@@ -18,6 +19,7 @@ async function withBoard(nodes, run) {
   try {
     const root = join(process.env.OPENFILM_LIBRARY, 'Board');
     await mkdir(join(root, '.openfilm'), { recursive: true });
+    await setup?.(root);
     await writeFile(join(root, 'page.html'), '<body style="background:#234"><script>window.film={duration:3,frame(){}}</script>');
     await writeFile(join(root, 'film.html'), filmHtml({ stage: { w: 1280, h: 720 }, tracks: [{ clips: [{ id: 'page', src: 'page.html', time: [0, 3] }] }] }));
     const board = JSON.stringify({ nodes, edges: [] });
@@ -98,6 +100,7 @@ test('an open video node picks up a service sign-in without reloading the canvas
       // The modal is gone before the external browser finishes. Both canvases are already open.
       for (const tab of [page, other]) {
         await tab.getByRole('button', { name: /^Seedance 2\.0 Fast/ }).waitFor();
+        assert.equal(await tab.locator('[data-model-tag="video"] [data-model-brand="bytedance"]').count(), 1);
         assert.equal(await tab.getByRole('button', { name: 'Connect a service', exact: true }).count(), 0);
         assert.equal(await tab.getByPlaceholder(/^Describe how the camera moves/).inputValue(), 'A camera moves toward the sea.');
       }
@@ -324,6 +327,61 @@ test('the edit warms a fitted hidden canvas without writing it; the first switch
     await page.waitForTimeout(800); // opening or changing layouts must stay clean past the autosave window too
     assert.equal(await readFile(file, 'utf8'), board);
     assert.deepEqual(requests, ['GET'], 'no second load on switching');
+  });
+});
+
+test('switching to Chat pauses the kept canvas, including late playback and the trim dialog', {
+  timeout: 90_000, skip: spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' }).status !== 0,
+}, async () => {
+  const nodes = [{ id: 'sound', x: 0, y: 0, path: 'assets/tone.wav' }, { id: 'clip', x: 540, y: 0, path: 'assets/clip.webm' }];
+  await withBoard(nodes, async ({ page, url }) => {
+    await page.addInitScript(() => {
+      if (window.top !== window) return;
+      const state = { projectId: location.pathname.split('/')[2], current: 'c1', sessions: [] };
+      localStorage.setItem('openfilm.mode', 'studio');
+      localStorage.setItem(`openfilm.workbench:${state.projectId}:c1`, 'canvas');
+      window.openfilmHost = { version: 1, conversations: {
+        get: () => state, subscribe: () => () => {}, list: async () => state, open: async () => {}, setTitleSlot: () => {}, setManagerSlot: () => {},
+      } };
+    });
+    await page.goto(url);
+    const canvas = page.locator('[data-studio-canvas][data-canvas-ready="1"]');
+    const mode = async (next) => {
+      await page.evaluate(value => {
+        localStorage.setItem('openfilm.mode', value);
+        window.dispatchEvent(new StorageEvent('storage', { key: 'openfilm.mode', newValue: value }));
+      }, next);
+      await (next === 'chat' ? page.locator('[data-screening-controls]') : canvas).waitFor();
+    };
+    await canvas.waitFor();
+    await canvas.locator('[data-sound-card] button').click();
+    const clip = page.getByTestId('rf__node-clip');
+    await clip.click();
+    await clip.getByRole('button', { name: 'View full screen' }).click();
+    const playing = '[data-sound-card] audio, [data-studio-canvas] video[controls]';
+    await page.waitForFunction(selector => {
+      const media = [...document.querySelectorAll(selector)];
+      return media.length === 2 && media.every(el => !el.paused && el.currentTime > 0);
+    }, playing);
+    await mode('chat');
+    assert.deepEqual(await page.locator(playing).evaluateAll(all => all.map(el => el.paused)), [true, true]);
+    await canvas.locator('audio').evaluate(el => { void el.play().catch(() => {}); });
+    await page.waitForFunction(() => document.querySelector('[data-sound-card] audio').paused);
+    await mode('studio');
+    await page.keyboard.press('Escape');
+    await clip.getByRole('button', { name: 'Trim', exact: true }).click();
+    const trim = page.getByRole('dialog', { name: 'Trim' });
+    await trim.locator('video').click();
+    await page.waitForFunction(() => document.querySelector('[role="dialog"] video')?.currentTime > 0);
+    await mode('chat');
+    await trim.waitFor({ state: 'hidden' });
+    await mode('studio');
+    assert.equal(await trim.locator('video').evaluate(el => el.paused && el.currentTime > 0), true);
+  }, async root => {
+    const assets = join(root, 'assets');
+    await mkdir(assets, { recursive: true });
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=blue:s=160x90:r=10:d=30', '-c:v', 'libvpx', join(assets, 'clip.webm')]);
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=r=16000:cl=mono:d=30', join(assets, 'tone.wav')]);
   });
 });
 

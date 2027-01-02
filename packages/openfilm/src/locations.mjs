@@ -16,6 +16,7 @@ import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { isProjectFolder } from './project-folder.mjs';
+import { readObjectStoreSync, readStoreSync } from './store-file.mjs';
 
 /** Studio's own home (its settings and keys, not the person's work): OPENFILM_HOME, else ~/.openfilm. */
 export const studioHomeDir = () => process.env.OPENFILM_HOME || join(homedir(), '.openfilm');
@@ -29,7 +30,7 @@ export const sharedHome = () => process.env.OPENFILM_SHARED_HOME || studioHomeDi
 /** One value of the shared prefs.json (`home`: the home that holds it), or undefined. @param {string} key */
 export function sharedPref(key, home = sharedHome()) {
   try {
-    const raw = JSON.parse(readFileSync(join(home, 'prefs.json'), 'utf8'));
+    const raw = JSON.parse(readStoreSync(join(home, 'prefs.json')) ?? '{}');
     return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw[key] : undefined;
   } catch {
     return undefined;
@@ -44,13 +45,17 @@ export function setSharedPref(key, value, home = sharedHome()) {
   setSharedPrefs({ [key]: value }, home);
 }
 
-/** Keep related shared preferences in a single write. @param {Record<string, unknown>} patch */
+/**
+ * Build nested changes from the same successful read that will be written back.
+ * @typedef {Record<string, unknown>} SharedPrefs
+ * @param {SharedPrefs | ((current: SharedPrefs) => SharedPrefs)} patch
+ */
 export function setSharedPrefs(patch, home = sharedHome()) {
   const at = join(home, 'prefs.json');
-  let kept = {};
-  try { const raw = JSON.parse(readFileSync(at, 'utf8')); if (raw && typeof raw === 'object' && !Array.isArray(raw)) kept = raw; } catch { /* none yet */ }
+  const kept = readObjectStoreSync(at);
+  const changes = typeof patch === 'function' ? patch(kept) : patch;
   mkdirSync(home, { recursive: true });
-  writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...patch }, null, 2)}\n`);
+  writeFileSync(`${at}.${process.pid}.tmp`, `${JSON.stringify({ ...kept, ...changes }, null, 2)}\n`);
   renameSync(`${at}.${process.pid}.tmp`, at);
 }
 

@@ -24,20 +24,21 @@ import { starId } from './desk';
 import { heldCell } from './drag';
 import { useFolders } from './folders';
 import { fits, landFiles, packOf } from './landing';
+import { dropAudio } from './material-in';
 import { newBrand } from './new-brand';
 import { SUBJECT_TYPES } from '@/lib/library-roles';
 import { newRole } from './new-role';
 import { moveFiles } from './own-files';
 import { keepAll, stockPath } from './stock-take';
 import type { ThingOf } from './things';
-import { fromBrowser, landWeb, type FromBrowser } from './web-in';
+import { fromBrowser, landWeb } from './web-in';
 
 /** How long something is held over what is folded before it unfolds (ms). */
 const HOLD = 350;
 /** What is done as it is let go of here; `move`: it goes from where it was. */
 interface Way { move?: boolean; run: () => unknown }
 /** What is held from outside; `web`: out of a browser, which of a picture and a link is only known once it is let go of. */
-interface Files { types: readonly string[]; web: boolean; read: () => { files: File[]; folders: File[]; web: FromBrowser | null } }
+interface Files { types: readonly string[]; web: boolean; data: DataTransfer }
 
 export function LeftDrops({ within, onShow, onExpand }: { within: React.RefObject<HTMLElement | null>; onShow: () => void; onExpand: () => void }) {
   const t = useT();
@@ -96,7 +97,7 @@ const filesOf = (event: DragEvent): Files | null => {
   const data = event.dataTransfer;
   const web = Boolean(data && isWebDrop(data));
   if (!data || heldCell.get() || (!web && !isMediaFileDrop(data))) return null;
-  return { web, types: [...data.items].filter((item) => item.kind === 'file').map((item) => item.type), read: () => { const { files, folders } = dropped(data); return { files, folders: folders.map((folder) => folder.file), web: fromBrowser(data) }; } };
+  return { web, types: [...data.items].filter((item) => item.kind === 'file').map((item) => item.type), data };
 };
 /** What is lit for a row: the whole of it, the button at its end too. */
 const litOf = (row: HTMLElement): HTMLElement => (row.dataset.navigationProjectGroup !== undefined ? row.firstElementChild as HTMLElement : row.matches('[data-asset-kind], [data-file-library], [data-asset-subject]') ? row : row.parentElement!);
@@ -138,29 +139,36 @@ function wayOfThings(row: HTMLElement, { things, desk }: NonNullable<ReturnType<
   return come.length ? { move: true, run: async () => moveFiles(come, await packOf(kind), t(`libraryPage.mine_${kind}`)) } : null;
 }
 
-function wayOfFiles(row: HTMLElement, { types, web: page, read }: Files, { landing, onShow }: Now): Way | null {
+function wayOfFiles(row: HTMLElement, { types, web: page, data }: Files, { landing, onShow }: Now): Way | null {
   const kind = kindOfRow(row);
   if (!kind) return null;
   const pictures = page || types.some((type) => type.startsWith('image/'));
   if ((kind === 'role' || kind === 'brand') && !pictures) return null;
-  if (!['files', 'fav', 'role', 'brand'].includes(kind) && !(page && kind === 'sticker') && !types.some((type) => fits(kind, type))) return null;
+  // Folders and some audio files have no useful type until the drop exposes their names.
+  const audio = kind === 'sound' || kind === 'music';
+  const unknownAudio = audio && types.some((type) => !type || type === 'application/octet-stream' || type === 'application/ogg');
+  if (!['files', 'fav', 'role', 'brand'].includes(kind) && !(page && kind === 'sticker') && !unknownAudio && !types.some((type) => fits(kind, type))) return null;
+  const show = () => {
+    bringToFront('page');
+    showLibrarySpot({ kind, at: '' });
+    onShow();
+  };
   return {
     run: async () => {
-      const { files, folders, web } = read();
+      const web = fromBrowser(data);
+      if (audio && !web) { show(); return dropAudio(kind, data); }
+      const { files, folders } = dropped(data);
       const library = row.dataset.fileLibrary;
       if (library && library !== currentSpace().active.id) {
         await changeSpace({ action: 'switch', id: library });
         landing = spaceRoot();
       }
-      /* where they land is where one looks next: on its page, also from beside a film */
-      bringToFront('page');
-      showLibrarySpot({ kind, at: '' });
-      onShow();
+      show();
       const made = kind === 'role' ? (own: string) => newRole(subjectOf(row), { own: [own] }) : kind === 'brand' ? (own: string) => void realPathOf(own).then((path) => newBrand({ own: { file: own, path } })) : undefined;
       if (web) await landWeb(kind, web, { landing, made });
       else if (kind === 'role') newRole(subjectOf(row), { files: files.filter((file) => file.type.startsWith('image/')) });
       else if (kind === 'brand') newBrand({ logo: files.find((file) => file.type.startsWith('image/')) });
-      else await landFiles(kind, files, folders, landing);
+      else await landFiles(kind, files, folders.map((folder) => folder.file), landing);
     },
   };
 }

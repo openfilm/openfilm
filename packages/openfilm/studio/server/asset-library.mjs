@@ -2,13 +2,13 @@
 /** The library's record, kept with Saved: each file's identity (what a project took from it remembers it by) and the
  * folders seen last. File bytes remain under Saved's existing access rules. */
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
+import { copyFile, lstat, mkdir, open, readlink, stat } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
 import { savedRoot } from '../../src/locations.mjs';
 import { libraryRoot, libraryRel, libraryBundleEntry, listLibrary, takeSaved } from './saved.mjs';
 import { PACKS } from './own-packs.mjs';
 import { kindOf, readable, relink } from './files.mjs';
-import { readStore, writeAtomic } from './atomic.mjs';
+import { holding, readStore, writeAtomic } from './atomic.mjs';
 import { HttpError } from './http.mjs';
 import { listProjects, TOOL_DIR } from './projects.mjs';
 import { playedByPlugins } from './plugin-hooks.mjs';
@@ -35,20 +35,23 @@ const catalogFile = async () => join(await libraryRoot(), '.openfilm-library.jso
 /** @type {{ file: string; mtime: number; size: number; catalog: Catalog; json: string } | null} */
 let memo = null;
 /** @returns {Promise<Catalog>} */
-async function readCatalog(/** @type {string | undefined} */ file = undefined) {
+async function readCatalog(/** @type {string | undefined} */ file = undefined, /** @type {boolean} */ fresh = false) {
   file ??= await catalogFile();
   const info = await stat(file).catch(() => null);
-  if (info && memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
+  if (!fresh && info && memo?.file === file && memo.mtime === info.mtimeMs && memo.size === info.size) return memo.catalog;
   /* throws while it cannot be read: only one that is not there, or is damaged, is an empty record */
   const text = await readStore(file);
   if (text === null) return empty();
   try {
     const raw = JSON.parse(text);
-    if (raw.version !== 1 || !raw.items) return empty();
+    if (raw.version !== 1 || !raw.items) return unread();
     if (info) memo = { file, mtime: info.mtimeMs, size: info.size, catalog: raw, json: JSON.stringify(raw) };
     return raw;
-  } catch { return empty(); }
+  } catch { return unread(); }
 }
+/* records taken as empty because their file made no sense: a copy of it is kept before it is written over */
+const damaged = new WeakSet();
+const unread = () => { const catalog = empty(); damaged.add(catalog); return catalog; };
 let queue = Promise.resolve();
 let adding = Promise.resolve();
 /** @template T @param {() => Promise<T>} run @returns {Promise<T>} */
@@ -61,17 +64,21 @@ function editBindings(run) {
 function update(run) {
   const next = queue.then(async () => {
     const file = await catalogFile();
-    const previous = await readCatalog(file);
-    const catalog = structuredClone(previous);
-    const before = memo?.catalog === previous ? memo.json : JSON.stringify(previous);
-    const result = await run(catalog);
-    const after = JSON.stringify(catalog);
-    if (after !== before) {
-      await writeAtomic(file, `${after}\n`);
-      const info = await stat(file);
-      memo = { file, mtime: info.mtimeMs, size: info.size, catalog, json: after };
-    }
-    return result;
+    return holding(file, async () => {
+      /* another OpenFilm may have written this catalog since it was last read here */
+      const previous = await readCatalog(file, true);
+      const catalog = structuredClone(previous);
+      const before = memo?.catalog === previous ? memo.json : JSON.stringify(previous);
+      const result = await run(catalog);
+      const after = JSON.stringify(catalog);
+      if (after !== before) {
+        if (damaged.has(previous)) await copyFile(file, `${file}.damaged-${Date.now()}`);
+        await writeAtomic(file, `${after}\n`);
+        const info = await stat(file);
+        memo = { file, mtime: info.mtimeMs, size: info.size, catalog, json: after };
+      }
+      return result;
+    });
   });
   queue = next.then(
     () => {},
@@ -267,7 +274,7 @@ async function scanCatalog(scope, recursive, skipFolder) {
     await queue;
     const known = (await readCatalog()).snapshot;
     const live = await listLibrary({ at: scope, known, recursive, skipFolder });
-    return update(async catalog => {
+    const refresh = async (/** @type {Catalog} */ catalog) => {
       if (root !== savedRoot()) throw new HttpError(409, 'The library location changed. Refresh the Library.');
       // A forgotten or replaced link must never be resurrected by a slow read, even if it has the same name.
       let current = scans.get(key) === scan;
@@ -277,7 +284,14 @@ async function scanCatalog(scope, recursive, skipFolder) {
       }
       if (current) publish(catalog, live, scope, recursive, skipFolder && `saved/${skipFolder}`);
       return { catalog, missing: current && live.missing };
-    });
+    };
+    try { return await update(refresh); }
+    catch (error) {
+      // Browsing a read-only library still works. Refresh a private snapshot only for this response.
+      // Metadata edits use update directly and must never report success without writing.
+      if (!['EACCES', 'EPERM', 'EROFS', 'EBUSY'].includes(/** @type {NodeJS.ErrnoException} */ (error).code ?? '')) throw error;
+      return refresh(structuredClone(await readCatalog(undefined, true)));
+    }
   };
   /** @type {{scope: string, run: Promise<{catalog: Catalog, missing: boolean}>}} */
   const scan = { scope, run: run() };

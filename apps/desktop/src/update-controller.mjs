@@ -31,6 +31,7 @@ export function isNewer(candidate, current) {
  * @param {{ updater?: import('node:events').EventEmitter & Record<string, any>,
  *           loadUpdater?: () => Promise<import('node:events').EventEmitter & Record<string, any>>,
  *           nativeUpdater?: import('node:events').EventEmitter | null,
+ *           release?: { isBetaBuild: boolean, refresh: (channel?: string, offered?: string) => Promise<void> },
  *           version: string, channel?: 'stable' | 'beta', onChange: (state: object) => void,
  *           prepareRestart: () => Promise<{ ok: true } | { ok: false, error: string }>, install: () => Promise<void> | void,
  *           failedVersion?: string | null, manual?: boolean, now?: () => number }} options
@@ -40,13 +41,18 @@ export function isNewer(candidate, current) {
  * `manual`: notify-only mode (Linux `.deb`): never downloads packages, and `restart()` invokes `install` directly to
  * open the download page while keeping state at `available`.
  */
-export function createUpdateController({ updater, loadUpdater, nativeUpdater = null, version, channel = 'stable', onChange, prepareRestart, install, failedVersion = null, manual = false, now = Date.now }) {
-  let state = { status: 'idle', version, channel, availableVersion: null, progress: 0, checkedAt: null, error: null, manual };
+export function createUpdateController({ updater, loadUpdater, nativeUpdater = null, version, channel = 'stable', release, onChange, prepareRestart, install, failedVersion = null, manual = false, now = Date.now }) {
+  let state = { status: 'idle', version, channel, isBetaBuild: release?.isBetaBuild ?? false, availableVersion: null, progress: 0, checkedAt: null, error: null, manual };
   /** the check under way, which a second asker waits on instead of starting another */
   let checking = null;
   let installing = false;
   let downloadedVersion = null;
   const publish = (patch) => { state = { ...state, ...patch }; onChange({ ...state }); };
+  const refreshRelease = async (selected, offered) => {
+    if (!release) return;
+    try { await release.refresh(selected, offered); } catch { return; }
+    if (state.isBetaBuild !== release.isBetaBuild) publish({ isBetaBuild: release.isBetaBuild });
+  };
 
   const fail = (error) => {
     if (installing) return;
@@ -101,7 +107,11 @@ export function createUpdateController({ updater, loadUpdater, nativeUpdater = n
     },
     /** Check now; a check already under way is shared. Once an update is on its way there is nothing to check. */
     async check() {
-      if (['downloading', 'staging', 'ready', 'installing'].includes(state.status)) return { ...state };
+      if (['downloading', 'staging', 'ready', 'installing'].includes(state.status)) {
+        // Stable can catch up while a newer update waits for a restart. Never start a second download.
+        if (state.status === 'ready') await refreshRelease();
+        return { ...state };
+      }
       checking ??= (async () => {
         /* Load and subscribe once inside the check shared by the menu, settings and timer. */
         if (!updater) {
@@ -109,12 +119,16 @@ export function createUpdateController({ updater, loadUpdater, nativeUpdater = n
           bind(loaded);
           updater = loaded;
         }
+        const selected = state.channel;
         const result = await updater.checkForUpdates();
         /* The check resolves before its automatic download. That separate promise can reject after an error
            event too; consume it here so an offline update cannot become an unhandled main-process exception. */
         result?.downloadPromise?.catch(fail);
+        // Share the label lookup too, but let a channel switch start a new check while it finishes.
+        if (selected === state.channel && result?.updateInfo) return { label: refreshRelease(selected, result.updateInfo.version) };
       })().catch(fail).finally(() => { checking = null; });
-      await checking;
+      const result = await checking;
+      await result?.label;
       return { ...state };
     },
     /**

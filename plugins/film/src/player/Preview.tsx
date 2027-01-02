@@ -663,7 +663,7 @@ export const Preview = forwardRef<PreviewHandle, Props>(function Preview({ folde
         /* playing on it: told the line again, on its clock as now read */
         if (line.current && key === shownRef.current?.key) tellPlay(key);
       } else if (m.type === 'seeked' || m.type === 'seek-ready') {
-        if (m.drawn !== false && Number(m.drew) > (updateDrawn.current.get(key) ?? 0)) {
+        if (!m.partial && m.drawn !== false && Number(m.drew) > (updateDrawn.current.get(key) ?? 0)) {
           updateDrawn.current.set(key, Number(m.drew));
           askDrawn();
         }

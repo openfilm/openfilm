@@ -7,6 +7,7 @@
 import * as React from 'react';
 import { ArrowUpRight, Check, Gift, Hash, Loader2, Trophy } from 'lucide-react';
 import { useLanguage, useT } from '@/i18n';
+import { activitySchedule } from '../../i18n/activity-schedule';
 import { activityPicture, entered, inLanguage, openJoin, prizeName, useActivities, useActivityDays, useJoined, withoutPicture, type Activity } from '@/lib/activities';
 import { askEntry } from '@/lib/community-share';
 import { filmEntry, useFilms } from '@/lib/film-pages';
@@ -14,6 +15,7 @@ import { PickList } from '../chat-home/tools/PickList';
 import { ArticleBody, parseDoc } from './Article';
 import { useRemix } from './ExamplePage';
 import { FilmCard } from './FilmCard';
+import { ActivitySchedule } from './ActivitySchedule';
 import { ActivityTitle } from './ActivityCards';
 import { useMyWorks } from './MyWorks';
 import styles from './ActivityPage.module.css';
@@ -90,29 +92,34 @@ function Prizes({ activity }: { activity: Activity }) {
           <li key={prize}><span>{prizeName(t, prize)}</span><b>{number.format(credits)}</b><span>{t(places === 1 ? 'activity.place' : 'activity.places').replace('{n}', number.format(places))}</span></li>
         ))}
       </ul>
-      {activity.running && activity.judging ? <p className={styles.note}>{t('activity.judged').replace('{n}', String(activity.judging))}</p> : null}
+      {activity.running && !activity.closes && activity.judging ? <p className={styles.note}>{t('activity.judged').replace('{n}', String(activity.judging))}</p> : null}
     </div>
   );
 }
 
 export function ActivityPage({ id }: { id: string }) {
   const t = useT(), language = useLanguage();
-  const all = useActivities(), activity = all?.find((one) => one.id === id), films = useFilms(), daysOf = useActivityDays();
+  const all = useActivities(), activity = all?.find((one) => one.id === id), daysOf = useActivityDays();
+  // A deadline alone never publishes a contest. Wait for its official results.
+  const published = activity?.state === 'over' && (!activity.prizes.length || activity.winners.length > 0);
+  const films = useFilms(published ? undefined : null);
   const { remix, dialog } = useRemix();
   const words = activity ? inLanguage(activity.body, language) : '', doc = React.useMemo(() => parseDoc(words), [words]);
   if (!activity) return <div className={styles.page} data-community-scroll="" aria-busy={!all}>{all ? <p className={styles.none}>{t('activity.gone')}</p> : null}</div>;
   const { days, stands } = daysOf(activity), text = inLanguage(activity.text, language), reward = activity.prizes.length ? '' : inLanguage(activity.reward, language);
   const filmOf = (entry: string | null) => (entry ? films?.find((film) => filmEntry(film) === entry) : undefined);
-  const won = new Set(activity.winners.map(({ film }) => film)), others = (films ?? []).filter((film) => !won.has(filmEntry(film) ?? '') && entered(activity, film.tags));
+  const won = new Set(activity.winners.map(({ film }) => film)), others = (published ? films ?? [] : []).filter((film) => !won.has(filmEntry(film) ?? '') && entered(activity, film.tags));
   /* the films first, in the order of their prizes; one no longer listed, by its maker's name */
   const winning = activity.winners.flatMap((one) => { const film = filmOf(one.film); return film ? [{ ...one, shown: film }] : []; }), named = activity.winners.filter((one) => !filmOf(one.film));
+  const scheduled = !!(activity.prizes.length && activity.closes && activity.judging);
+  const body = words ? <section className={styles.body}><ArticleBody blocks={doc.blocks} /></section> : null;
   return (
     <div className={styles.page} data-community-scroll="" data-activity-page={id} data-activity-state={activity.state}>
       <div className={styles.column}>
         <header className={styles.head} data-plain={activity.picture ? undefined : ''}>
           {activity.picture ? <img src={activityPicture(activity)} alt="" draggable={false} onError={withoutPicture} /> : null}
           <div>
-            <p className={styles.when}><b data-running={activity.running || undefined}>{stands}</b>{days}</p>
+            <p className={styles.when}><b data-running={activity.running || undefined}>{stands}</b>{scheduled && activity.state === 'judging' ? activitySchedule[language].closed : days}</p>
             <h1><ActivityTitle activity={activity} /></h1>
             {text ? <p className={styles.text}>{text}</p> : null}
             {activity.prizes.length ? <Prizes activity={activity} /> : null}
@@ -122,10 +129,10 @@ export function ActivityPage({ id }: { id: string }) {
                 {activity.tag ? <div><dt><Hash size={15} strokeWidth={1.8} aria-hidden />{t('activity.tag')}</dt><dd>{activity.tag}</dd></div> : null}
               </dl>
             ) : null}
-            <Join activity={activity} />
+            {activity.running && <Join activity={activity} />}
           </div>
         </header>
-        {activity.winners.length ? (
+        {published && activity.winners.length ? (
           <section data-activity-winners="">
             <h2><Trophy size={18} strokeWidth={1.8} aria-hidden />{t('activity.winnersOf')}</h2>
             {winning.length ? <div className={styles.grid}>{winning.map(({ prize, link, shown: film }) => <div key={film.id} data-activity-winner={prize}><p className={styles.prize}>{prizeName(t, prize)}{link ? <a href={link} target="_blank" rel="noreferrer noopener"><span>{shown(link)}</span><ArrowUpRight size={14} strokeWidth={1.8} aria-hidden /></a> : null}</p><FilmCard film={film} onRemix={remix} /></div>)}</div> : null}
@@ -136,9 +143,11 @@ export function ActivityPage({ id }: { id: string }) {
             ) : null}
           </section>
         ) : null}
-        {words ? <section className={styles.body}><ArticleBody blocks={doc.blocks} /></section> : null}
-        {/* those who take part are shown once it has closed */}
-        {activity.tag && films && !activity.running ? (
+        {scheduled ? <div className={styles.details}>
+          {body}
+          <ActivitySchedule activity={activity} />
+        </div> : body}
+        {published && activity.tag && films && (!activity.prizes.length || others.length > 0) ? (
           <section data-activity-films="">
             <h2>{t('activity.films')}{others.length ? <small>{others.length}</small> : null}</h2>
             {others.length ? <div className={styles.grid}>{others.map((film) => <FilmCard key={film.id} film={film} onRemix={remix} />)}</div> : <p className={styles.none}>{t('activity.noFilms')}</p>}

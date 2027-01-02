@@ -10,6 +10,7 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { signedInDesktop, signedInStudio } from './community-account.mjs';
 import { filmHtml } from '../../plugins/film/lib/film-doc.mjs';
 import { keepWords } from '../../packages/openfilm/src/i18n/page-keep.mjs';
 import { pageKeeping } from '../../packages/openfilm/src/page-keep.mjs';
@@ -26,13 +27,18 @@ const ITEMS = ['Slow river', 'Late train', 'Paper boats'].map((name, i) => ({ id
 
 /** Studio with a small library of the person's own and two films, as the app shows it, at the Library (`asked: false`: as
     it starts, the Library not asked for yet; `items`: what comes with the app; `before`: more to put there before it does). */
-async function withLibrary({ mode = 'studio', chosen = false, asked = true, items = ITEMS, packs = [], platform = 'darwin', before = async () => {} }, run) {
+async function withLibrary({ mode = 'studio', signedIn = false, chosen = false, asked = true, items = ITEMS, packs = [], platform = 'darwin', before = async () => {} }, run) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-page-'));
   const kept = new Map(DIRS.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
   for (const name of DIRS) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
   const at = (...path) => join(scratch, ...path);
   let studio, browser;
   try {
+    if (signedIn) {
+      // Material publishing checks the selected file through Studio's own community API.
+      process.env.OPENFILM_HOME = at('OPENFILM_HOME');
+      await signedInStudio(scratch, kept);
+    }
     /* `chosen`: where the library is was said in Settings, as for one kept on a disk of its own */
     if (chosen) {
       delete process.env.OPENFILM_SAVED;
@@ -62,10 +68,12 @@ async function withLibrary({ mode = 'studio', chosen = false, asked = true, item
     studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
     /* as many connections as the app has (apps/desktop/src/main.mjs): what waits for the service holds nothing back */
     browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader', '--autoplay-policy=no-user-gesture-required', '--ignore-connections-limit=127.0.0.1'] });
-    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
+    /* the look follows the system's: said here, for the colours read below */
+    const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce', colorScheme: 'dark' });
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 15_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    if (signedIn) await signedInDesktop(page);
     await page.route('**/api/library', (route) => route.fulfill({ json: { version: 1, groups: {}, items, packs } }));
     await page.route('**/api/library/file?*', (route) => route.fulfill({ status: 404 }));
     await page.addInitScript(({ mode, platform }) => {
@@ -374,7 +382,42 @@ test('Assets are dragged into order, a row in its own group and a group among th
   });
 });
 
-test('old library preferences keep the page but cannot hide a section, and hovering a drag expands Assets', { skip, timeout: 120_000 }, async () => {
+test('Assets opens the first file library in sidebar order after leaving Subjects, even while the index loads', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page, row, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.locator('[data-asset-section="files"]').hover();
+    await page.locator('[data-create-library]').click();
+    await page.locator('[data-space-name]').fill('Pacific');
+    await page.locator('[data-space-submit]').click();
+    const pacific = activeLibrary(page).filter({ hasText: 'Pacific' });
+    await pacific.waitFor();
+    const leaveSubjects = async () => {
+      await subject(page, 'person').click();
+      await page.locator('[data-role-kind="person"]').waitFor();
+      await page.locator('[data-navigation-page="home"]').click();
+      await page.locator('[data-library-page]').waitFor({ state: 'detached' });
+    };
+    await leaveSubjects();
+    await row.click();
+    await thing('Kitchen/bread.jpg').waitFor();
+    assert.equal(await primaryLibrary(page).getAttribute('aria-current'), 'page');
+
+    await page.locator('[data-file-library]').filter({ hasText: 'Pacific' }).press('Alt+ArrowUp');
+    assert.deepEqual(await page.locator('[data-file-library]').allInnerTexts(), ['Pacific', 'My library']);
+    await leaveSubjects();
+    const loading = Promise.withResolvers();
+    await page.route('**/api/saved/spaces', async route => { await loading.promise; await route.continue(); });
+    try {
+      await page.reload();
+      await row.click();
+    } finally { loading.resolve(); }
+    await pacific.waitFor();
+    await page.locator('[data-library-hello]').waitFor();
+    assert.equal(await thing('Kitchen/bread.jpg').count(), 0);
+  });
+});
+
+test('old library preferences cannot override the Files landing page or hide a section, and hovering a drag expands Assets', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, kind, thing }) => {
     await page.evaluate(() => {
       localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'sound', at: '' }));
@@ -385,10 +428,9 @@ test('old library preferences keep the page but cannot hide a section, and hover
     await row.waitFor();
     assert.equal(await row.getAttribute('aria-expanded'), 'false');
     await row.click();
-    await page.locator('[data-library-kind-shown="sound"]').waitFor();
+    await page.locator('[data-library-kind-shown="files"]').waitFor();
     assert.deepEqual(await kindsOf(page), SECTIONS);
-    assert.equal(await category(page, 'sound').getAttribute('aria-current'), 'page');
-    await openCategory(page, 'files');
+    assert.equal(await primaryLibrary(page).getAttribute('aria-current'), 'page');
     await thing('Kitchen/bread.jpg').waitFor();
     await row.click();
     await page.locator('[data-library-list]').waitFor({ state: 'detached' });
@@ -408,7 +450,7 @@ test('old library preferences keep the page but cannot hide a section, and hover
 });
 
 test('what was saved to look at once is a folder among the others; free stock is in Files, captions in Text', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({ before: async (at) => {
+  await withLibrary({ signedIn: true, before: async (at) => {
     await mkdir(at('saved', 'OpenFilm Inspiration'), { recursive: true });
     execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=640x360', '-frames:v', '1', '-update', '1', at('saved', 'OpenFilm Inspiration', 'rain.jpg')]);
   } }, async ({ page, thing }) => {
@@ -447,6 +489,8 @@ test('a skill starts in Chat with the look chosen in its details', { skip, timeo
     await page.locator('[data-library-make]').click();
     await page.locator('[data-home-using="scene:add-captions"]').waitFor();
     assert.match(await page.locator('[data-tray-choice="caption"]').innerText(), /Clean/);
+    /* it was off, and is on now that it is used */
+    assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('openfilm.installed-tools'))['scene:add-captions']), 'on');
   });
 });
 
@@ -579,7 +623,7 @@ test('a voice can be added to the Chat draft from its row without opening a pane
   });
 });
 
-test('Tools unfolds below Assets, opens four categories and preserves the last material', { skip, timeout: 120_000 }, async () => {
+test('Tools unfolds below Assets and opens four categories, Assets returns to Files and Back restores Voices', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row }) => {
     const tools = page.locator('[data-library-tools]');
     const list = page.locator('[data-tools-list]');
@@ -606,6 +650,9 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
     await captions.waitFor();
     assert.equal(await page.locator('[data-library-info], [data-library-info-toggle]').count(), 0);
     assert.equal(await skillRows.locator('img, video, canvas, [data-look]').count(), 0);
+    /* from the start only the one that makes one like any video is on */
+    assert.deepEqual(await skillRows.evaluateAll(rows => rows.filter(one => one.querySelector('[role="switch"][aria-checked="true"]')).map(one => one.dataset.rowId)), ['k:chat/follow-video']);
+    await control.click();
     assert.equal(await control.getAttribute('aria-checked'), 'true');
     await control.click();
     assert.equal(await control.getAttribute('aria-checked'), 'false');
@@ -637,6 +684,29 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
     assert.equal(await column.locator('[aria-selected=true]').getAttribute('data-name'), 'My skills');
     await page.locator('[data-installed-tools="own"]').waitFor();
     await column.locator('[data-place=""]').click();
+    await skillRows.first().waitFor();
+    /* its column is drawn as the one beside Assets */
+    const drawn = (of) => page.locator(`[data-library-column="${of}"]`).evaluate((el) => {
+      const css = (at, names, pseudo) => { const style = getComputedStyle(at, pseudo); return names.map(name => style[name]); };
+      const middle = (at) => { const box = at.getBoundingClientRect(); return Math.round(box.top + box.height / 2); };
+      const row = el.querySelector('[data-place]:not([aria-selected="true"])'), foot = el.querySelector('[data-library-foot]');
+      return {
+        width: el.offsetWidth,
+        row: css(row, ['height', 'paddingLeft', 'gap', 'borderRadius', 'fontSize', 'fontWeight', 'color', 'cursor']),
+        word: css(el.querySelector('[data-library-part] button'), ['height', 'fontSize', 'fontWeight', 'color']),
+        part: css(el.querySelector('[data-library-part]'), ['marginTop']),
+        add: css(foot.querySelector('[data-library-add]'), ['height', 'backgroundColor', 'boxShadow']),
+        foot: [...css(foot, ['padding']), ...css(foot, ['content'], '::after')],
+        level: middle(el.querySelector('[data-place]')) - middle(document.querySelector('[data-library-desk] h1')),
+      };
+    });
+    const ofTools = await drawn('skill');
+    await row.click();
+    await openCategory(page, 'music');
+    await page.locator('[data-library-column="music"] [data-library-part] [data-place]').first().waitFor();
+    assert.deepEqual(ofTools, await drawn('music'));
+    await tools.click();
+    await list.getByRole('button', { name: 'Skills' }).click();
     await skillRows.first().waitFor();
     assert.equal(await tools.getAttribute('aria-expanded'), 'true');
     assert.equal(await tools.getAttribute('aria-current'), null);
@@ -691,9 +761,9 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
     await tools.click();
     assert.equal(await current.innerText(), 'Voices');
     await row.click();
-    await page.locator('[data-library-kind-shown="music"]').waitFor();
+    await page.locator('[data-library-kind-shown="files"]').waitFor();
     assert.equal(await tools.getAttribute('aria-expanded'), 'false');
-    assert.equal(await category(page, 'music').getAttribute('aria-current'), 'page');
+    assert.equal(await primaryLibrary(page).getAttribute('aria-current'), 'page');
     await page.keyboard.press('Meta+[');
     await page.locator('[data-library-kind-shown="voice"]').waitFor();
     assert.equal(await current.innerText(), 'Voices');
@@ -701,7 +771,7 @@ test('Tools unfolds below Assets, opens four categories and preserves the last m
 });
 
 /** Insert a step saved by an older desktop immediately before the current page. */
-async function backToTool(page, place) {
+async function backToLibraryPlace(page, place) {
   await page.waitForFunction(() => {
     const history = JSON.parse(localStorage.getItem('openfilm.history'));
     return history?.entries[history.index]?.page === 'library';
@@ -729,7 +799,7 @@ test('the Library resumes at Files after a saved tool, with old tool links still
     await page.locator('[data-library-page] [data-place=""][aria-selected="true"]').waitFor();
     assert.equal(await page.locator('[data-library-more], [data-library-less]').count(), 0);
     for (const [id, name, shows] of [['tools:editors', 'Plugins', '[data-library-pane="tools"]'], ['tools:connectors', 'Connectors', '[data-library-services] [data-library-service]']]) {
-      await backToTool(page, id);
+      await backToLibraryPlace(page, id);
       await page.getByRole('heading', { name, exact: true, level: 1 }).waitFor();
       await page.locator(shows).first().waitFor();
       assert.equal(await page.locator('[data-library-back]').count(), 0);
@@ -808,12 +878,14 @@ test('file details can be folded without losing the selection, with actions for 
     assert.equal(await more.getAttribute('aria-expanded'), 'false');
     const toggle = page.locator('[data-library-info-toggle]');
     const body = page.locator('[data-library-body]');
+    assert.equal(await toggle.getAttribute('aria-label'), 'Collapse right sidebar');
     const pinned = await toggle.boundingBox();
     const menu = await more.boundingBox();
     assert.ok(menu.x + menu.width <= pinned.x && pinned.x + pinned.width >= page.viewportSize().width - 12);
     const widthWithDetails = (await body.boundingBox()).width;
     await toggle.click();
     await info.waitFor({ state: 'detached' });
+    assert.equal(await toggle.getAttribute('aria-label'), 'Expand right sidebar');
     assert.deepEqual(await toggle.boundingBox(), pinned);
     assert.ok((await body.boundingBox()).width > widthWithDetails + 200);
     await thing('Harbour/gulls.jpg').click();
@@ -1463,12 +1535,617 @@ test('file imports belong to the current folder, stock sites and the media commu
     await page.locator('[data-library-sites]').waitFor();
     assert.equal(await add.count(), 0);
     await place(page, 'community').click();
-    await page.locator('[data-media-community] [data-publish-pack]').waitFor();
+    await page.locator('[data-pack-guide] [data-publish-pack]').waitFor();
+    await page.getByRole('heading', { name: 'Community file packs', exact: true }).waitFor();
+    const guide = page.locator('[data-pack-guide]');
+    await guide.getByRole('heading', { name: 'How to publish a file pack' }).waitFor();
+    await guide.getByRole('button', { name: 'Publish a file pack', exact: true }).waitFor();
+    await guide.locator('[data-pack-mine]').waitFor();
+    assert.equal(await page.locator('[data-pack-refresh], header [data-pack-mine]').count(), 0);
+    assert.equal(await guide.getByRole('listitem').count(), 3);
+    const formats = guide.locator('[data-pack-formats]');
+    assert.equal(await formats.isVisible(), false);
+    await guide.locator('summary').focus();
+    await page.keyboard.press('Enter');
+    await formats.waitFor();
+    assert.match(await formats.innerText(), /MP4.*50 MB.*60 sec/s);
+    await page.keyboard.press('Space');
+    assert.equal(await formats.isVisible(), false);
+    const body = page.locator('[data-library-body]');
+    const finder = page.locator('[data-library-finder]');
+    const panel = await guide.boundingBox();
+    const listing = await body.boundingBox();
+    const searchBox = await finder.boundingBox();
+    assert.equal(panel.y, searchBox.y);
+    assert.ok(Math.abs(listing.x + listing.width - panel.x) <= 1);
+    assert.ok(searchBox.x + searchBox.width < panel.x, 'search belongs to the central column');
+    const fold = page.getByRole('button', { name: 'Collapse right sidebar' });
+    const expand = page.getByRole('button', { name: 'Expand right sidebar' });
+    await fold.click();
+    await expand.waitFor();
+    assert.equal(await guide.count(), 0);
+    assert.ok((await body.boundingBox()).width >= listing.width + panel.width - 1);
+    await page.locator('[data-pack-launch] [data-publish-pack]').click();
+    await page.locator('[data-sign-in-ask="publish"]').waitFor();
+    await page.locator('[data-sign-in-later]').click();
+    await place(page, '').click();
+    await page.locator('[data-library-info]').waitFor();
+    await place(page, 'community').click();
+    await expand.waitFor();
+    await expand.press('Enter');
+    await fold.waitFor();
+    assert.equal(await fold.evaluate(el => el === document.activeElement), true);
+    await page.setViewportSize({ width: 1100, height: 700 });
+    await expand.waitFor();
+    assert.equal(await expand.getAttribute('aria-expanded'), 'false');
+    await expand.click();
+    await page.getByRole('dialog', { name: 'How to publish a file pack' }).waitFor();
+    await guide.getByRole('list').waitFor();
+    await guide.locator('summary').click();
+    await formats.waitFor();
+    const publish = await guide.locator('[data-publish-pack]').boundingBox();
+    assert.ok(publish.y + publish.height <= 700);
+    await page.keyboard.press('Escape');
+    await guide.waitFor({ state: 'detached' });
+    await expand.waitFor();
+    await expand.click();
+    await guide.locator('[data-publish-pack]').click();
+    await page.locator('[data-sign-in-ask="publish"]').waitFor();
+    await guide.waitFor({ state: 'detached' });
+    await page.locator('[data-sign-in-later]').click();
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await fold.waitFor();
+    const icon = place(page, 'community').locator('svg');
+    const motion = () => icon.evaluate(svg => svg.getAnimations({ subtree: true }).map(a => a.effect.getComputedTiming().duration));
+    assert.deepEqual(await motion(), []);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    const durations = await motion();
+    assert.equal(durations.length, 3);
+    assert.ok(durations.every(ms => ms >= 10_000));
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    assert.deepEqual(await motion(), []);
     assert.equal(await page.locator('[data-community-page], [data-library-info], [data-library-info-toggle]').count(), 0);
     assert.equal(await place(page, 'community').getAttribute('aria-selected'), 'true');
     assert.equal(await add.count(), 0);
+    await page.locator('[data-publish-pack]').click();
+    await page.locator('[data-sign-in-ask="publish"]').waitFor();
+    assert.equal(await page.locator('[data-media-start]').count(), 0);
+    await page.locator('[data-sign-in-later]').click();
     await place(page, '').click();
     await page.locator('[data-library-info]').waitFor();
+  });
+});
+
+// Entering the final step must never grant permission or submit the draft.
+async function reviewPackRights(page) {
+  await page.locator('[data-pack-step="2"]').waitFor();
+  assert.equal(await page.locator('[data-pack-license], [data-pack-publish-agree], [data-pack-publish-submit]').count(), 0);
+  await page.locator('[data-pack-confirm]').click();
+  await page.locator('[data-pack-step="3"]').waitFor();
+  assert.equal(await page.locator('[data-pack-publish-agree]').isChecked(), false);
+  assert.equal(await page.locator('[data-pack-publish-submit]').isDisabled(), true);
+}
+
+test('media contribution sends only confirmed files to Studio and shows the submission in My packs', { skip, timeout: 120_000 }, async (t) => {
+  const asked = [];
+  let received, committed = false;
+  const now = new Date().toISOString();
+  const submission = { id: 's1', state: 'reviewing', title: 'Harbour sounds', pack: { id: 'packs/ana-port', title: 'Harbour sounds' },
+    items: [{ id: 'media/ana-horn', title: 'Horn', version: 1 }], createdAt: now, updatedAt: now };
+  // Serve the cloud side on loopback. Check, upload, commit, polling and the works list go through Studio.
+  const service = createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = Buffer.concat(chunks);
+    const send = value => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
+    if (req.url === '/v1/community/profile') return send({ profile: { name: 'ana', displayName: 'Ana' } });
+    if (req.method === 'POST' && req.url === '/v1/community/submissions') {
+      const data = JSON.parse(body);
+      asked.push(data);
+      return send({ submission: { ...submission, state: 'uploading' },
+        uploads: data.items.map(({ file }) => ({ sha256: file.sha256, url: origin + '/store', headers: {} })) });
+    }
+    if (req.method === 'PUT' && req.url === '/store') { received = body; return res.end(); }
+    if (req.url === '/v1/community/submissions/s1/commit') { committed = !!received; return send({ submission }); }
+    if (req.url.startsWith('/v1/community/submissions?')) return send({ submissions: committed ? [submission] : [] });
+    if (req.url.startsWith('/v1/community/social')) return send({ items: {} });
+    res.statusCode = 404;
+    return send({});
+  });
+  await new Promise(resolve => service.listen(0, '127.0.0.1', resolve));
+  t.after(() => { service.closeAllConnections(); service.close(); });
+  const origin = 'http://127.0.0.1:' + service.address().port;
+  await withLibrary({ signedIn: true, before: at => {
+    process.env.OPENFILM_API_URL = process.env.OPENFILM_COMMUNITY_URL = origin;
+    execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'anullsrc=d=1', at('saved/Harbour/Horn.wav')]);
+  } }, async ({ page, at, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    const sent = [];
+    page.on('request', request => {
+      if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/community/share') sent.push(request.postDataJSON());
+    });
+    await place(page, 'community').click();
+    await page.locator('[data-publish-pack]').click();
+    const next = page.locator('[data-pack-review]');
+    await next.waitFor();
+    await page.locator('[data-pack-step="1"]').waitFor();
+    assert.equal(await next.isDisabled(), true);
+    await page.locator('[data-pack-filter="image"]').click();
+    assert.equal(await page.locator('[data-pack-source-file$="/Horn.wav"]').count(), 0);
+    await page.locator('[data-pack-source-file$="/boats.jpg"]').click();
+    await page.locator('[data-pack-filter="audio"]').click();
+    assert.equal(await page.locator('[data-pack-source-file$=".jpg"]').count(), 0);
+    await page.locator('[data-media-start] input[type="search"]').fill('Horn');
+    await page.locator('[data-pack-source-file$="/Horn.wav"]').click();
+    const selected = page.locator('[data-pack-selected]');
+    await selected.locator('[title$="/boats.jpg"]').waitFor();
+    await selected.locator('[title$="/Horn.wav"]').waitFor();
+    await next.click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    const agree = page.locator('[data-pack-publish-agree]');
+    const sidebar = page.locator('[data-pack-sidebar]');
+    const toggle = page.locator('[data-pack-sidebar-toggle]');
+    await sidebar.waitFor();
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(await toggle.getAttribute('aria-label'), 'Collapse right sidebar');
+    await toggle.click();
+    await sidebar.waitFor({ state: 'hidden' });
+    assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(await toggle.getAttribute('aria-label'), 'Expand right sidebar');
+    await toggle.click();
+    await sidebar.waitFor();
+    await page.locator('[data-pack-preview$="/boats.jpg"]').click();
+    await page.locator('[data-asset-viewer$="/boats.jpg"]').waitFor();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('[data-asset-viewer$="/Horn.wav"] [data-viewer-sound]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-pack-include]:checked').count(), 2);
+    await page.locator('[data-pack-publish-title]').fill('Harbour sounds');
+    assert.equal(await page.locator('[data-pack-confirm]').isDisabled(), true);
+    await page.locator('[data-pack-publish-about]').fill('An isolated horn heard across the water.');
+    await page.locator('[data-pack-tags]').fill('port, evening');
+    await sidebar.getByText('Harbour sounds', { exact: true }).waitFor();
+    await sidebar.getByText('#evening', { exact: true }).waitFor();
+    await reviewPackRights(page);
+    const publicFiles = sidebar.locator('[data-pack-public-files]').getByRole('button');
+    assert.equal(await publicFiles.count(), 2);
+    await page.locator('[data-pack-license="CC-BY-4.0"]').click();
+    await agree.check();
+    await page.locator('[data-pack-back]').click();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Harbour sounds');
+    assert.equal(await page.locator('[data-pack-publish-about]').inputValue(), 'An isolated horn heard across the water.');
+    assert.equal(await page.locator('[data-pack-tags]').inputValue(), 'port, evening');
+    assert.equal(await page.locator('[data-pack-include]:checked').count(), 2);
+    await page.locator('[data-pack-include$="/boats.jpg"]').uncheck();
+    await reviewPackRights(page);
+    assert.equal(await publicFiles.count(), 1);
+    assert.match(await publicFiles.innerText(), /Horn/);
+    assert.equal(await page.locator('[data-pack-license="CC-BY-4.0"]').getAttribute('aria-pressed'), 'true');
+    await agree.check();
+    assert.equal(sent.length, 0);
+    assert.equal(asked.length, 0);
+    assert.equal(received, undefined);
+    await page.locator('[data-pack-publish-submit]').click();
+    await page.locator('[data-pack-published]').waitFor();
+    assert.equal(await page.locator('[data-pack-published] h1').textContent(), 'Submitted for review');
+    assert.equal(sent.length, 1);
+    assert.deepEqual(sent[0].items.map(it => it.path), ['saved/Harbour/Horn.wav']);
+    assert.equal(asked.length, 1);
+    assert.equal(asked[0].pack.title, 'Harbour sounds');
+    assert.equal(asked[0].category, 'media');
+    assert.equal(asked[0].license, 'CC-BY-4.0');
+    assert.deepEqual(asked[0].items.map(it => it.media), ['audio']);
+    assert.equal(received.equals(await readFile(at('saved/Harbour/Horn.wav'))), true);
+    assert.equal(committed, true);
+    submission.state = 'declined';
+    submission.note = 'Please include the recording location.';
+    await page.locator('[data-pack-track]').click();
+    await page.locator('[data-works-kind="pack"][aria-selected="true"]').waitFor();
+    await page.locator('[data-works-state="changes"]').waitFor();
+    assert.equal(await page.locator('[data-my-works]').getByText('Harbour sounds').count(), 1);
+    // A return for changes can be edited even though no folder had this title.
+    await page.locator('[data-work="packs/ana-port"]').getByText('Harbour sounds').click();
+    await page.locator('[data-work-again]').click();
+    await page.locator('[data-pack-publish-items="1"] [data-pack-include$="/Horn.wav"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Harbour sounds');
+    assert.equal(await page.locator('[data-pack-publish-about]').inputValue(), 'An isolated horn heard across the water.');
+    await page.locator('[data-pack-publish-about]').fill('A horn recorded at the north pier.');
+    await reviewPackRights(page);
+    await agree.check();
+    await page.locator('[data-pack-back]').click();
+    await page.locator('[data-pack-append]').click();
+    await page.locator('[data-pack-source-file$="/gulls.jpg"]').click();
+    await page.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="2"] [data-pack-include$="/gulls.jpg"]').waitFor();
+    await reviewPackRights(page);
+    await agree.check();
+    await page.locator('[data-pack-return]').click();
+    await page.locator('[data-media-community]').waitFor();
+    await page.locator('[data-pack-mine]').click();
+    await page.locator('[data-work-draft]').getByText('Continue').click();
+    await page.locator('[data-pack-publish-items="2"] [data-pack-include$="/gulls.jpg"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-about]').inputValue(), 'A horn recorded at the north pier.');
+    submission.state = 'approved';
+    delete submission.note;
+    await reviewPackRights(page);
+    await agree.check();
+    assert.equal(sent.length, 1);
+    assert.equal(asked.length, 1);
+    await page.locator('[data-pack-publish-submit]').click();
+    await page.locator('[data-pack-published]').waitFor();
+    assert.equal(await page.locator('[data-pack-published] h1').textContent(), 'Published in Community');
+    assert.equal(sent.length, 2);
+    assert.equal(asked.length, 2);
+    assert.equal(asked[1].pack.name, asked[0].pack.name);
+    assert.equal(asked[1].items[0].name, asked[0].items[0].name);
+    assert.deepEqual(asked[1].items.map(it => it.media), ['audio', 'image']);
+    await page.locator('[data-pack-published] button').first().click();
+    await page.locator('[data-media-community]').waitFor();
+  });
+});
+
+test('media contribution keeps the first job during a disconnect and a changed file needs a fresh review', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    const submissions = [];
+    let polls = 0;
+    let resume;
+    const delay = new Promise(resolve => { resume = resolve; });
+    const failed = { id: 'first', title: 'At sea', kind: 'pack', state: 'failed', code: 'file-changed', item: 'saved/Harbour/boats.jpg', sent: 0, total: 1 };
+    let pending = [];
+    let replay = 0;
+    await page.route('**/api/community/share', r => {
+      if (r.request().method() === 'GET') return r.fulfill({ json: { shares: pending } });
+      submissions.push(r.request().postDataJSON());
+      return r.fulfill({ json: { job: submissions.length === 1 ? 'first' : 'second' } });
+    });
+    await page.route('**/api/community/share/first/again', r => { replay++; return r.fulfill({ status: 409 }); });
+    await page.route('**/api/community/share/first', async r => {
+      if (r.request().method() === 'DELETE') { pending = []; return r.fulfill({ json: failed }); }
+      if (++polls === 1) { await delay; return r.fulfill({ status: 503 }); }
+      pending = [failed];
+      return r.fulfill({ json: failed });
+    });
+    await page.route('**/api/community/share/second', r => r.fulfill({ json: { state: 'done', sent: 1, total: 1 } }));
+    await thing('Harbour/boats.jpg').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Publish a file pack' }).click();
+    await page.locator('[data-pack-publish-items="1"]').waitFor();
+    await page.locator('[data-pack-publish-title]').fill('At sea');
+    await page.locator('[data-pack-publish-about]').fill('Fishing boats from the north pier.');
+    const agree = page.locator('[data-pack-publish-agree]');
+    const submit = page.locator('[data-pack-publish-submit]');
+    await reviewPackRights(page);
+    await agree.check();
+    await submit.click();
+    await until(page, () => polls === 1);
+    assert.ok(submissions[0].items[0].mtimeMs > 0 && submissions[0].items[0].bytes > 0);
+    await page.locator('[data-pack-publish-go][data-progress]').click();
+    assert.equal(submissions.length, 1);
+    resume();
+    await page.locator('[data-publish-steps] [role="status"]').waitFor();
+    await page.locator('[data-publish-steps="failed"]').waitFor();
+    await page.locator('[data-pack-publish-agree]:enabled:not(:checked)').waitFor();
+    assert.equal(submissions.length, 1);
+    assert.equal(await submit.isDisabled(), true);
+    await page.locator('[data-pack-return]').click();
+    await page.locator('[data-publishing-card="failed"] [data-publishing-again]').click();
+    await page.locator('[data-pack-publish-items="1"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'At sea');
+    await reviewPackRights(page);
+    assert.equal(replay, 0);
+    await agree.check();
+    await submit.click();
+    await page.locator('[data-pack-published]').waitFor();
+    assert.equal(submissions.length, 2);
+    assert.equal(submissions[0].pack.name, submissions[1].pack.name);
+    assert.equal(await page.evaluate(() => Object.keys(localStorage).some(k => k.startsWith('openfilm.share-draft:media-pack:'))), false);
+  });
+});
+
+test('My submissions keeps tools outside Assets and remembers the exact subtype when returning from a work', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    const works = [
+      { key: 'packs/ana-tide', kind: 'pack', title: 'Tide', category: 'media', mediaKinds: ['image', 'audio'] },
+      { key: 'packs/ana-subject-port', kind: 'pack', title: 'Port', category: 'subject', subjectKind: 'place' },
+      { key: 'sticker/ana-shell', kind: 'media', title: 'Shell', category: 'sticker' },
+      { key: 'skill:ana/brush', kind: 'workbench', title: 'Brush' },
+      { key: 'skill:ana/color', kind: 'skill', title: 'Color' },
+      { key: 'skill:ana/sync', kind: 'connector', title: 'Sync' },
+    ].map((work, i) => ({ ...work, entry: null, state: 'reviewing', pending: null, note: null, version: 1,
+      at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 1, latest: 'sub-' + i, versions: [] }));
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works } }));
+    await place(page, 'community').click();
+    await page.locator('[data-pack-mine]').click();
+    const kind = key => page.locator('[data-works-kind="' + key + '"]');
+    const sub = key => page.locator('[data-works-subtype="' + key + '"]');
+    const items = () => page.locator('[data-work]').evaluateAll(rows => rows.map(row => row.dataset.work));
+    const types = () => page.locator('[data-works-subtype]').evaluateAll(tabs => tabs.map(tab => tab.dataset.worksSubtype));
+    await page.locator('[data-work="packs/ana-tide"]').waitFor();
+    assert.equal(await kind('assets').getAttribute('aria-selected'), 'true');
+    assert.equal(await kind('pack').getAttribute('aria-selected'), 'true');
+    assert.deepEqual(await page.locator('[data-works-kind]').evaluateAll(tabs => tabs.map(tab => tab.dataset.worksKind)),
+      ['all', 'assets', 'tools', 'film', 'tutorial', 'all-assets', 'pack', 'subject', 'material']);
+    assert.deepEqual(await types(), ['all', 'image', 'video', 'audio']);
+    await sub('video').click();
+    await page.locator('[data-works-bare="pack"]').waitFor();
+    await sub('video').press('ArrowRight');
+    assert.deepEqual(await items(), ['packs/ana-tide']);
+    await kind('all-assets').click();
+    assert.equal((await items()).length, 3);
+    await kind('subject').click();
+    assert.deepEqual(await types(), ['all', 'person', 'avatar', 'place', 'object', 'product', 'brand', 'style', 'other']);
+    await sub('place').click();
+    assert.deepEqual(await items(), ['packs/ana-subject-port']);
+    await kind('material').click();
+    assert.deepEqual(await types(), ['all', 'template', 'text', 'music', 'sound', 'sticker', 'effect', 'transition', 'filter']);
+    await sub('sticker').click();
+    await page.locator('[data-work]').getByText('Shell').click();
+    await page.locator('[data-work-back]').click();
+    await page.locator('[data-works-subtype="sticker"][aria-selected="true"]').waitFor();
+    await kind('tools').click();
+    assert.equal(await kind('all-assets').count(), 0);
+    assert.equal((await items()).length, 3);
+    assert.deepEqual(await types(), ['all', 'skill', 'connector', 'plugin']);
+    for (const [type, id] of [['skill', 'color'], ['plugin', 'brush'], ['connector', 'sync']]) {
+      await sub(type).click();
+      assert.deepEqual(await items(), ['skill:ana/' + id]);
+    }
+    await kind('film').click();
+    assert.deepEqual(await types(), []);
+    await kind('assets').click();
+    await kind('subject').click();
+    await sub('brand').click();
+    await page.locator('[data-works-bare="subject"] button').click();
+    await page.locator('[data-library-subject-publish]').waitFor();
+  });
+});
+
+test('My submissions shows every material tab even with no submissions and opens its own picker', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works: [] } }));
+    await page.route('**/api/community/share/kinds', r => r.fulfill({ json: { takes: ['media', 'sound'] } }));
+    await place(page, 'community').click();
+    await page.locator('[data-pack-mine]').click();
+    const kind = key => page.locator('[data-works-kind="' + key + '"]');
+    await kind('all').click();
+    assert.equal(await page.locator('[data-publish-choice="tools"]').count(), 1);
+    await page.locator('[data-publish-choice="assets"]').click();
+    assert.equal(await page.locator('[data-publish-choice="tools"]').count(), 0);
+    await kind('material').click();
+    assert.equal(await page.locator('[data-works-subtype]').count(), 9);
+    await page.locator('[data-works-subtype="sound"]').click();
+    await page.locator('[data-works-bare="material"] button').click();
+    await page.locator('[data-material-pick="sound"]').waitFor();
+  });
+});
+
+test('media contribution can start with a folder, resume as a draft or use a file selection', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await page.route('**/api/community/mine', r => r.fulfill({ json: { signedIn: true, works: [] } }));
+    await place(page, 'dir:Kitchen').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: /Publish a file pack/ }).click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    await page.locator('[data-pack-publish-title]').fill('Breakfast table');
+    await page.locator('[data-pack-return]').click();
+    await page.locator('[data-pack-mine]').click();
+    await page.locator('[data-works-kind="pack"][aria-selected="true"]').waitFor();
+    await page.locator('[data-work-draft]').getByText('Breakfast table').waitFor();
+    await page.locator('[data-work-draft]').getByText('Continue').click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Breakfast table');
+    await page.locator('[data-pack-return]').click();
+    await place(page, '').click();
+    await thing('Harbour/gulls.jpg').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Publish a file pack' }).click();
+    await page.locator('[data-pack-publish-items="1"] [data-pack-include$="/gulls.jpg"]').waitFor();
+  });
+});
+
+test('media contribution from the computer skips unsupported files and resumes a local copy without duplicating it', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, at, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    let copies = 0;
+    await page.route('**/api/saved/files?*', r => {
+      if (r.request().method() === 'PUT' && ++copies === 2) return r.fulfill({ status: 500 });
+      return r.continue();
+    });
+    await place(page, 'community').click();
+    await page.locator('[data-publish-pack]').click();
+    await page.locator('[data-pack-source="computer"]').click();
+    await page.locator('[data-pack-files]').setInputFiles([
+      { name: 'sea.jpg', mimeType: 'image/jpeg', buffer: await readFile(at('saved/Harbour/boats.jpg')) },
+      { name: 'birds.jpg', mimeType: 'image/jpeg', buffer: await readFile(at('saved/Harbour/gulls.jpg')) },
+      { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('private') },
+    ]);
+    const start = page.locator('[data-media-start]');
+    assert.match(await start.locator('[data-pack-skipped]').textContent(), /notes.txt/);
+    await start.locator('input:not([type])').fill('Seaside');
+    assert.equal(copies, 0);
+    await start.locator('[data-pack-review]').click();
+    await start.getByRole('alert').waitFor();
+    await start.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    assert.equal(copies, 3);
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Seaside');
+    const paths = await page.locator('[data-pack-publish-item]').evaluateAll(nodes => nodes.map(node => node.dataset.packPublishItem));
+    assert.deepEqual(paths.map(path => path.split('/').at(-1)).sort(), ['birds.jpg', 'sea.jpg']);
+    await page.locator('[data-pack-publish-about]').fill('Birds and boats by the harbour.');
+    await reviewPackRights(page);
+  });
+});
+
+test('media contribution keeps one folder level as sections and lists exactly which files were skipped', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, at, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await mkdir(at('Coast/Day/Private'), { recursive: true });
+    await mkdir(at('Coast/Night'), { recursive: true });
+    await writeFile(at('Coast/Day/Sea.jpg'), await readFile(at('saved/Harbour/boats.jpg')));
+    await writeFile(at('Coast/Night/Sea.jpg'), await readFile(at('saved/Harbour/gulls.jpg')));
+    await writeFile(at('Coast/Day/Private/extra.jpg'), await readFile(at('saved/Harbour/ropes.jpg')));
+    await writeFile(at('Coast/readme.txt'), 'not part of the pack');
+    await place(page, 'community').click();
+    await page.locator('[data-publish-pack]').click();
+    await page.locator('[data-pack-source="computer"]').click();
+    await page.locator('[data-pack-folder]').setInputFiles(at('Coast'));
+    await page.locator('[data-media-start] [data-pack-skipped] summary').click();
+    const skipped = await page.locator('[data-media-start] [data-pack-skipped]').textContent();
+    assert.match(skipped, /readme.txt.*Unsupported format/);
+    assert.match(skipped, /extra.jpg.*one subfolder level/);
+    await page.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Coast');
+    const files = await page.locator('[data-pack-publish-item]').evaluateAll(all => all.map(n => n.dataset.packPublishItem.split('/').slice(-2).join('/')));
+    assert.deepEqual(files.sort(), ['Day/Sea.jpg', 'Night/Sea.jpg']);
+    await page.locator('[data-pack-publish-part="Day"]').click();
+    await page.locator('[data-pack-publish-items="1"] [data-pack-preview$="/Day/Sea.jpg"]').waitFor();
+    await page.locator('[data-pack-publish-about]').fill('Day and night views of the coast.');
+    await reviewPackRights(page);
+  });
+});
+
+test('media contribution combines library files with imported sections across source changes', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, at, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await mkdir(at('Evening/Pier'), { recursive: true });
+    await writeFile(at('Evening/Pier/lights.jpg'), await readFile(at('saved/Harbour/gulls.jpg')));
+    await place(page, 'community').click();
+    await page.locator('[data-publish-pack]').click();
+    await page.locator('[data-pack-source-file$="/boats.jpg"]').click();
+    await page.locator('[data-pack-source="computer"]').click();
+    const selection = page.locator('[data-pack-selected]');
+    await selection.locator('[title$="/boats.jpg"]').waitFor();
+    await page.locator('[data-pack-folder]').setInputFiles(at('Evening'));
+    await selection.locator('[title$="/Pier/lights.jpg"]').waitFor();
+    await page.locator('[data-media-start]').getByLabel('File pack name').fill('');
+    await page.locator('[data-pack-source="library"]').click();
+    await selection.locator('[title$="/boats.jpg"]').waitFor();
+    await selection.locator('[title$="/Pier/lights.jpg"]').waitFor();
+    assert.equal(await selection.getByRole('button').count(), 2);
+    assert.equal(await page.locator('[data-pack-review]').isDisabled(), true);
+    await page.locator('[data-media-start]').getByLabel('File pack name').fill('Evening');
+    assert.match(await page.locator('[data-media-start] footer').innerText(), /2 selected/);
+    await page.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    await page.locator('[data-pack-preview$="/boats.jpg"]').waitFor();
+    await page.locator('[data-pack-include$="/boats.jpg"]').uncheck();
+    await page.locator('[data-pack-append]').click();
+    await page.locator('[data-pack-source-file$="/gulls.jpg"]').waitFor();
+    assert.equal(await page.locator('[data-pack-source-file$="/boats.jpg"]').count(), 0);
+    await page.locator('[data-pack-source-file$="/gulls.jpg"]').click();
+    await page.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="3"]').waitFor();
+    assert.equal(await page.locator('[data-pack-include$="/boats.jpg"]').isChecked(), false);
+    await page.locator('[data-pack-publish-part="Pier"]').click();
+    await page.locator('[data-pack-publish-items="1"] [data-pack-preview$="/lights.jpg"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'Evening');
+    await page.locator('[data-pack-publish-about]').fill('Pier lights just after sunset.');
+    await reviewPackRights(page);
+  });
+});
+
+test('media contribution can add a local section while editing, replace the cover and preview only the submitted files', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, at, thing }) => {
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    await page.route('**/api/community/share', r => r.fulfill({ json: { shares: [] } }));
+    await mkdir(at('Coast/Sunset'), { recursive: true });
+    await writeFile(at('Coast/Sunset/sky.jpg'), await readFile(at('saved/Harbour/gulls.jpg')));
+    await thing('Harbour/boats.jpg').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Publish a file pack' }).click();
+    await page.locator('[data-pack-publish-items="1"]').waitFor();
+    await page.locator('[data-pack-publish-title]').fill('A day on the water');
+    await page.locator('[data-pack-publish-about]').fill('From boats in the harbour to a sunset.');
+    await page.locator('[data-pack-append]').click();
+    await page.locator('[data-pack-source="computer"]').click();
+    await page.locator('[data-pack-folder]').setInputFiles(at('Coast'));
+    await page.locator('[data-pack-review]').click();
+    await page.locator('[data-pack-publish-items="2"]').waitFor();
+    assert.equal(await page.locator('[data-pack-publish-title]').inputValue(), 'A day on the water');
+    await page.locator('[data-pack-publish-part="Sunset"]').waitFor();
+    await page.locator('[data-pack-change-cover]').click();
+    await page.locator('[data-pack-cover-picker] button').filter({ hasText: 'boats' }).click();
+    assert.match(await page.locator('[data-pack-sidebar] img').first().getAttribute('src'), /boats.jpg/);
+    await page.locator('[data-pack-include$="/boats.jpg"]').uncheck();
+    await page.locator('[data-pack-tags]').fill('1,2,3,4,5,6,7,8,9');
+    assert.equal(await page.locator('[data-pack-confirm]').isDisabled(), true);
+    await page.locator('[data-pack-tags]').fill('sunset');
+    await reviewPackRights(page);
+    assert.match(await page.locator('[data-pack-sidebar] img').first().getAttribute('src'), /sky.jpg/);
+    const files = page.locator('[data-pack-public-files] button');
+    assert.equal(await files.count(), 1);
+    await files.click();
+    await page.locator('[data-asset-viewer$="/sky.jpg"]').waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('[data-pack-publish-agree]').isChecked(), false);
+  });
+});
+
+test('media contribution validates AI tools and CC0 sources before the author can give consent', { skip, timeout: 90_000 }, async () => {
+  await withLibrary({ signedIn: true }, async ({ page, thing }) => {
+    await thing('Kitchen/bread.jpg').waitFor();
+    await page.route('**/api/community/profile', r => r.fulfill({ json: { signedIn: true, profile: { name: 'ana' } } }));
+    let submissions = 0;
+    await page.route('**/api/community/share', r => {
+      if (r.request().method() === 'POST') submissions++;
+      return r.fulfill({ json: { shares: [] } });
+    });
+    await thing('Harbour/boats.jpg').click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Publish a file pack' }).click();
+    await page.locator('[data-pack-publish-items="1"]').waitFor();
+    await page.locator('[data-pack-publish-title]').fill('Dockside');
+    await page.locator('[data-pack-publish-about]').fill('Boats moored close to shore.');
+    await reviewPackRights(page);
+    const agree = page.locator('[data-pack-publish-agree]');
+    const submit = page.locator('[data-pack-publish-submit]');
+    const source = page.locator('input[data-pack-source]');
+    const credit = page.locator('[data-pack-license="CC-BY-4.0"]');
+    await credit.click();
+    await page.locator('[data-pack-origin="ai"]').click();
+    assert.equal(await agree.isDisabled(), true);
+    await source.fill('A');
+    assert.equal(await source.getAttribute('aria-invalid'), 'true');
+    assert.equal(await agree.isDisabled(), true);
+    await source.fill('Example Studio');
+    await agree.check();
+    assert.equal(await submit.isEnabled(), true);
+
+    await page.locator('[data-pack-origin="cc0"]').click();
+    assert.equal(await source.inputValue(), '');
+    assert.equal(await agree.isChecked(), false);
+    assert.equal(await credit.isDisabled(), true);
+    assert.equal(await page.locator('[data-pack-license="CC0-1.0"]').getAttribute('aria-pressed'), 'true');
+    await source.fill('http://example.org/boats');
+    assert.equal(await source.getAttribute('aria-invalid'), 'true');
+    assert.equal(await agree.isDisabled(), true);
+    assert.equal(await submit.isDisabled(), true);
+    await source.fill('https://example.org/boats');
+    await agree.check();
+    assert.equal(await submit.isEnabled(), true);
+    await source.fill('https://example.org/boats-new');
+    assert.equal(await agree.isChecked(), false);
+    assert.equal(await submit.isDisabled(), true);
+    await page.locator('[data-pack-origin="own"]').click();
+    assert.equal(await source.count(), 0);
+    assert.equal(await credit.isEnabled(), true);
+    assert.equal(await agree.isChecked(), false);
+    await page.locator('[data-pack-return]').click();
+    await page.locator('[data-media-community]').waitFor();
+    assert.equal(submissions, 0);
   });
 });
 
@@ -1481,9 +2158,21 @@ test('a single community pack stays on the shelf until opened, with its own sect
     await place(page, 'community').click();
     const card = page.locator('[data-media-pack="ana/view"]');
     await card.waitFor();
+    const shelf = page.locator('[data-media-community]');
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
+    await shelf.getByText('Click a thumbnail to preview a file or the cover to view the pack.').waitFor();
+    await shelf.locator('[data-pack-sample="Mountains"]').waitFor();
+    let offline = true;
+    await page.route('**/api/library?refresh=1', route => route.fulfill({ json: { groups: {}, items, packs: [pack], refreshFailed: offline } }));
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await page.locator('[data-pack-offline]').waitFor();
+    assert.equal(await card.isVisible(), true);
+    offline = false;
+    await page.locator('[data-pack-offline] button').click();
+    await page.locator('[data-pack-offline]').waitFor({ state: 'detached' });
     assert.equal(await page.locator('[data-community-pack], [data-pack-file]').count(), 0);
-    await card.click();
-    await page.locator('[data-community-pack="ana/view"]').waitFor();
+    await card.getByText('View pack', { exact: true }).click();
+    await shelf.locator('[data-community-pack="ana/view"] [data-pack-save="ana/view"][title="Save entire pack"]').waitFor();
     const file = page.locator('[data-pack-file]');
     assert.equal(await file.count(), 2);
     await page.locator('[data-pack-section="City"]').click();
@@ -1494,6 +2183,7 @@ test('a single community pack stays on the shelf until opened, with its own sect
     await page.locator('[data-library-back]').click();
     await card.waitFor();
     assert.equal(await file.count(), 0);
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
   });
 });
 
@@ -1538,6 +2228,11 @@ test('community pack selections go to the chosen folder or mood board without sa
 
     await idle.click();
     await page.locator('[data-pack-file="Pier"]').click();
+    await page.keyboard.press('Space');
+    await page.locator('[data-asset-viewer="Pier"]').waitFor();
+    await page.keyboard.press('Space');
+    await page.locator('[data-asset-viewer]').waitFor({ state: 'detached' });
+    assert.equal(await pick('Pier').getAttribute('aria-checked'), 'true');
     await page.locator('[data-pack-section="sky"]').click();
     await pick('Cloud').click();
     await add('board', board.name);
@@ -1631,25 +2326,49 @@ test('community packs stay in Files through filtering, preview and saving to a f
     const card = page.locator('[data-media-pack]');
     await card.nth(1).waitFor();
     assert.equal(await card.count(), 2);
+    const shelf = page.locator('[data-media-community]');
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
     assert.equal(await page.locator('[data-library-info], [data-library-info-toggle], [data-community-page]').count(), 0);
     await page.locator('[data-pack-type="audio"]').click();
     assert.equal(await card.getAttribute('data-media-pack'), 'ana/air');
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
     await page.locator('[data-pack-type="all"]').click();
     const search = page.locator('[data-library-search]');
     await search.fill('Dawn');
+    await page.locator('[data-pack-collapse]').click();
+    await page.locator('[data-pack-expand]').waitFor();
+    assert.equal(await search.inputValue(), 'Dawn');
+    assert.equal(await card.count(), 1);
+    await page.locator('[data-pack-sample="Dawn"]').click();
+    await page.locator('[data-asset-viewer="Dawn"]').waitFor();
+    await page.keyboard.press('Escape');
+    await page.locator('[data-asset-viewer]').waitFor({ state: 'detached' });
+    assert.equal(saves, 0);
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
     await card.click();
-    await page.locator('[data-community-pack="ana/bay"]').waitFor();
+    const detail = shelf.locator('[data-community-pack="ana/bay"]');
+    const save = detail.locator('[data-pack-save="ana/bay"]');
+    await save.waitFor();
+    assert.equal(await page.locator('[data-pack-launch], [data-pack-guide]').count(), 0);
+    assert.equal(await save.getAttribute('title'), 'Save entire pack');
     assert.equal(await page.locator('[data-pack-file]').count(), 2);
     await page.locator('[data-pack-file="Dawn"]').click();
     await page.locator('[data-asset-viewer="Dawn"]').waitFor();
     await page.keyboard.press('Escape');
+    await page.locator('[data-asset-viewer]').waitFor({ state: 'detached' });
+    await save.click();
+    await place(page, 'dir:Bay').waitFor();
+    const open = detail.locator('[data-pack-save="ana/bay"][title="Open folder"]');
+    await open.waitFor();
     await page.locator('[data-library-back]').click();
     await card.waitFor();
     assert.equal(await search.inputValue(), 'Dawn');
-    const save = page.locator('[data-pack-save="ana/bay"]');
-    await save.click();
-    await place(page, 'dir:Bay').waitFor();
-    await page.locator('[data-pack-save="ana/bay"][title="Open folder"]').click();
+    await page.locator('[data-pack-expand]').click();
+    await page.locator('[data-pack-guide]').waitFor();
+    assert.equal(await search.inputValue(), 'Dawn');
+    assert.equal(await shelf.locator('[data-pack-save]').count(), 0);
+    await card.getByText('View pack', { exact: true }).click();
+    await open.click();
     await thing('Bay/Dawn.jpg').waitFor();
     assert.equal(saves, 1);
     await page.locator('[data-library-info]').waitFor();
@@ -1911,6 +2630,40 @@ const APP_SITES = () => {
 /** What the app was asked of its websites, but for what goes by itself. */
 const askedOf = (page) => page.evaluate(() => window.asked.splice(0).filter((one) => one !== 'away'));
 
+test('Unsplash HTTP 503 offers its website in the Library without connecting', { skip, timeout: 120_000 }, async () => {
+  await withLibrary({}, async ({ page }) => {
+    await page.evaluate(APP_SITES);
+    await page.evaluate(() => {
+      window.openfilmHost.connectors = {
+        list: async () => ['dropbox', 'unsplash'].map((id) => ({
+          id, connected: false, signingIn: false, expired: false, tools: [],
+          error: 'Raw server error', unavailableStatus: 503,
+        })),
+        onChange: () => () => {},
+      };
+    });
+    await backToLibraryPlace(page, 'connector');
+    for (const id of ['dropbox', 'unsplash']) {
+      await page.locator(`[data-library-service="${id}"]`).click({ position: { x: 40, y: 16 } });
+      const detail = page.locator(`[data-library-service-page="${id}"]`);
+      const message = await detail.getByRole('alert').innerText();
+      assert.match(message, /HTTP 503/);
+      assert.doesNotMatch(message, /Raw server error/);
+      const website = detail.locator('[data-connector-website]');
+      if (id === 'dropbox') {
+        assert.equal(await website.count(), 0);
+        await page.locator('[data-library-back]').click();
+      } else {
+        assert.ok(await detail.locator('[data-service-connect]').isEnabled());
+        await website.click();
+      }
+    }
+    await page.locator('[data-site-tab][aria-selected="true"]').getByText('At unsplash.com').waitFor();
+    await page.locator('[data-site-act="keep"]').waitFor();
+    assert.deepEqual(await askedOf(page), ['open https://unsplash.com/']);
+  });
+});
+
 test('websites open in compact tabs across the full workspace: one\'s own first, added by its address, taken away and brought back', { skip, timeout: 120_000 }, async () => {
   await withLibrary({ asked: false }, async ({ page, row, thing, said }) => {
     await page.evaluate(APP_SITES);
@@ -2136,7 +2889,14 @@ test('board sources add existing files and local imports directly to the open bo
     await picker.getByRole('button', { name: 'Favorites' }).click();
     await picker.locator('[data-path="saved/Kitchen/bread.jpg"]').click();
     assert.equal(await picker.locator('[data-path]').count(), 1);
-    await picker.getByRole('combobox').selectOption({ label: 'Harbour' });
+    const folder = picker.locator('[aria-haspopup="listbox"]');
+    /* Esc closes the folders' menu, not the picker with what was chosen in it */
+    await folder.click();
+    await page.getByRole('option', { name: 'Harbour', exact: true }).waitFor();
+    await page.keyboard.press('Escape');
+    await page.getByRole('listbox').waitFor({ state: 'detached' });
+    await folder.click();
+    await page.getByRole('option', { name: 'Harbour', exact: true }).click();
     await picker.locator('[data-path="saved/Harbour/boats.jpg"]').click();
     assert.equal(await picker.locator('[data-path]').count(), 3);
     await picker.locator('[data-board-pick-done]').click();
@@ -3070,7 +3830,7 @@ test('a link pasted shows the pictures of its page, all of them ticked: what is 
 });
 
 test('kept from a page in the app’s browser, its pictures are in the Library by themselves; one put elsewhere is shown where it is', { skip, timeout: 120_000 }, async () => {
-  await withSite((web) => withLibrary({ asked: false }, async ({ page, studio, at, row, kind, thing }) => {
+  await withSite((web) => withLibrary({ signedIn: true, asked: false }, async ({ page, studio, at, row, kind, thing }) => {
     /* the browser's tab, and what the app does for it (apps/desktop/src/browser-keep.mjs) */
     const tab = await page.context().browser().newPage({ viewport: { width: 1000, height: 700 } });
     await tab.addInitScript(() => { const was = Element.prototype.attachShadow; Element.prototype.attachShadow = function attach(how) { return was.call(this, { ...how, mode: 'open' }); }; });
@@ -3164,10 +3924,8 @@ test('dragged out of a browser, a picture lands where it is let go of, with wher
     await drop('[data-place="dir:Harbour"]', { picture: `${web}/2.jpg` });
     await said.getByText('Saved to “Harbour”').waitFor();
     await there('Harbour', 'Rain on glass.jpg');
-    /* Favorites has no row of its own: where one was last still opens it, its group lit. A picture dropped into it is starred. */
-    await page.evaluate(() => localStorage.setItem('openfilm.library.spot', JSON.stringify({ kind: 'fav', at: '' })));
-    await page.reload();
-    await page.locator('[data-navigation-page="library"]').click();
+    /* Favorites has no row of its own. History still opens it, its group lit. A picture dropped into it is starred. */
+    await backToLibraryPlace(page, 'fav');
     await page.locator('[data-library-list] [data-asset-section="materials"][aria-current="page"]').waitFor();
     await drop('[data-library-kind-shown="fav"]', { picture: `${web}/3.jpg` });
     await page.locator('[data-library-body] [data-thing*="Rain on glass"]').waitFor();
@@ -3246,7 +4004,7 @@ test('a Library that can not be reached says so on each of its pages, and is the
 
 test('a browser of one\'s own that was let in stands among the connectors in use, and is cut off there', { skip }, async () => {
   await withLibrary({}, async ({ page }) => {
-    await backToTool(page, 'connector');
+    await backToLibraryPlace(page, 'connector');
     await page.locator('[data-library-services]').first().waitFor();
     assert.equal(await page.locator('[data-library-browser]').count(), 0, 'nothing of it before there is one');
     await page.evaluate(() => { window.browsersIn = [{ id: 'a', name: 'Chrome', since: 1 }, { id: 'b', name: 'Edge', since: 2 }]; window.browserChanged(); });
@@ -3425,7 +4183,7 @@ test('file libraries can be created, renamed and switched in the sidebar and kee
 });
 
 test('subjects: a kind with none says how to begin, with ready-made ones under it, each one\'s own at a press; a card is told of at the right, opens on a sheet, and is let go of with a way back; a brand the same', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, said }) => {
+  await withLibrary({ signedIn: true }, async ({ page, said }) => {
     await expandSection(page, 'subjects');
     await subject(page, 'place').click();
     const blank = page.locator('[data-library-blank]');
@@ -3524,7 +4282,7 @@ test('subjects: a kind with none says how to begin, with ready-made ones under i
 });
 
 test('subjects and the Community: a pack of someone\'s is one subject there, one\'s own at a press; one of one\'s own is written of and given, and stands as waiting; a real person is not', { skip, timeout: 120_000 }, async () => {
-  const { serveCommunity, published, thing: listed, useFakeCommunity } = await import('../../packages/openfilm/studio/fake-community.mjs');
+  const { serveCommunity, published, thing: listed } = await import('../../packages/openfilm/studio/fake-community.mjs');
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-subjects-'));
   const shot = async (hue) => { const file = join(scratch, `${hue}.jpg`); execFileSync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc=size=640x480', '-vf', `hue=h=${hue}`, '-frames:v', '1', '-update', '1', file]); return readFile(file); };
   const [front, detail] = [await shot(20), await shot(140)];
@@ -3532,11 +4290,13 @@ test('subjects and the Community: a pack of someone\'s is one subject there, one
   const community = await serveCommunity({ pub: published([{ id: 'mina/red-kettle', items: [
     one('red-kettle-01', ['view-front'], 'Red kettle · Front | size: 22 × 18 cm | stuff: Enamel', front), one('red-kettle-02', ['view-detail'], 'Red kettle · Detail', detail),
   ] }]) });
-  const restore = useFakeCommunity(community.url, scratch);
   try {
-    await withLibrary({}, async ({ page, at }) => {
+    await withLibrary({ signedIn: true, before: () => {
+      // signedInStudio saves and clears the library URL. Point it at this test's catalog after sign-in.
+      process.env.OPENFILM_COMMUNITY_LIBRARY_URL = community.url;
+    } }, async ({ page, at }) => {
       let sent = null;
-      const works = () => (sent ? [{ key: `ana/${sent.pack.name}`, entry: null, kind: 'media', title: sent.pack.title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: sent.items.length, latest: 'sub-1', versions: [] }] : []);
+      const works = () => (sent ? [{ key: `packs/ana-${sent.pack.name}`, by: 'ana', category: 'subject', subjectKind: 'object', entry: null, kind: 'pack', title: sent.pack.title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: sent.items.length, latest: 'sub-1', versions: [] }] : []);
       await page.route('**/api/community/profile', (route) => route.fulfill({ json: { signedIn: true, profile: { name: 'ana', displayName: 'Ana' } } }));
       await page.route('**/api/community/mine', (route) => route.fulfill({ json: { signedIn: true, works: works() } }));
       await page.route('**/api/community/share', (route) => { if (route.request().method() !== 'POST') return route.fulfill({ json: { shares: [] } }); sent = route.request().postDataJSON(); return route.fulfill({ json: { job: 'job-1' } }); });
@@ -3600,18 +4360,18 @@ test('subjects and the Community: a pack of someone\'s is one subject there, one
       await info.locator('[data-library-info-more]').click();
       await page.getByRole('menuitem', { name: 'Withdraw' }).waitFor();
     });
-  } finally { restore(); await community.close(); await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
+  } finally { await community.close(); await rm(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });
 
 test('materials: a kind with none of one\'s own says how to begin; brought in, made and added stand in one list; one is given to the Community, and a kind it does not take yet says so', { skip, timeout: 120_000 }, async () => {
   const cube = ['LUT_3D_SIZE 2', ...[0, 1].flatMap((b) => [0, 1].flatMap((g) => [0, 1].map((r) => `${r * 0.9 + 0.1} ${g} ${b * 0.8}`)))].join('\n');
   const wipe = '<!doctype html><style>body{margin:0;background:#a33}</style><script>window.film={duration:.8,frame(t){document.body.style.opacity=t/.8}}</script>';
-  await withLibrary({ before: async (at) => {
+  await withLibrary({ signedIn: true, before: async (at) => {
     await mkdir(at('computer'), { recursive: true });
     for (const [name, text] of [['Evening.cube', cube], ['Broken.cube', 'no table'], ['Red wipe.html', wipe], ['Letter.html', '<p>Dear Ana</p>']]) await writeFile(at('computer', name), text);
   } }, async ({ page, at, said }) => {
     let sent = null, takes = ['media', 'sticker', 'music', 'sound'];
-    const works = () => (sent ? [{ key: `ana/${sent.items[0].name}`, entry: null, kind: 'media', title: sent.items[0].title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 1, latest: 'sub-1', versions: [] }] : []);
+    const works = () => (sent ? [{ key: `${sent.category}/ana-${sent.items[0].name}`, by: 'ana', category: sent.category, entry: null, kind: 'media', title: sent.items[0].title, state: 'reviewing', pending: null, note: null, version: 1, at: '2026-12-25T00:00:00Z', likes: 0, comments: 0, items: 1, latest: 'sub-1', versions: [] }] : []);
     /* the songs here are the page's only: what is added of them is kept here too */
     let had = [];
     await page.route('**/api/library/favorites', (route) => { const { on = [], off = [] } = route.request().method() === 'PUT' ? route.request().postDataJSON() : {}; had = [...on, ...had.filter((id) => !on.includes(id) && !off.includes(id))]; return route.fulfill({ json: { ids: had } }); });
@@ -3683,7 +4443,7 @@ test('the line under the sidebar\'s places is there only while some of the list 
 });
 
 test('beside the subjects stand one\'s own by name, one with several looks unfolds to them, and at the foot what adds and the Community; the arrows go through them; in a narrow page the two sides are buttons over the cards', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, at }) => {
+  await withLibrary({ signedIn: true }, async ({ page, at }) => {
     const keep = (body) => page.evaluate(async (body) => (await fetch('/api/library/roles', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status, body);
     await expandSection(page, 'subjects');
     await subject(page, 'person').click();
@@ -3755,7 +4515,7 @@ test('beside the subjects stand one\'s own by name, one with several looks unfol
 });
 
 test('beside a material stand one\'s own, the parts it is looked for by with how many are in each, and at the foot what adds and the Community; one pressed is the page, what was looked for is let go of', { skip, timeout: 120_000 }, async () => {
-  await withLibrary({}, async ({ page, said }) => {
+  await withLibrary({ signedIn: true }, async ({ page, said }) => {
     await openCategory(page, 'music');
     const column = page.locator('[data-library-column="music"]');
     const things = page.locator('[data-library-body] [data-thing]');

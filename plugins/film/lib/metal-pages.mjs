@@ -175,10 +175,15 @@ export function inspect({ ids, host, empty, whole = false, cssClock = false, cap
     if (caption !== undefined && scripted && !open) return null;
     if (scripted
       || clip.moves || clip.faded || clip.overrides?.length || frame.getAnimations().length || (!cssClock && doc.getAnimations().length)
-      || doc.adoptedStyleSheets.length || doc.querySelector('canvas, img, svg, picture, link, marquee, input, textarea, select, [contenteditable], [autofocus]')) fixed = false;
+      || doc.adoptedStyleSheets.length || doc.querySelector('canvas, img, picture, link, marquee, input, textarea, select, [contenteditable], [autofocus]')) fixed = false;
     if ((whole || cssClock) && (doc.querySelector('meta[http-equiv], progress, meter, details, dialog') || win.filmHost?.frameRequested)) return null;
     for (const el of doc.querySelectorAll('*')) {
       if (el.shadowRoot || !confined(win.getComputedStyle(el))) return null;
+      // SMIL can start later without changing the markup or appearing in getAnimations().
+      // Hold only self-contained geometry, never an SVG on the sampled CSS clock.
+      if (fixed && el.namespaceURI === 'http://www.w3.org/2000/svg' && (cssClock
+        || !/^(?:svg|g|path|rect|circle|ellipse|line|polyline|polygon|title|desc)$/.test(el.localName)
+        || el.hasAttribute('href') || el.hasAttribute('xlink:href'))) fixed = false;
       if (el.scrollTop || el.scrollLeft) fixed = false;
       for (const name of el.getAttributeNames()) if (name.startsWith('on')) {
         if (caption !== undefined && !open || unsafe.test(el.getAttribute(name) ?? '')) return null;
@@ -244,6 +249,13 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
       finally { onCapture?.(performance.now() - started); }
     };
     await pagesAlone(tab);
+    // Only the headless PNG reader takes a fresh surface immediately after the seek.
+    const captureNext = process.platform === 'win32' && !process.env.PLAYWRIGHT_LEGACY_SCREENSHOT && !handsOver(tab);
+    // Keep only the checker and its constant arguments in this tab. Each live frame still inspects the
+    // current documents and resources. The context owns the handle, including on cancellation or navigation.
+    const checker = handsOver(tab) ? await watchPagePlanning(tab.page, tab.page.evaluateHandle(
+      `(how => (${inspect})({ ...how, host: ${JSON.stringify(HOST_FLAG)}, empty: ${JSON.stringify(EMPTY_PAGE_FRAME.source)} }))`
+    )) : null;
     /** The pages that get at more than their own, and what each script file says of that. @type {Set<string>} */
     const outside = new Set();
     /** @type {Map<string, Promise<boolean>>} */
@@ -289,10 +301,12 @@ export async function metalPages({ browser, site, entry, scale, fps, end, signal
         const faded = fading;
         fading = visible.some(c => c.fade && fadeGain(t - c.at, c.length, c.fade) < 1);
         if (!changed && !faded && !fading && (active === held || holds[f - since])) { to.same(); continue; }
-        await tab.seek(t);
+        await tab.seek(t, { captureNext });
         const inspectFrame = async (cssClock = false) => {
-          const found = await watchPagePlanning(tab.page, tab.page.evaluate(inspect,
-            { ids, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source, cssClock, caption: changes ? next : undefined, open: over }));
+          const how = { ids, cssClock, caption: changes ? next : undefined, open: over };
+          const found = await watchPagePlanning(tab.page, over && checker
+            ? checker.evaluate((check, args) => check(args), how)
+            : tab.page.evaluate(inspect, { ...how, host: HOST_FLAG, empty: EMPTY_PAGE_FRAME.source }));
           for (const { id, texts, files } of found?.said ?? []) {
             if (!texts || !files || texts.some(reachesTop) || (await Promise.all(files.map(reaches))).includes(true)) outside.add(id);
           }

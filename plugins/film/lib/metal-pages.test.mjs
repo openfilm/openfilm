@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { runInNewContext } from 'node:vm';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,45 @@ async function scene(t, clips = [{ id: 'mark', src: 'mark.html', time: [0, 1] }]
 /** The app's own browser, as far as its size and its being watched: what it draws is not asked for here. @param {any} browser @returns {any} */
 const unseen = browser => Object.assign(Object.create(browser), { unseen: true,
   async newContext({ transparent: _, ...options }) { return Object.assign(await browser.newContext(options), { unseen: { size: () => ({ width: 160, height: 90 }) } }); } });
+
+// Run the same serialized checker used by the PNG worker. Change one property at a time on the
+// same frame and URL, including changes that leave the document markup untouched.
+test('headless overlay reuse follows caption events, CSSOM and scrolling and refuses cross-layer scripts', () => {
+  const location = { origin: 'https://film.invalid', href: 'https://film.invalid/title.html' };
+  const fonts = { status: 'loaded' }, getAnimations = () => [];
+  const style = { visibility: 'visible', mixBlendMode: 'normal', backdropFilter: 'none' };
+  const el = { style, parentElement: {}, getAnimations, getBoundingClientRect: () => ({ toJSON: () => ({ x: 0 }) }) };
+  const rule = { cssText: 'div { color: red }' }, node = { scrollTop: 0, getAttributeNames: () => [] };
+  const script = { text: 'window.film={frame(){}}' };
+  const doc = { readyState: 'complete', fonts, scripts: [{ text: 'host' }, script], getAnimations,
+    querySelector: () => null, querySelectorAll: () => [node], adoptedStyleSheets: [],
+    styleSheets: [{ cssRules: [rule] }], documentElement: { outerHTML: '<div>Title</div>' } };
+  const win = { location, document: doc, __filmMetalEdited: false, getComputedStyle: () => style };
+  const clip = { kind: 'page', id: 'title', drawn: true, el, win };
+  const stage = { clips: () => [clip], captions: () => [] };
+  const check = runInNewContext('(' + inspect + ')', { location, getComputedStyle: () => style,
+    window: { __filmEditor: { stage } }, document: { fonts, querySelectorAll: () => [{ getAnimations }] } });
+  const read = caption => check({ host: 'host', empty: EMPTY_PAGE_FRAME.source, ids: ['title'], caption });
+  const key = read(0).key;
+  assert.ok(key);
+  assert.equal(read(0).key, key);
+  assert.notEqual(read(1).key, key);
+  rule.cssText = 'div { color: blue }';
+  assert.notEqual(read(0).key, key);
+  node.scrollTop = 1;
+  assert.equal(read(0).key, null);
+  node.scrollTop = 0;
+  script.text = 'window.film={frame(t){document.title=String(t)}}';
+  assert.equal(read().key, null, 'an independent script still needs each picture');
+  assert.equal(read(0), null, 'an unwatched script cannot share a tab with captions');
+  for (const access of ['parent.document', 'window.top.document', 'frameElement.ownerDocument', 'opener.document']) {
+    script.text = 'window.film={frame(){' + access + '.title="changed"}}';
+    assert.equal(read(), null, access);
+  }
+  script.text = 'window.film={frame(){}}';
+  win.__filmMetalEdited = true;
+  assert.equal(read(0), null, 'restoring the script text does not undo an observed edit');
+});
 
 test('static pages share a full-resolution PNG until the active set changes and keep transparent gaps', async t => {
   assert.ok(EMPTY_PAGE_FRAME.test(' window.film = { width: 160, height: 90, frame(t){} }; '));
@@ -136,9 +176,43 @@ test('a script gets at the page around its own by `top`, not by what it calls so
     'class Box { get top() { return this.y; } }', 'const shader = `uniform vec3 low, top; void main() { gl_FragColor = vec4(mix(low, top, h), 1.); }`']) assert.equal(reachesTop(text), false, text);
 });
 
+test('inline SVG geometry shares one capture across parts, but SVG with its own clock or resources cannot be held', async t => {
+  const { open } = await scene(t);
+  const svg = content => '<svg width="160" height="90"><g fill="white">' + content + '</g></svg>';
+  const shapes = '<rect width="16" height="9"/><circle cx="40" cy="20" r="8"/><path d="M80 0h10v10Z"/>';
+  const captures = t.mock.method(FilmPage.prototype, 'capture');
+  const tab = await open(page('', svg(shapes)));
+  const first = await tab.draw(0, 4, true);
+  assert.ok(first?.overlay);
+  assert.deepEqual(await tab.draw(4, 8, true), first);
+  assert.equal(captures.mock.callCount(), 1);
+  await tab.close();
+
+  // A delayed SMIL animation can look still for the entire sampled interval.
+  for (const child of [
+    '<set attributeName="fill" to="red" begin="10s"/>',
+    '<animate attributeName="opacity" values="0;1" dur="1s" begin="10s"/>',
+    '<animateTransform attributeName="transform" type="rotate" from="0" to="90" dur="1s"/>',
+    '<use href="#shape"/>', '<foreignObject/>', '<text>label</text>',
+  ]) {
+    const moving = await open(page('', svg(shapes + child)));
+    assert.ok(moving, child);
+    assert.equal(await moving.draw(0, 8, true), null, child);
+    const before = captures.mock.callCount();
+    assert.ok(await moving.draw(0, 3), child);
+    assert.equal(captures.mock.callCount() - before, 3, child);
+    await moving.close();
+  }
+});
+
 test('CSSOM, RAF, scrolling, canvas and CSS animation use the actual painted clock even when the ends match', async t => {
   const { open, browser, site, entry } = await scene(t);
+  const svg = '<svg width="40" height="40"><rect width="40" height="40" fill="white"/></svg>';
   const frames = [
+    page('const r=document.querySelector("rect"); const p=t>.1&&t<.4?1:0; r.style.opacity=p ? .45 : 1;'
+      + 'r.setAttribute("transform",p?"translate(5.5 3.75) scale(.68)":"translate(0)")', svg),
+    page('document.querySelector("rect").setAttribute("fill",t>.1&&t<.4?"red":"white")', svg),
+    page('', '<style>rect{animation:flash 1s steps(1) both}@keyframes flash{0%,40%,100%{fill:white}10%{fill:red}}</style>' + svg),
     page('document.styleSheets[0].cssRules[1].style.opacity=t>.1&&t<.4?0:1'),
     page('requestAnimationFrame(()=>document.body.style.opacity=t>.1&&t<.4?0:1)'),
     page('document.querySelector("main").scrollTop=t>.1&&t<.4?50:0',
@@ -240,4 +314,15 @@ test('cancellation closes only the dedicated page while an authored frame is pen
   await tab.close();
   assert.deepEqual(browser.contexts(), [other]);
   await other.close();
+});
+
+test('live inspection sees a new backdrop filter after an earlier safe window', async t => {
+  const { open, browser } = await scene(t);
+  const tab = await open(page('if (t >= .5) document.body.style.backdropFilter = "blur(2px)"'), { browser: unseen(browser) });
+  let pictures = 0;
+  const sink = { async warm() {}, none() {}, same() {}, async picture() { pictures++; } };
+  await tab.live(0, 4).draw(sink);
+  assert.equal(pictures, 4);
+  await assert.rejects(tab.live(4, 8).draw(sink), /apart from the footage/);
+  assert.equal(pictures, 4);
 });

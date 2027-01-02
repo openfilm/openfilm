@@ -66,17 +66,32 @@ test('an address of the pages\' server out of the film\'s folder, as a path from
 /* ── a film's pages opened as one who makes it their own would open them ─────────── */
 
 let studio, scratch;
+const saved = new Map(['HOME', 'SHARED_HOME', 'LIBRARY', 'TRASH_DIR', 'API_URL', 'COMMUNITY_URL', 'COMMUNITY_LIBRARY_URL', 'API_KEY']
+  .map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
 before(async () => {
   scratch = mkdtempSync(join(tmpdir(), 'of-remix-check-'));
   process.env.OPENFILM_HOME = join(scratch, 'home');
+  process.env.OPENFILM_SHARED_HOME = join(scratch, 'shared');
   process.env.OPENFILM_LIBRARY = join(scratch, 'library');
   process.env.OPENFILM_TRASH_DIR = join(scratch, 'trash');
+  process.env.OPENFILM_API_URL = process.env.OPENFILM_COMMUNITY_URL = 'http://127.0.0.1:1';
+  delete process.env.OPENFILM_COMMUNITY_LIBRARY_URL;
+  delete process.env.OPENFILM_API_KEY;
+  // Publish requires a desktop account even for its local file checks.
+  mkdirSync(process.env.OPENFILM_HOME, { mode: 0o700 });
+  writeFileSync(join(process.env.OPENFILM_HOME, 'providers.json'), JSON.stringify({
+    keys: { openfilm: 'ofk_test_key' }, accounts: { openfilm: 'maker@example.test' },
+  }), { mode: 0o600 });
   mkdirSync(process.env.OPENFILM_TRASH_DIR);
   studio = await startStudio({ port: 0, openBrowser: () => {} });
 });
 after(async () => {
-  await studio.close();
-  rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+  try {
+    await studio?.close();
+  } finally {
+    for (const [key, value] of saved) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    if (scratch) rmSync(scratch, { recursive: true, force: true, maxRetries: 3 });
+  }
 });
 
 const api = (path, { method = 'GET', body } = {}) => fetch(`${studio.origin}${path}`, {
@@ -107,7 +122,8 @@ async function checked(project) {
 /* a picture whose name the page builds as it plays, in a way no reading of its files sees; and a site of its own */
 const scene = (names) => `<!doctype html><body style="margin:0;background:#123"><img id="i" style="width:100%"><script>
   const names = ${JSON.stringify(names)};
-  fetch('https://lib.invalid/x.json').catch(() => {});
+  // Chromium records the attempted external dependency but blocks port 1 before connecting.
+  fetch('https://lib.invalid:1/x.json').catch(() => {});
   window.film = { duration: 4, frame(t) { document.getElementById('i').src = ['art', names[t < 2 ? 0 : 1] + '.png'].join('/'); } };
 </script></body>`;
 
@@ -159,6 +175,32 @@ test('a timeline opened as a project, whose page draws a picture of the project 
   assert.equal(project.path, part);
   const read = await checked(project);
   assert.deepEqual([read.problem, read.file, read.detail], ['remix-outside', '../../art/a.png', 'scene.html']);
+});
+
+test('an edit with optional local title fonts opens in Publish and the independent project check (#1016)', async () => {
+  const project = await projectOf('Local titles', {
+    'scene.html': `<!doctype html><link rel="stylesheet" href="title.css"><body>Title<script>
+      const ready = Promise.all([document.fonts.load('600 60px Heading', 'Title'),
+        document.fonts.load('24px "Brush Script Label"', 'Label')]).then(() => document.fonts.ready);
+      window.film = {duration:4, ready, frame() {}};
+    </script>`,
+    'title.css': `@import "faces.css"; body {font:600 60px Heading, serif}
+      @font-face {font-family:"Brush Script Label"; src:local("Nonexistent Brush 1016")}`,
+    'faces.css': `@font-face {font-family:Heading; font-weight:600;
+      src:local("Nonexistent Heading 1016"),local("Nonexistent Alternate 1016")}`,
+  });
+  const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
+  assert.equal(await verifyRemix(project.path, folder, AbortSignal.timeout(60_000)), null);
+  assert.equal((await checked(project)).problem, undefined);
+});
+
+test('a missing font file remains a real publish error even with a local alternative', async () => {
+  const project = await projectOf('Missing font file', {
+    'scene.html': `<!doctype html><style>@font-face {font-family:Heading; src:local("Nonexistent Heading 1016"),url("gone.woff2")}</style>
+      <script>window.film = {duration:4, ready:document.fonts.load("24px Heading"), frame() {}};</script>`,
+  });
+  const { folder } = await (await api(`/api/projects/${encodeURIComponent(project.id)}`)).json();
+  assert.equal(await verifyRemix(project.path, folder, AbortSignal.timeout(60_000)), 'gone.woff2');
 });
 
 test('a received edit is drawn again even if its cached loads looked complete', async () => {

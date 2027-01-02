@@ -59,6 +59,13 @@
 /* The toggle stays at the window edge. Only the other controls follow the panel boundary. */
 .column:has(> [data-library-info-toggle]) { --bar-inset: 10px; --end: calc(var(--bar-inset) + 28px + 4px); }
 .column:has(> .finder[hidden]) { --finder-gap: 0px; }
+/* Search belongs to the middle column. When the guide folds, its launch buttons
+   keep their natural width in the top row and give the entire body back. */
+.column:has(> [data-pack-guide], > [data-pack-launch]) {
+  --bar-end: var(--pad);
+}
+.column:has(> [data-pack-guide], > [data-pack-launch]) > :is(.finder, .corner) { grid-area: 1 / 2 / 2 / 3; }
+.column:has(> [data-pack-launch]) > :is(.body, .said) { grid-column-end: -1; }
 
 .head {
   grid-area: 1 / 2 / 2 / 3;
@@ -98,9 +105,7 @@
 .corner > button { margin-left: 8px; }
 .column > [data-library-info-toggle] {
   position: absolute; z-index: 5; top: calc((var(--file-top) - 28px) / 2); right: calc(var(--titlebar-right-x, 0px) + var(--bar-inset));
-  -webkit-app-region: no-drag; app-region: no-drag; transition: color .12s, background-color .12s;
 }
-.column > [data-library-info-toggle][aria-expanded='true']:not(:hover) { background: var(--box); color: color-mix(in srgb, var(--text) 92%, transparent); }
 .finder { position: absolute; z-index: 5; top: 0; right: calc(var(--bar-end) + var(--corner-w, 0px)); display: flex; align-items: center; height: var(--file-top); pointer-events: none; }
 .finder[hidden] { display: none; }
 .finder > * { pointer-events: auto; }
@@ -186,7 +191,10 @@
 .headAction { composes: button soft; height: 26px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
 @container library-page (max-width: 940px) { .headAction > span { display: none; } }
 [data-film-library] .headAction > span { display: none; }
-.icon { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+.icon, .rightToggle { display: grid; flex: none; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--text-muted); }
+.rightToggle { color: var(--text); -webkit-app-region: no-drag; app-region: no-drag; transition: background-color .12s; }
+.rightToggle:is(:hover, :focus-visible) { background: var(--bg-hover); }
+.rightToggle:active { background: var(--bg-pressed); }
 .icon:hover:not(:disabled), .icon[aria-expanded='true'] { background: var(--bg-hover); color: var(--text); }
 .icon[data-lit], .icon[data-lit]:hover:not(:disabled) { color: var(--accent); }
 .icon[data-starred] { color: var(--star); }

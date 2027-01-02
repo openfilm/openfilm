@@ -620,7 +620,10 @@ test('user card adjust-param via HTTP body (no actor field): ledger JSONL from/t
   const jsonlLines = readFileSync(join(root, '.openfilm/color-events.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   const fpEvs = jsonlLines.filter((e) => e.type === 'filter.params');
   assert.equal(fpEvs.length, 3, 'all 3 individual param edits persisted to color-events.jsonl');
-  assert.ok(fpEvs.every((e) => e.at && typeof e.at === 'string' && e.at.startsWith('2026-')));
+  for (const { at } of fpEvs) {
+    assert.equal(typeof at, 'string');
+    assert.equal(new Date(at).toISOString(), at, 'each edit has a valid UTC timestamp');
+  }
 
   // Agent next-turn <color_events> notification via existing noteFor/noteSaid cursor channel
   const n1 = noteFor(root, agent);

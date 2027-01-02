@@ -10,8 +10,8 @@ import { listed } from './words';
 import page from './page.module.css';
 import css from './scene-skill.module.css';
 
-/** A built-in skill opens in the list's place. Only Start hands it to Chat. */
-export function SceneSkill({ thing, enabled, toggle }: { thing: ThingOf<'skill'>; enabled: boolean; toggle: React.ReactNode }) {
+/** A built-in skill opens in the list's place. Only Start hands it to Chat, one that is off switched on by it (`turnOn`). */
+export function SceneSkill({ thing, enabled, toggle, turnOn }: { thing: ThingOf<'skill'>; enabled: boolean; toggle: React.ReactNode; turnOn: () => void }) {
   const t = useT();
   const lang = useLanguage();
   const words = useColumnText();
@@ -22,8 +22,8 @@ export function SceneSkill({ thing, enabled, toggle }: { thing: ThingOf<'skill'>
       <span className={css.mark}><KindMark kind="skill" size={24} /></span>
       <div className={css.about}><h2>{thing.name}</h2><p>{gist}</p></div>
       <span className={css.state}>{words(enabled ? 'enabled' : 'disabled')}{toggle}</span>
-      <button type="button" className={`${page.button} ${page.full}`} data-library-make="" disabled={!enabled}
-        onClick={() => void openSkill(look ? { ...thing.skill, look } : thing.skill, [])}>{t('libraryPage.useSkill')}</button>
+      <button type="button" className={`${page.button} ${page.full}`} data-library-make=""
+        onClick={() => { if (!enabled) turnOn(); void openSkill(look ? { ...thing.skill, look } : thing.skill, []); }}>{t('libraryPage.useSkill')}</button>
     </header>
     <dl>
       {scene.needs && <><dt>{t('homeTools.needs')}</dt><dd>{t(`homeTools.need_${scene.needs}`)}</dd></>}

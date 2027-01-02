@@ -5,9 +5,11 @@
  * those that ended among them, are under 活动 there and on a page of their own (library/ActivitiesPage), and each has its page in the
  * Community (library/ActivityPage).
  */
+import { useKeepsakeScope } from './keepsakes.ts';
 import * as React from 'react';
 import { useLanguage, useT, type Language } from '@/i18n';
-import { useCommunityIndexEra } from './community-live';
+import { activityDeadline } from './activity-words';
+import { subscribeCommunityIndex } from './community-live';
 import { openPlugins, type PluginsLine } from './plugins-window';
 import { askedToSignIn, requireAccount } from './sign-in-gate';
 
@@ -47,37 +49,100 @@ export const openActivities = (fromHome = false): void => openPlugins({ line: 'a
 /** Its films: those with its tag. */
 export const entered = (activity: Activity, tags: readonly string[] | undefined): boolean => Boolean(activity.tag && tags?.some((tag) => tag.toLowerCase() === activity.tag!.toLowerCase()));
 
-/* as they were read last, so that what is drawn again is there at once */
+// Home, the deck and the Events tab share one read, one retry and one deadline clock.
 let known: readonly Activity[] | null = null;
-/** All of them, those running first; null: still being read. Read again when what the Community lists changes. */
+const readers = new Set<() => void>();
+let stop: (() => void) | undefined;
+const endsAt = (item: Activity) => item.closes ? Date.parse(item.closes) : item.until ? Date.parse(item.until + 'T24:00:00') : Infinity;
+
+/** Even when Studio is unreachable, a cached listing cannot extend submissions past their deadline. */
+function publish(all: readonly Activity[]) {
+  const now = Date.now();
+  const next = all.map((item): Activity => {
+    if (item.state !== 'on') return item.running ? { ...item, running: false } : item;
+    if (!item.running || !(endsAt(item) <= now)) return item;
+    return { ...item, running: false, state: item.prizes.length && !item.winners.length ? 'judging' : 'over' };
+  });
+  if (known === all && next.every((item, i) => item === all[i])) return;
+  known = next;
+  for (const notify of readers) notify();
+}
+
+function watchActivities() {
+  let timer: number | undefined, request: AbortController | undefined;
+  let first = true;
+  function schedule(delay: number) {
+    window.clearTimeout(timer);
+    if (document.hidden) return;
+    // Studio omits future listings. Date-only events start on the local day, timed ones at UTC midnight.
+    const now = Date.now(), day = new Date(now);
+    const next = Math.min(day.setHours(24, 0, 0, 0), new Date(now).setUTCHours(24, 0, 0, 0),
+      ...(known ?? []).filter(item => item.running).map(endsAt).filter(at => at > now));
+    timer = window.setTimeout(read, Math.min(delay, next - now));
+  }
+  async function read() {
+    if (known) publish(known);
+    request?.abort();
+    const current = request = new AbortController();
+    schedule(15_000);
+    try {
+      const res = await fetch('/api/activities', { cache: 'no-store', signal: AbortSignal.any([current.signal, AbortSignal.timeout(12_000)]) });
+      if (!res.ok) throw new Error(String(res.status));
+      const { activities } = await res.json() as { activities: Activity[] };
+      if (!Array.isArray(activities) || activities.some(item => !item?.id || !item.title || !item.text || !item.reward
+        || !Array.isArray(item.prizes) || !Array.isArray(item.winners) || !['on', 'judging', 'over'].includes(item.state))) {
+        throw new Error('Invalid activities');
+      }
+      if (current.signal.aborted) return;
+      publish(activities);
+      // A startup read may be the saved index while Studio revalidates it in the background.
+      schedule(first ? 6_000 : activities.length ? 120_000 : 30_000);
+    } catch {
+      if (current.signal.aborted) return;
+      if (!known) publish([]);
+      schedule(first ? 2_000 : 15_000);
+    }
+    first = false;
+  }
+  const resume = () => { if (!document.hidden) void read(); };
+  const off = subscribeCommunityIndex(resume);
+  window.addEventListener('focus', resume);
+  window.addEventListener('online', resume);
+  document.addEventListener('visibilitychange', resume);
+  void read();
+  return () => {
+    off();
+    request?.abort();
+    window.clearTimeout(timer);
+    window.removeEventListener('focus', resume);
+    window.removeEventListener('online', resume);
+    document.removeEventListener('visibilitychange', resume);
+  };
+}
+
+function subscribe(notify: () => void) {
+  readers.add(notify);
+  stop ??= watchActivities();
+  return () => {
+    readers.delete(notify);
+    if (!readers.size) { stop?.(); stop = undefined; }
+  };
+}
+/** All of them, those running first. Null while waiting for the initial read. */
 export function useActivities(): readonly Activity[] | null {
-  const [all, setAll] = React.useState(known), era = useCommunityIndexEra(), [closed, close] = React.useReducer((n: number) => n + 1, 0);
-  React.useEffect(() => {
-    let live = true;
-    void fetch('/api/activities').then(async (res) => { if (!res.ok) throw new Error(String(res.status)); return (await res.json() as { activities: Activity[] }).activities; })
-      .then((read) => { known = read; if (live) setAll(read); }, () => { if (live) setAll((now) => now ?? []); });
-    return () => { live = false; };
-  }, [era, closed]);
-  /* and as one closes */
-  React.useEffect(() => {
-    const next = Math.min(...(all ?? []).flatMap((one) => (one.running && one.closes ? [Date.parse(one.closes)] : []))) - Date.now();
-    if (!Number.isFinite(next)) return;
-    const timer = window.setTimeout(close, Math.min(Math.max(next, 0) + 1000, 86_400_000));
-    return () => window.clearTimeout(timer);
-  }, [all]);
-  return all;
+  return React.useSyncExternalStore(subscribe, () => known, () => null);
 }
 
 /** What a prize is called: 0 is the first. */
 export const prizeName = (t: (key: string) => string, prize: number): string => (prize < 3 ? t(`activity.prize${prize + 1}`) : t('activity.prizeN').replace('{n}', String(prize + 1)));
 
-/** When it is, and how it stands: in days, as they are said in the language; one with a moment it closes at, until when, by this computer's clock. */
+/** Show the exact deadline while an activity is open, then its results date or calendar range. */
 export function useActivityDays(): (activity: Activity) => { days: string; stands: string } {
   const language = useLanguage(), t = useT();
   return ({ from, until, running, closes, judging, state }) => {
     const said = t(state === 'judging' ? 'activity.judging' : running ? 'activity.running' : 'activity.over');
-    if (closes && running) return { days: t('activity.closes').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(closes))), stands: said };
-    if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
+    if (closes && running) return { days: activityDeadline(closes, language), stands: said };
+    if (closes && judging && state === 'judging') return { days: t('activity.judgedBy').replace('{when}', new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'Asia/Shanghai' }).format(new Date(Date.parse(closes) + judging * 86_400_000))), stands: said };
     const day = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric', timeZone: 'UTC' }), start = new Date(from);
     return { days: until ? day.formatRange(start, new Date(until)) : t('activity.since').replace('{day}', day.format(start)), stands: said };
   };
@@ -118,6 +183,7 @@ export interface Joined { joined: boolean; count: number | null; film?: string |
 export interface Joining extends Joined { busy: boolean; failed: 'sent' | 'film' | 'link' | null; turn: () => void; hand: (film: string | null, pasted: string) => Promise<boolean> }
 /** Whether the person signed up for it, or handed in a film and its post, and how many did. `turn` signs up, or takes it back; `hand` hands both in, in the place of those before; asked to sign in first where they are not. */
 export function useJoined(activity: Activity | undefined): Joining {
+  const scope = useKeepsakeScope();
   const id = activity?.join?.by === 'signup' || activity?.join?.by === 'post' ? activity.id : null;
   const [stands, setStands] = React.useState<Joined>({ joined: false, count: null });
   const [busy, setBusy] = React.useState(false), [failed, setFailed] = React.useState<Joining['failed']>(null);
@@ -127,14 +193,11 @@ export function useJoined(activity: Activity | undefined): Joining {
     return body;
   }, [id]);
   React.useEffect(() => {
-    if (!id) return;
+    if (!id || !scope) return;
     let live = true;
-    const read = () => void ask('GET').then((read) => { if (live) setStands(read); }, () => { /* not known: one may still sign up */ });
-    read();
-    /* somebody else is signed in now */
-    window.addEventListener('openfilm:account', read);
-    return () => { live = false; window.removeEventListener('openfilm:account', read); };
-  }, [id, ask]);
+    void ask('GET').then((read) => { if (live) setStands(read); }, () => { /* not known: one may still sign up */ });
+    return () => { live = false; };
+  }, [id, ask, scope]);
   const send = async (method: 'POST' | 'DELETE', handed?: Handed): Promise<boolean> => {
     const again = () => void send(method, handed);
     if (!id || !requireAccount('join', again)) return false;

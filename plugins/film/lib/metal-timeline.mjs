@@ -21,7 +21,7 @@ import { watchPagePlanning } from './host.mjs';
  * @typedef {{a:number,b:number,mode:'browser'|'metal'|'motion', files:Set<string>, pages:boolean}} Window
  * @typedef {{probe: import('./shared.mjs').OpenFilm, size: {w:number,h:number}, scale:number,
  * first:number, last:number, fps:number, end:number, plain:Set<string>, renderer?:string, signal?:AbortSignal, live?:boolean,
- * windowsIndex?:ReturnType<typeof import('./windows-pictures.mjs').createWindowsIndex>}} Context */
+ * requireHardwareDecoder?:boolean, windowsIndex?:ReturnType<typeof import('./windows-pictures.mjs').createWindowsIndex>}} Context */
 
 /** A page-only film has no footage to calibrate or compare. Its markup can
  * include captions. Keep authored scripts and canvases on the real stage.
@@ -52,10 +52,13 @@ export async function pageBehavior(path, signal, cssClock = false, surface = fal
     const [open, close] = tags;
     if (tags.length !== 2 || open[0].startsWith('</') || close[0].toLowerCase() !== '</script>') return 'moving';
     const body = text.slice(open.index + open[0].length, close.index);
-    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|svg|img|link)\b/i.test(text)) return 'moving';
-    if (cssClock && /@keyframes|\banimation[-\w]*\s*:/i.test(text)) {
-      return /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i.test(text) ? 'moving' : 'css';
-    }
+    if (!EMPTY_PAGE_FRAME.test(body) || /\bon[a-z]+\s*=|<meta\b[^>]*http-equiv|<(?:canvas|img|link)\b/i.test(text)) return 'moving';
+    // Keep animated SVG on its original clock. The live document must still prove that every SVG node is plain geometry.
+    const animated = /@keyframes|\banimation[-\w]*\s*:/i.test(text);
+    const resourcesOrTransitions = /\b(?:url|image-set|paint)\s*\(|@import|\btransition[-\w]*\s*:/i;
+    if (/<svg\b/i.test(text) && (animated || resourcesOrTransitions.test(text)
+      || /<(?:animate\w*|set|discard|use|image|foreignObject|text)\b|\bhref\s*=/i.test(text))) return 'moving';
+    if (cssClock && animated) return resourcesOrTransitions.test(text) ? 'moving' : 'css';
     return /@keyframes|\banimation\s*:/i.test(text) ? 'moving' : 'static';
   } catch { signal?.throwIfAborted(); return 'browser'; }
 }
@@ -218,13 +221,25 @@ export async function planMetal(context, whole = false, cuda = false) {
     list.push(c);
     sources.set(file, list);
   }
+  // A headless overlay cannot isolate a scripted page from its sibling
+  // captions. If it covers every frame, avoid compiling the native reader
+  // and calibrating footage for a plan that has no eligible interval.
+  if (looks && !context.live && windows.some(c => c.kind === 'captions')) {
+    for (const [file, list] of sources) {
+      if (!list.some(c => c.kind === 'page' && c.a <= first && c.b >= last)) continue;
+      const behavior = await pageBehavior(file, signal, true);
+      if (behavior === 'moving' || behavior === 'browser') return null;
+    }
+  }
   /** @type {Set<string> | null} */
   let opens = null;
   if (looks) {
     const films = [...sources].filter(([, list]) => list[0].kind === 'video').map(([file]) => file);
     // Only a Mac's own reader is asked before: any other computer's looks at each picture as it comes.
-    try { opens = process.platform === 'darwin' ? await encoderWait(readable(films, signal), { signal, timeoutMs: 120_000 }) : new Set(films); }
-    catch { signal?.throwIfAborted(); return null; } // no compositor here
+    try {
+      opens = process.platform === 'darwin'
+        ? await encoderWait(readable(films, signal, context.requireHardwareDecoder), { signal, timeoutMs: 120_000 }) : new Set(films);
+    } catch { signal?.throwIfAborted(); return null; } // no compositor here
   }
   const iterator = sources.entries();
   let cuda709 = !!(whole && context.windowsIndex && clips.some(c => c.kind === 'video'));
@@ -324,5 +339,5 @@ export async function sampleMetal({ context, looks, heic, colors, inks, late }, 
   if (!layers || layers.frames.length !== c.b - c.a || layers.overlay !== c.pages) return null;
   const plan = metalPlan(layers.frames, root, entry, plain, fps, scale, looks ? { size, heic, colors, inks, late, ground: layers.ground } : undefined);
   if (!plan || (!plan.movies.length && !plan.stills && !layers.overlay)) return null;
-  return { ...plan, width: size.w, height: size.h };
+  return { ...plan, width: size.w, height: size.h, ...(context.requireHardwareDecoder ? { requireHardwareDecoder: true } : {}) };
 }

@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { history } from '../history.mjs';
+import { filmHtml } from './film-doc.mjs';
 import { clipsById, filmDiff } from './film-diff.mjs';
 
 const clip = (id, extra = {}) => ({ id, src: `${id}.html`, ...extra });
@@ -27,4 +29,15 @@ test('a clip\'s keyframes are its own: one dragged is that clip edited (the long
 
 test('the clips of a film by id, with their track', () => {
   assert.deepEqual([...clipsById(film([[clip('a')], [clip('b'), clip('c')]]))].map(([id, { t }]) => [id, t]), [['a', 0], ['b', 1], ['c', 1]]);
+});
+
+test('a timed grade alone counts as a picture change for automatic versions', async () => {
+  const base = film([[clip('a', { src: 'a.mp4', at: 0, time: [0, 4] })]]);
+  const layer = { id: 'day', startMs: 0, endMs: 4000, steps: [{ id: 'one', key: 'exposure', value: 1, origin: 'user' }] };
+  const summary = await history.summary({
+    paths: ['film.html'],
+    before: async () => filmHtml(base),
+    after: async () => filmHtml({ ...base, colorLayers: [layer] }),
+  });
+  assert.equal(summary.changed, true, 'the changed picture must qualify for an automatic history snapshot');
 });

@@ -9,7 +9,7 @@ import { AgentIcon, hasAgentIcon } from './AgentIcons';
 import { BrandLogo } from './BrandLogo';
 import { ChatBoundary } from './ChatBoundary';
 import { StickToBottomContext } from './useStickToBottom';
-import { answerStart, countedSteps, plainRows, unfinished } from '@/lib/agent-activity-runs';
+import { answerStart, countedSteps, unfinished } from '@/lib/agent-activity-runs';
 import {
   preferTranscript,
   toTraceLogItems,
@@ -28,7 +28,7 @@ import { relativeTime, useMinuteTick } from '@/lib/relative-time';
 import { isPendingAssetId } from '@/lib/asset-lists';
 import { TurnLogButton } from './TurnLog';
 import { FileChangesList } from './FileChangesList';
-import { ChatProjectContext, useDeveloperMode, usePlainSteps, useShowChanges } from '@/lib/developer';
+import { ChatProjectContext, useDeveloperMode, useShowChanges } from '@/lib/developer';
 import { isVideoAttachment } from '@/lib/composer-attachments';
 import { desktopBridge, type LocalStall } from '@/lib/desktop-bridge';
 import { attachmentPlace } from '@/lib/attachment-place';
@@ -314,12 +314,7 @@ const ConversationTurn = React.memo(function ConversationTurn({
   );
   /* Converts two hundred-odd objects once. Without the memo it reruns on every render with new identities, which
      defeats the memo of the whole list below (see toTraceLogItems). */
-  const plain = usePlainSteps();
-  const rows = React.useMemo(() => {
-    if (!items.length) return null;
-    const all = toTraceLogItems(items);
-    return plain ? plainRows(all) : all;
-  }, [items, plain]);
+  const rows = React.useMemo(() => (items.length ? toTraceLogItems(items) : null), [items]);
   /* Two users need this node: one measures its distance from the viewport (whether to fetch the process), the
      other the last turn's height (held while it runs). One callback rather than a wrapper div, which would change
      the flex gaps. */
@@ -594,7 +589,7 @@ function TurnBody({
   durationMs?: number;
   status: React.ReactNode;
 }) {
-  /* A sent message or a failed step must still be visible after reopening the conversation. */
+  /* A sent message, or a step kept in sight (`unfinished`), must still be visible after reopening the conversation. */
   const split = React.useMemo(() => (
     rows && collapsed && !rows.some(row => row.kind === 'input' || unfinished(row)) ? answerStart(rows) : -1
   ), [rows, collapsed]);

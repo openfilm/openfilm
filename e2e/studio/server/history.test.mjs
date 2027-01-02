@@ -416,6 +416,30 @@ test('on its own, a version is saved only when the film changed, never for notes
   assert.ok(await saveVersion(root), 'the person may save a version of anything that changed');
 });
 
+test('automatic versions keep timed grade changes even when no clip changes', async () => {
+  const { filmHtml, readFilmFile } = await import('../../../plugins/film/lib/film-doc.mjs');
+  const root = project();
+  writeFileSync(join(root, 'a.mp4'), 'video');
+  const base = { stage: { w: 1920, h: 1080 }, tracks: [{ clips: [{ id: 'a', src: 'a.mp4', at: 0, time: [0, 4] }] }] };
+  const save = async (value) => {
+    const layer = { id: 'day', startMs: 0, endMs: 4000, steps: [{ id: 'one', key: 'exposure', value, origin: 'user' }] };
+    writeFileSync(join(root, 'film.html'), filmHtml(value == null ? base : { ...base, colorLayers: [layer] }));
+    return saveVersion(root, { kind: 'auto' });
+  };
+  const first = await save(null);
+  const added = await save(1);
+  assert.equal(await save(1), null, 'an unchanged grade needs no new version');
+  const edited = await save(2);
+  const removed = await save(null);
+  assert.deepEqual((await versions(root)).map((v) => v.commit), [removed, edited, added, first]);
+  for (const [commit, exposure] of [[edited, 2], [added, 1], [first, undefined]]) {
+    await checkoutVersion(root, commit);
+    const { doc } = readFilmFile(readFileSync(join(root, 'film.html'), 'utf8'));
+    assert.equal(doc.colorLayers?.[0]?.steps[0].value, exposure);
+    assert.equal(doc.tracks[0].clips[0].id, 'a');
+  }
+});
+
 test('a history that lost its empty folders (a copy or a sync left them out) still works', async () => {
   const root = project();
   /* never saved yet, as a copy without empty folders leaves it: refs/ and objects/ gone */

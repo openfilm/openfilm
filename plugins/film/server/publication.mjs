@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { outerProject } from 'openfilm/kernel/project-folder';
 import { mediaReferences, readableLink, referenceSource } from 'openfilm/kernel/media-links';
 import { cloneFile, eachLimited } from 'openfilm/kernel/server/clone';
+import { inProject } from 'openfilm/kernel/server/files';
 import { HttpError } from 'openfilm/kernel/server/http';
 import { filmClosure } from './closure.mjs';
 import { projectFiles } from './exports.mjs';
@@ -20,7 +21,7 @@ const within = (/** @type {string} */ root, /** @type {string} */ path) => {
 };
 const changed = (/** @type {string} */ name) => new HttpError(409, 'The project changed while making its copy.', { code: 'project-changed', item: name });
 const stamp = (/** @type {import('node:fs').Stats} */ s) => [s.dev, s.ino, s.size, s.mtimeMs, s.ctimeMs].join(':');
-const asset = /\.(?:html?|m?js|cjs|json|css|svg|png|avif|webp|jpe?g|gif|bmp|woff2?|ttf|otf|wav|mp3|m4a|flac|ogg|opus|aac|mp4|mov|m4v|webm|mkv|vtt|srt|glb|gltf|wasm|bin|csv|exr|hdr|cube)$/i;
+const asset = /\.(?:html?|m?js|cjs|json|css|svg|png|avif|webp|jpe?g|gif|bmp|woff2?|ttf|otf|wav|mp3|m4a|flac|ogg|opus|aac|mp4|mov|m4v|webm|mkv|vtt|srt|glb|gltf|wasm|bin|csv|exr|hdr|cube|ctf|clf)$/i;
 
 /**
  * A file:// address in a film as a path. One written on a Mac names no disk, which Windows refuses to read as a path of
@@ -32,6 +33,11 @@ export function fileAddress(address, windows = process.platform === 'win32') {
   if (windows && !host && !/^\/[a-z]:/i.test(pathname) && !/%(?:2f|5c)/i.test(pathname)) return decodeURIComponent(pathname);
   return fileURLToPath(address, { windows });
 }
+
+/* A style attribute whole, for the files its url(…)s name: taken as one quoted string they were passed over, and the
+   colour files of a graded clip stayed behind. Its quotes may be written as entities, and a quoted name may hold parens. */
+const styleAttribute = /\bstyle\s*=\s*(?:"([^"]*)"|'([^']*)')/gi;
+const styleUrl = /\burl\(\s*(?:(&quot;|&#34;|&apos;|&#39;|["'])(.*?)\1|([^\s"')]+))/gi;
 
 /** @param {string} root @param {string[]} loaded */
 export async function publicationPlan(root, loaded = []) {
@@ -84,14 +90,23 @@ export async function publicationPlan(root, loaded = []) {
     }
   };
   for (const path of loaded) if (!all.has(path)) await linked(path);
+  // A shared timeline packages ../../assets/… as linked/assets/… . Keep the original project
+  // path to resolve dependencies and recheck the actual link when copying, including metadata links.
+  /** @type {Map<string, string>} */ const outerFiles = new Map();
   // Only a timeline's own enclosing project and media linked by the user are in scope.
   const source = async (/** @type {Source} */ item) => {
     const path = await realpath(item.file);
     const target = relative(boundary, path).split(sep);
     if (!item.name.startsWith('.openfilm/') && within(boundary, path) && target.some((p) => p.startsWith('.') || p === 'node_modules'))
       throw new HttpError(422, 'Private files do not belong in a published film.', { code: 'remix-outside', item: item.name });
-    if (!within(boundary, path) && !readableLink(root, join(root, item.name)) && referenceSource(root, join(root, item.name)) !== path)
-      throw new HttpError(422, 'Link this media in the project before sharing.', { code: 'remix-outside', item: item.name });
+    if (!within(boundary, path)) {
+      const original = outerFiles.get(item.name);
+      const owner = original ? outer : root;
+      const local = original ?? join(root, item.name);
+      const linkedFile = resolve(item.file) === resolve(local) && readableLink(owner, local);
+      if (!linkedFile && referenceSource(owner, local) !== path)
+        throw new HttpError(422, 'Link this media in the project before sharing.', { code: 'remix-outside', item: item.name });
+    }
     const info = await stat(path);
     const before = stamps.get(item.name);
     if (!info.isFile() || info.size !== item.size || (before && stamp(info) !== before)) throw changed(item.name);
@@ -99,13 +114,16 @@ export async function publicationPlan(root, loaded = []) {
     return { path, info };
   };
   const find = async (/** @type {string} */ raw, /** @type {string} */ from) => {
-    if (!raw || raw.length > 1200 || /^(?:[a-z][\w+.-]+:(?!\/\/)|\/\/|#|https?:)/i.test(raw) || /[\r\n`$<>{}]/.test(raw)) return null;
+    if (!raw || raw.length > 1200 || /^(?:[a-z][\w+.-]+:(?!\/\/)|\/\/|#|https?:)/i.test(raw) || /[\r\n`$<>]/.test(raw)) return null;
+    // A timeline clip names a literal file, even when an imported take contains braces.
+    // Keep leaving template expressions in page scripts alone.
+    if (/[{}]/.test(raw) && from !== 'film.html') return null;
     const [, path, tail] = /^([^?#]*)(.*)$/.exec(raw) ?? [];
     if (!asset.test(path)) return null;
     let decoded;
     try { decoded = /^file:/i.test(path) ? fileAddress(path) : decodeURIComponent(path.replaceAll('&amp;', '&')); } catch { return null; }
     decoded = decoded.replace(/\\+/g, '/');
-    const base = dirname(all.get(from)?.file ?? join(root, from));
+    const base = dirname(outerFiles.get(from) ?? all.get(from)?.file ?? join(root, from));
     const absolute = resolve(base, decoded);
     let local = relative(root, absolute).split(sep).join('/');
     if (decoded.startsWith('/') && !within(outer, absolute)) local = decoded.slice(1);
@@ -121,9 +139,11 @@ export async function publicationPlan(root, loaded = []) {
       const rel = relative(outer, absolute).split(sep).join('/');
       const target = 'linked/' + rel;
       if (visible(rel) && !all.has(target) && !aliases.has(key(target))) {
-        const info = await stat(absolute).catch(() => null);
-        if (info?.isFile() && within(boundary, await realpath(absolute))) {
-          all.set(target, { name: target, file: absolute, size: info.size });
+        const file = inProject(outer, rel);
+        const info = file ? await stat(file).catch(() => null) : null;
+        if (file && info?.isFile()) {
+          all.set(target, { name: target, file, size: info.size });
+          outerFiles.set(target, absolute);
           originals.set(absolute, target);
           match = target;
         }
@@ -157,11 +177,28 @@ export async function publicationPlan(root, loaded = []) {
         at = start + token[1].length;
       }
     }
-    const content = at ? adjusted + original.slice(at) : original;
+    let content = at ? adjusted + original.slice(at) : original;
+    const page = /\.html?$/i.test(name);
+    if (page) {
+      let styled = '', from = 0;
+      for (const attribute of content.matchAll(styleAttribute)) {
+        const style = attribute[1] ?? attribute[2], open = attribute.index + attribute[0].length - 1 - style.length;
+        for (const m of style.matchAll(styleUrl)) {
+          const raw = m[2] ?? m[3], url = await find(raw, name);
+          if (!url) continue;
+          const start = open + m.index + m[0].lastIndexOf(raw);
+          styled += content.slice(from, start) + url.replaceAll('(', '%28').replaceAll(')', '%29');
+          from = start + raw.length;
+        }
+      }
+      content = styled + content.slice(from);
+    }
     // Limit rewrites to URL-bearing attributes, CSS URLs and file literals in scripts/data.
     const literal = /(?:\b(?:src|href|poster|data-src)\s*=\s*|\burl\(\s*|@import\s+)(?:"([^"\n]+)"|'([^'\n]+)'|([^\s"')>]+))|(["'`])([^"'`\r\n]{1,1200})\4/gi;
     let out = '', pos = 0;
-    for (const m of content.matchAll(literal)) {
+    // A page's style attributes are done: passed over whole, or their closing quote is read as opening a string.
+    const strings = page ? new RegExp(literal.source + /|\bstyle\s*=\s*(?:"[^"]*"|'[^']*')/.source, 'gi') : literal;
+    for (const m of content.matchAll(strings)) {
       const raw = m[1] ?? m[2] ?? m[3] ?? m[5];
       if (m[5] && !/\.(?:[cm]?js|json)$/i.test(name) && !/^(?:file:|[a-z]:[\\/]|\.{0,2}\/)/i.test(raw) &&
         !/(?:\b(?:fetch|import|URL|Worker|FontFace)\s*\(|\b(?:src|href|from)\s*=?\s*)\s*$/i.test(content.slice(Math.max(0, m.index - 48), m.index))) continue;
@@ -171,7 +208,7 @@ export async function publicationPlan(root, loaded = []) {
       out += content.slice(pos, start) + replacement;
       pos = start + raw.length;
     }
-    if (!pos && !at) return original;
+    if (!pos && content === original) return original;
     out += content.slice(pos);
     rewritten.set(name, out);
     return out;

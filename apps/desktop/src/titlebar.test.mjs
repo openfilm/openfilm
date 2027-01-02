@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { macButtonsAt, macInset, windowsInset, windowsButtonsHeight, MIN_ZOOM_LEVEL, TITLEBAR_HEIGHT } from './titlebar.mjs';
+import { macButtonsAt, macInset, windowsInset, windowsButtonsHeight, overlayButtons, MIN_ZOOM_LEVEL, TITLEBAR_HEIGHT } from './titlebar.mjs';
 
 test('at 100% a Mac\'s buttons are where they always were, and the page keeps the room it did', () => {
   assert.deepEqual(macButtonsAt(1), { x: 12, y: 11 });
@@ -34,4 +34,10 @@ test('zoomed in, the buttons move down and in with the bar, and the page\'s room
 
 test('a zoom that is not one is taken as 100%', () => {
   for (const zoom of [0, -1, NaN, Infinity]) assert.deepEqual(macButtonsAt(zoom), { x: 12, y: 11 });
+});
+
+test('Windows and Linux draw their own buttons over the top bar; a Mac keeps its traffic lights', () => {
+  assert.equal(overlayButtons('win32'), true);
+  assert.equal(overlayButtons('linux'), true);
+  assert.equal(overlayButtons('darwin'), false);
 });

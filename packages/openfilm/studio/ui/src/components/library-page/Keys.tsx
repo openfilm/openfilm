@@ -12,6 +12,7 @@ import { clearPicked, isPicked, pickedNow, setPicked, together } from '@/lib/lib
 import { placeInFront, useLibraryPlace, type Place } from '@/lib/library-place';
 import { canUndoSaid, undoLast } from '@/lib/library-undo';
 import { sideHistory } from '@/lib/side-history';
+import { projectTakesKey } from '@/lib/side-page';
 import { isTextField } from '../typing-target';
 import { alikeCell } from './alike';
 import { likeCell } from './moments';
@@ -38,7 +39,7 @@ function throwAway(): boolean {
 
 /** What the keys do beside a film: there they are the film's first. */
 export interface FilmKeys {
-  /** Space: the film plays, or stops */
+  /** Play or pause the film outside the file browser. */
   space: () => void;
   /** Enter: what the ＋ of what is picked does */
   enter: () => void;
@@ -130,14 +131,23 @@ export function Keys({ field, film }: { field: React.RefObject<HTMLInputElement 
         if (to && (event.shiftKey || !isPicked(to.key))) desk.press(to, { to: event.shiftKey });
         return;
       }
-      if ((key === 'Enter' || (key === ' ' && (tabbed || !keys.current))) && from?.closest?.('button:not([data-thing])')) return;
-      if (keys.current && (key === ' ' || key === 'Enter')) {
+      if ((key === 'Enter' || (key === ' ' && (tabbed || !keys.current))) && from?.closest?.('button:not([data-thing]), [data-pack-guide] summary')) return;
+      if (key === ' ') {
+        const player = keys.current && projectTakesKey(event) ? keys.current : null;
         take();
-        if (key === ' ') keys.current.space(); else if (pickedNow().list.length) keys.current.enter(); else if (thing) desk.press(thing);
+        if (event.repeat) return;
+        if (player) player.space();
+        else if (thing && thing.kind !== 'file' && isHeard(thing)) hear(thing);
+        else if (thing) desk.enlarge(thing);
+        return;
+      }
+      if (keys.current && key === 'Enter') {
+        take();
+        if (pickedNow().list.length) keys.current.enter(); else if (thing) desk.press(thing);
         return;
       }
       if (!thing) return;
-      if (key === ' ') { take(); if (isHeard(thing)) hear(thing); else desk.enlarge(thing); } else if (key === 'Enter') { take(); if (opens(thing)) desk.open(thing); else void desk.put(pickedNow<Thing>().list.length ? pickedNow<Thing>().list : [thing]); } else if ((key === 'Delete' || key === 'Backspace') && throwAway()) take();
+      if (key === 'Enter') { take(); if (opens(thing)) desk.open(thing); else void desk.put(pickedNow<Thing>().list.length ? pickedNow<Thing>().list : [thing]); } else if ((key === 'Delete' || key === 'Backspace') && throwAway()) take();
     };
     const first = (event: KeyboardEvent) => down(event);
     const after = (event: KeyboardEvent) => { if (own(event) && !event.defaultPrevented) down(event, true); };

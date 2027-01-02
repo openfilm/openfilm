@@ -1,0 +1,155 @@
+.page {
+  --stock: light-dark(#f7f4eb, #252321);
+  --surface: light-dark(#fffefa, #191919);
+  --ink: light-dark(#22211e, #f6f2ea);
+  --sub: light-dark(#68665f, #b5b1ab);
+  --rule: light-dark(#2720151c, #fff9ec20);
+  --red: light-dark(#da3924, #ff7058);
+  --serif: 'Baskerville', 'Songti SC', 'STSong', 'Noto Serif CJK SC', serif;
+  grid-row: 1 / -1;
+  margin-top: calc(-1 * var(--handle));
+  display: grid;
+  grid-template-columns: 40% minmax(0, 1fr);
+  min-height: 0;
+  color: var(--ink);
+  background: var(--surface);
+}
+.calendar {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: var(--handle) 29px 0;
+  background: var(--stock);
+  box-shadow: inset -1px 0 var(--rule);
+}
+.back, .toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px;
+  border-radius: 7px;
+  height: 32px;
+  font-size: 13px;
+  font-weight: 500;
+}
+.back { margin-left: -4px; }
+.back:hover, .toggle:hover, .directory button:hover { background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.leaf time {
+  display: flex;
+  align-items: flex-end;
+  gap: 17px;
+  margin: 22px 3px 21px;
+}
+.leaf time b {
+  font: 400 111px/.94 Didot, 'Bodoni 72', 'Times New Roman', serif;
+  letter-spacing: -.047em;
+  margin-left: -.045em;
+}
+.leaf time span { padding-bottom: 10px; font-size: 14px; line-height: 21px; font-weight: 500; }
+.leaf time small { display: block; margin-top: 1px; font-size: 13px; color: var(--sub); font-weight: 400; }
+.days {
+  border-top: 1px solid var(--rule);
+  padding-top: 10px;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-auto-rows: 33px;
+  align-items: center;
+  justify-items: center;
+}
+.days span { font-size: 12px; color: var(--sub); }
+.days button {
+  width: min(31px, 100%);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  font-size: 14px;
+}
+.days button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.days button[aria-current] { color: var(--red); }
+.days button[aria-pressed="true"] { color: white; background: #e34128; }
+.flower { position: absolute; z-index: -1; width: 116%; left: -8%; top: 61%; color: #f04a2f; transform: rotate(8deg); pointer-events: none; }
+.flower svg { width: 100%; }
+.program {
+  padding: var(--handle) 31px 0;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.program header {
+  min-height: 42px;
+  margin: 4px 0 16px;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+.program h1 { font: 600 27px/1.2 var(--serif); letter-spacing: .06em; }
+.program h1:lang(en) { font-size: 24px; letter-spacing: -.018em; }
+.toggle { margin-right: -6px; color: var(--sub); flex: none; }
+.toggle:hover { color: var(--ink); }
+.detail, .directory { min-height: 0; overflow-y: auto; scrollbar-width: thin; padding-bottom: 18px; }
+.picture {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border-radius: 6px;
+  background: var(--stock);
+  position: relative;
+  overflow: clip;
+  isolation: isolate;
+  container-type: size;
+}
+.picture [data-festival-cover] { height: 100%; }
+.caption { margin-top: 14px; color: var(--red); font-size: 12px; font-weight: 500; letter-spacing: .04em; }
+.detail h2 { margin-top: 6px; font-size: 20px; font-weight: 600; line-height: 28px; letter-spacing: -.015em; text-wrap: balance; }
+.detail p { margin-top: 6px; font-size: 14px; line-height: 22px; color: var(--sub); text-wrap: pretty; }
+.detail p:lang(zh-CN) { white-space: pre-line; text-wrap: balance; }
+.detail dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 7px 16px;
+  border-top: 1px solid var(--rule);
+  margin-top: 17px;
+  padding-top: 14px;
+  font-size: 13px;
+  line-height: 20px;
+}
+.detail dt { color: var(--sub); }
+.detail dd { font-variant-numeric: tabular-nums; }
+.directory section + section { margin-top: 9px; }
+.directory h2 { padding-bottom: 5px; margin-bottom: 2px; color: var(--red); font-size: 12px; font-weight: 500; letter-spacing: .06em; border-bottom: 1px solid var(--rule); }
+.directory button { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 28px; padding: 3px 5px 3px 0; font-size: 14px; text-align: left; border-radius: 5px; }
+.directory svg { flex: none; color: var(--sub); }
+@container (max-height: 550px) {
+  .leaf time { margin-block: 5px 12px; }
+  .leaf time b { font-size: 84px; }
+  .flower { top: 302px; }
+  .program header { margin: 0 0 10px; }
+  .picture { max-height: 32cqh; }
+  .caption { margin-top: 12px; }
+}
+@container (max-width: 670px) {
+  .calendar { padding-inline: 20px; }
+  .leaf time { gap: 12px; }
+  .leaf time b { font-size: 84px; }
+  .leaf time span { padding-bottom: 4px; font-size: 13px; }
+  .program { padding-inline: 22px; }
+  .program h1:lang(en) { font-size: 20px; }
+}
+@container (max-width: 580px) or (max-height: 336px) {
+  .page { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .calendar { padding: var(--handle) 18px 11px; box-shadow: inset 0 -1px var(--rule); }
+  .back { position: absolute; top: var(--handle); }
+  .flower { top: -45px; width: 120px; left: auto; right: -40px; }
+  .leaf time { justify-content: center; margin: 0 0 8px; height: 32px; gap: 8px; }
+  .leaf time b { font-size: 32px; }
+  .leaf time span { padding: 0; font-size: 12px; line-height: 14px; }
+  .leaf time small { font-size: 11px; }
+  .days { display: flex; padding: 7px 0 0; justify-content: space-between; }
+  .days span { display: none; }
+  .days button { width: min(31px, 8.3%); font-size: 12px; }
+  .program { padding: 10px 18px 0; }
+  .program header { margin: 0 0 9px; min-height: 32px; }
+  .program h1, .program h1:lang(en) { font-size: 20px; }
+  .picture { max-height: 27cqh; }
+}

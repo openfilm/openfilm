@@ -19,6 +19,9 @@ test('MCP tools/list carries the entire built-in color-filter-apply description 
   assert.equal(tool.description.length, apply.description.length);
   assert.equal(tool.description, apply.description);
   assert.deepEqual(tool.inputSchema, apply.input);
+  const get = manifest.extensions['dev.openfilm'].actions['color-get'];
+  assert.ok(get.description.length > 1000);
+  assert.equal(reply.result.tools.find((entry) => entry.name === 'cut_color-get')?.description, get.description);
 });
 
 test('external plugins still get 1000 characters even with the same plugin and action names', () => {

@@ -2,6 +2,36 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { HOST_FLAG, launch } from './host.mjs';
 
+test('the host falls back for unavailable local faces without hiding failed downloads or script errors (#1016)', async () => {
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.addInitScript(HOST_FLAG);
+    await page.goto('data:text/html,<body>Title</body>');
+    const seen = await page.evaluate(async () => {
+      const css = document.createElement('style');
+      css.textContent = `
+        @media all { @font-face {font-family:LocalLabel;src:local(UnavailableFace1016)} }
+        @font-face {font-family:Corrupt;src:url("data:font/woff2;base64,AQID")}
+        @font-face {font-family:Mixed;src:local(UnavailableFace1016),url("data:font/woff2;base64,AQID")}
+      `;
+      document.head.append(css);
+      const attempt = font => document.fonts.load(font).then(faces => faces.length, e => e.name);
+      const local = await attempt('600 24px LocalLabel');
+      const missing = await attempt('24px Corrupt');
+      const mixed = await attempt('24px Mixed');
+      const multiple = await attempt('24px LocalLabel, Corrupt');
+      const invalid = await attempt('not-a-font');
+      const extra = new FontFace('LocalLabel', 'url("data:font/woff2;base64,AQID")');
+      document.fonts.add(extra);
+      const dynamic = await attempt('24px LocalLabel');
+      return {local, missing, mixed, multiple, invalid, dynamic};
+    });
+    assert.deepEqual(seen, {local:0, missing:'NetworkError', mixed:'NetworkError',
+      multiple:'NetworkError', invalid:'SyntaxError', dynamic:'NetworkError'});
+  } finally { await browser.close(); }
+});
+
 /* A label whose size follows a camera: one size a frame, a thousandth of a pixel apart, measured in the order given.
    Chromium finds a font by its size in hundredths of a pixel, and for some neighbouring hundredths (9.72 and 9.73)
    by the same key, so the one used first is the one both are set in: the order shows in the widths. */

@@ -76,3 +76,26 @@ test('a cancelled preview on a blocked project disk releases its place before th
     await rejected;
   }
 });
+
+test('a private film says when it begins and ends, holds back an update meanwhile, and is in no list', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'of-private-film-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const project = { path: join(dir, 'project'), id: 'private', name: 'Private' };
+  await mkdir(project.path);
+  await writeFile(join(project.path, 'film.html'), '<meta name="viewport" content="width=320,height=180"><section></section>');
+  const told = [], entered = Promise.withResolvers(), control = new AbortController();
+  const exports = createExports({ onChange: assert.fail, onTemporary: (at, id, active) => told.push([at.id, id, active]), waitForFfmpeg: (signal) => {
+    entered.resolve();
+    return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }));
+  } });
+  t.after(() => exports.stopAll());
+  const made = exports.temporaryVideo(project, () => ({ kind: 'video', audio: true, fps: 24 }), undefined, control.signal, assert.fail, () => {});
+  await entered.promise;
+  assert.equal(exports.busy(), true);
+  assert.deepEqual(exports.list(project.id), []);
+  control.abort();
+  await assert.rejects(made);
+  assert.equal(exports.busy(), false);
+  assert.deepEqual(told.map(([id, , active]) => [id, active]), [['private', true], ['private', false]]);
+  assert.equal(told[0][1], told[1][1]);
+});

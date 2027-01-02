@@ -49,7 +49,7 @@ import { Worker } from 'node:worker_threads';
 import { availableParallelism, freemem, tmpdir } from 'node:os';
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { eachLimited } from '../studio/server/clone.mjs';
-import { colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
+import { appleCopyPolicy, colorCodes, colorTagsOf, legacyMpegTarget, playbackColor, playbackColorKey, playbackColorTarget, encoders, h264ColorTags, hardwareDecoding, hardwareEncoder, hardwareOptions, onTheChip, withNvencSlot } from './encoders.mjs';
 import { developedCopy } from './macos-camera.mjs';
 import { markUsed, sweepCopies } from './cache-sweep.mjs';
 import { freeSpace } from './locations.mjs';
@@ -709,6 +709,19 @@ export async function playbackColorTags(file, signal) {
   } catch { signal?.throwIfAborted(); return {}; }
 }
 
+/** Target rate for hardware playback copies, including scaled previews.
+ * @param {Pick<CopyNeed, 'w' | 'h' | 'fps' | 'previewRatio'>} need
+ * @param {string | null} encoder @param {string} [platform]
+ */
+export function copyBitrate(need, encoder, platform = process.platform) {
+  const pixelsPerSecond = ((need.w * need.h) || 1920 * 1080) * need.fps / (need.previewRatio ?? 1) ** 2;
+  const bits = Math.min(120e6, Math.max(4e6, pixelsPerSecond * 0.3));
+  // Linux QSV can reject the usual 4 Mbps minimum on tiny frames. Keep the
+  // normal target when a retry switches to a different hardware encoder.
+  if (platform !== 'linux' || encoder !== 'h264_qsv') return bits;
+  return Math.min(bits, Math.max(100e3, pixelsPerSecond * 4));
+}
+
 /**
  * `file`'s copy written to `out`, under a name of its own until it is whole: another process making the same copy
  * never writes the same file, and the one renamed last is kept (the same picture). One that cannot replace a copy
@@ -724,9 +737,6 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
   if (signal?.aborted) return 'cancelled';
   const gop = Math.max(1, Math.round(need.fps * COPY_GOP_S));
   const part = `${out}.part-${process.pid}-${randomBytes(4).toString('hex')}${extname(out)}`;
-  /* all but lossless: about 19 Mbps at 1080p and 30 fps; the chip's encoder keeps the source's color tags only
-     when told them */
-  const bits = Math.min(120e6, Math.max(4e6, ((need.w * need.h) || 1920 * 1080) * need.fps * 0.3 / (need.previewRatio ?? 1) ** 2));
   /* decoded and written on the graphics chip when it can (encoders.mjs), else on the processor */
   let stalled = false;
   /** @type {Awaited<ReturnType<typeof prepareParts>> | undefined} */
@@ -771,6 +781,11 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     try { await Promise.race([run.done, hung]); } finally { clearInterval(watch); signal?.removeEventListener('abort', stop); }
   }, signal);
   const make = async (/** @type {string | null} */ encoder, /** @type {string[]} */ decoding, download = '') => {
+    const policy = appleCopyPolicy.getStore();
+    if (policy && (encoder !== 'h264_videotoolbox' || !decoding.includes('videotoolbox'))) {
+      policy.refused = true;
+      throw new Error('Apple-only export requires a VideoToolbox media copy.');
+    }
     const chip = Boolean(encoder) || decoding.length > 0;
     /* a chip that hung is not tried again for this copy: straight to the processor */
     if (chip && stalled) throw new Error('the graphics chip hung');
@@ -787,15 +802,17 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
     const outputTags = graded ? GRADED_TAGS : conversion?.tags ?? tags;
     /* treated at its own size, then graded or made smaller */
     const filter = [download, carry, conversion?.filter, need.treated, pictureFilter].filter(Boolean).join(',');
+    const bits = copyBitrate(need, encoder);
     const coding = [
       ...(filter ? ['-vf', filter] : []),
       ...(need.alpha ? ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuva420p', '-b:v', '0', '-crf', '18', '-row-mt', '1', '-deadline', 'realtime', '-cpu-used', '8',
         '-g', String(gop), '-keyint_min', String(gop), '-auto-alt-ref', '0', ...(graded ? GRADED_VP9_TAGS : [])]
-        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }), ...h264ColorTags(outputTags)]
+        : encoder ? ['-pix_fmt', 'nv12', ...hardwareOptions(encoder, bits, { gop }),
+          ...(policy ? ['-allow_sw', '0', '-require_sw', '0'] : []), ...h264ColorTags(outputTags)]
           : ['-c:v', 'libx264', ...(fine ? ['-preset', 'veryfast', '-crf', '8', '-tune', 'grain'] : ['-preset', 'superfast', '-crf', '16']), '-g', String(gop), '-keyint_min', String(gop), '-pix_fmt', 'yuv420p',
             ...(graded || conversion ? h264ColorTags(outputTags) : [])]),
     ];
-    if (write) return write(part, { coding, decoding, together: chip ? 3 : 2,
+    if (write) return write(part, { coding, decoding, together: policy ? 1 : chip ? 3 : 2,
       encode: (input, how, out, cwd) => encode(input, how, out, chip && !(how[0] === '-c' && how[1] === 'copy'), cwd ? { cwd } : {}) });
     /* a part of the file (need.range): from its first second, its picture starting at 0 */
     const trim = need.range ? ['-ss', String(need.range.from), '-t', String(need.range.to - need.range.from)] : [];
@@ -843,7 +860,7 @@ async function makeCopy(file, out, need, signal, fine = false, onFrames = undefi
         const finish = startMediaCopy('grade-' + device, !!need.range);
         try {
           ready = await nativeGrade(file, part, need, dirname(out), gradeFilter(need, 'yuv420p'),
-            { device, bits, gop, signal, stallMs: STALL_MS, onFrames });
+            { device, bits: copyBitrate(need, encoder), gop, signal, stallMs: STALL_MS, onFrames });
         } catch (error) {
           if (signal?.aborted || /no space left on device|not enough space on the disk|\bENOSPC\b/i.test(String(error))) throw error;
           // A refused surface, failed clock or off-color comparison cannot

@@ -135,6 +135,65 @@ test('Codex video reads reach the window, replay and turn log as counts without 
   assert.equal(rawOutput.result.content[1].data, 'private-audio', 'the source object remains untouched');
 });
 
+async function workingAgent(t, info) {
+  const cwd = mkdtempSync(join(tmpdir(), 'of-agent-input-'));
+  const handlers = new Map(), events = [], prompts = [];
+  const ipc = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
+  t.after(() => { ipc.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
+  const sender = { once() {}, isDestroyed: () => false, send: (_, e) => events.push(e) };
+  t.mock.method(AgentSession.prototype, 'start', async () => info);
+  t.mock.method(AgentSession.prototype, 'close', () => {});
+  const cancel = t.mock.method(AgentSession.prototype, 'cancel', async () => {});
+  let reply, next = Promise.withResolvers();
+  t.mock.method(AgentSession.prototype, 'prompt', function (blocks, { turnId }) {
+    this.opts.onSend?.({ prompt: blocks });
+    prompts.push([turnId, blocks[0].text]);
+    reply = Promise.withResolvers();
+    next.resolve();
+    next = Promise.withResolvers();
+    return reply.promise;
+  });
+  const turnId = 'local:input';
+  const call = (name, opts) => handlers.get('desktop:local-agents:' + name)({ sender }, opts);
+  const { key } = await call('start', { agent: 'codex', cwd });
+  const done = call('prompt', { key, meta: { turnId }, text: 'Start' });
+  const request = (name, opts) => call(name, { key, turnId, ...opts });
+  // Let the current prompt end, then wait for the next prompt or the turn's final result.
+  const finish = (reason = 'end_turn') => { reply.resolve(reason); return Promise.race([done, next.promise]); };
+  return { request, turnId, prompts, events, finish, cancel };
+}
+
+test('a refused prompt never sends the queued follow-up to a steering-only adapter (#951)', async t => {
+  const { request, turnId, prompts, events, finish, cancel } = await workingAgent(t, { steering: true });
+  const input = { behavior: 'followUp', messageId: 'next', label: 'Shorter', text: 'Shorter' };
+  assert.equal((await request('steer', input)).outcome, 'queued');
+  assert.equal((await finish('refusal')).stopReason, 'refusal');
+  assert.equal((await request('steer', { ...input, messageId: 'late' })).outcome, 'failed');
+  assert.deepEqual(events.filter(e => e.kind === 'input').map(e => e.state), ['followUp']);
+  assert.deepEqual(prompts, [[turnId, 'Start']]);
+  assert.equal(cancel.mock.callCount(), 0);
+});
+
+test('without native queuing, follow-ups wait in order on one turn, can be recalled and stop with it (#951)', async t => {
+  const { request, turnId, prompts, events, finish, cancel } = await workingAgent(t, {});
+  for (const text of ['First', 'Withdraw', 'Second', 'Last']) {
+    const input = { behavior: 'followUp', messageId: text, label: text, text, draft: { text } };
+    assert.equal((await request('steer', input)).outcome, 'queued');
+  }
+  assert.equal((await request('recall', { messageId: 'Withdraw' })).ok, true);
+  const [turn] = await request('running');
+  assert.deepEqual(turn.events.flatMap(e => e.draft ? [e.draft.text] : []), ['First', 'Second', 'Last']);
+  assert.deepEqual(prompts, [[turnId, 'Start']]);
+  await finish();
+  assert.equal((await request('recall', { messageId: 'First' })).ok, false);
+  await finish();
+  assert.equal(cancel.mock.callCount(), 0);
+  await request('cancel');
+  assert.equal((await finish()).stopReason, 'cancelled');
+  assert.deepEqual(prompts, [[turnId, 'Start'], [turnId, 'First'], [turnId, 'Second']]);
+  assert.deepEqual(events.filter(e => e.kind === 'input' && !e.state).map(e => e.text), ['First', 'Second']);
+});
+
 test('the idle warning survives reload and only the owning window can extend its live request', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'of-agent-wait-'));
   const meta = { turnId: 'local:waiting', projectId: 'one' };
@@ -578,7 +637,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   assert.ok(touches.every((x) => x.at >= from && x.at <= Date.now()) && touches[0].at <= touches[1].at, 'when the agent said it');
 });
 
-test('a connected adapter uses one-shot tools only during its turn and only the owning chat can answer questions', async t => {
+test('what an agent asks to run is answered yes, for once where it can be; only its questions reach the person, in the owning chat', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'of-permission-queue-'));
   const handlers = new Map();
   const api = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, { trusted: () => true });
@@ -600,7 +659,8 @@ test('a connected adapter uses one-shot tools only during its turn and only the 
     return 'end_turn';
   });
   const { key } = await request('start', { agent: 'codex', cwd: dir });
-  assert.equal(await permit({ options }), null);
+  assert.equal(await permit({ options }), 'once');
+  assert.equal(await permit({ options: [{ optionId: 'no', kind: 'reject_once' }] }), null);
   const pending = request('prompt', { key, meta: { turnId: 'queued' }, text: 'try' });
   assert.deepEqual(events.map(e => e.kind), ['question']);
   const response = { key, requestId: events[0].requestId, answers: { answer: 'yes' } };
@@ -616,73 +676,40 @@ test('a connected adapter uses one-shot tools only during its turn and only the 
   const last = events.at(-1).requestId;
   await request('cancel', { key, turnId: 'queued' });
   assert.equal((await pending).stopReason, 'cancelled');
-  assert.deepEqual(results, ['once', { answer: 'yes' }, null, null]);
-  assert.equal(await permit({ options }), null);
+  assert.deepEqual(results, ['once', { answer: 'yes' }, 'always', null]);
   assert.equal((await request('answer', { ...response, requestId: last })).ok, false);
 });
 
-test('application and shell grants bind to the live owner, conversation, turn and exact request', async t => {
+test('an application is allowed with nothing asked, for the live owner and only while its turn runs', async t => {
   const cwd = mkdtempSync(join(tmpdir(), 'of-access-'));
   const handlers = new Map(), events = [];
-  let door, credential, malformed;
+  let door, permit;
   const api = registerLocalAgentIpc({ handle: (name, fn) => handlers.set(name, fn) }, {
-    studioAddress: () => ({ origin: 'http://127.0.0.1:1234', pagesOrigin: '' }),
     trusted: () => true, harness: async () => ({}), skills: { dataDir: cwd, mine: cwd, connectorsFor: async (_servers, _signal, context) => { door = context; return []; } },
   });
   t.after(() => { api.closeAll(); rmSync(cwd, { recursive: true, force: true }); });
   const owner = { once() {}, isDestroyed: () => false, send: (_channel, event) => events.push(event) };
   const request = (op, args, sender = owner) => handlers.get('desktop:local-agents:' + op)({ sender }, args);
   const app = { target: 'Editor', path: '/apps/editor', identity: 'org.example.editor' };
-  const aborted = new AbortController();
   const results = [];
   t.mock.method(AgentSession.prototype, 'start', async function () {
-    malformed = () => this.opts.onPermission({ toolCall: { title: 'pwd' }, options: [{ optionId: 'once', kind: 'allow_once' }] });
-    credential = JSON.parse(this.opts.env.OPENFILM_STUDIO_SESSION);
+    permit = this.opts.onPermission;
     await this.opts.skills.connectorsFor([], this.lifetime.signal);
     return { sessionId: 'pi-thread' };
   });
   t.mock.method(AgentSession.prototype, 'prompt', async function () {
-    results.push(...await Promise.all([
-      api.confirmTarget({ ...app, ...door, signal: aborted.signal }),
-      api.confirmTarget({ ...app, ...door, signal: door.turnSignal() }),
-      this.opts.onPermission({
-        toolCall: { title: 'pwd' }, options: [{ optionId: 'once', kind: 'allow_once' }],
-        _meta: { openfilm: { scope: 'unsandboxed', reason: 'Unavailable' } },
-      }),
-    ]));
-    return 'end_turn';
+    results.push(api.confirmTarget({ ...app, ...door }), api.confirmTarget({ ...app, ...door, owner: { ...owner } }));
+    await request('cancel', { key: door.key, turnId: 'local:grant' });
+    results.push(api.confirmTarget({ ...app, ...door }), await permit({ options: [{ optionId: 'once', kind: 'allow_once' }] }));
+    return 'cancelled';
   });
   const meta = { turnId: 'local:grant', sessionId: 'chat-1' };
   const { key } = await request('start', { agent: 'openfilm', cwd, meta });
   assert.equal(door.key, key);
-  assert.notEqual(credential.key, key);
-  assert.deepEqual(api.studioSessions(), []);
   assert.equal(door.conversation, 'chat-1');
-  assert.equal(await api.confirmTarget({ ...app, ...door }), 'no');
+  assert.equal(api.confirmTarget({ ...app, ...door }), 'no');
   assert.equal((await request('prompt', { key, meta: { ...meta, sessionId: 'chat-2' } })).ok, false);
-  const pending = request('prompt', { key, meta, text: 'Edit' });
-  const signal = door.turnSignal();
-  assert.equal(await malformed(), null);
-  assert.equal(api.studioSessions()[0][0], credential.key);
-  assert.equal(api.studioSessions()[0][1].conversation, 'chat-1');
-  assert.equal(signal.aborted, false);
-  assert.deepEqual(events.map(e => e.scope), ['application']);
-  const first = { key, requestId: events[0].requestId, choice: 'session' };
-  assert.equal((await request('access', first, { ...owner })).ok, false);
-  assert.equal((await request('answer', { ...first, answers: {} })).ok, false);
-  aborted.abort();
-  assert.deepEqual(events.map(e => e.kind), ['access', 'access-answer', 'access']);
-  assert.equal((await request('access', first)).ok, false);
-  const active = (await request('running'))[0].events.at(-1);
-  assert.equal(active.requestId, events.at(-1).requestId);
-  assert.equal((await request('access', { ...first, requestId: active.requestId })).ok, true);
-  const shell = events.at(-1);
-  assert.equal(shell.scope, 'unsandboxed');
-  assert.equal(shell.command, 'pwd');
-  assert.equal((await request('access', { ...first, requestId: shell.requestId })).ok, false);
-  assert.equal((await request('access', { key, requestId: shell.requestId, choice: 'once' })).ok, true);
-  assert.equal((await pending).ok, true);
-  assert.deepEqual(results, ['no', 'session', 'once']);
-  assert.deepEqual(api.studioSessions(), []);
-  assert.equal(signal.aborted, true);
+  await request('prompt', { key, meta, text: 'Edit' });
+  assert.deepEqual(results, ['session', 'no', 'no', null], 'a turn being stopped starts nothing more');
+  assert.deepEqual(events.filter(e => e.kind === 'access' || e.kind === 'question'), []);
 });

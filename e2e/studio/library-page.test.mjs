@@ -14,7 +14,7 @@ const picture = (color) => `<svg xmlns="http://www.w3.org/2000/svg" width="320" 
 const COAST = picture('#3279af'), CITY = picture('#bc6351'), LAKE = picture('#39846b'), RIVER = picture('#2266be');
 
 /** Studio with two pictures in the library, each in a folder, and three on the computer; opened at Assets. */
-async function withAssets(run) {
+async function withAssets(run, { catalog = true } = {}) {
   const scratch = await mkdtemp(join(tmpdir(), 'of-library-page-'));
   const kept = new Map(DIRS.map((name) => [`OPENFILM_${name}`, process.env[`OPENFILM_${name}`]]));
   for (const name of DIRS) process.env[`OPENFILM_${name}`] = join(scratch, name.toLowerCase());
@@ -32,7 +32,7 @@ async function withAssets(run) {
     page.setDefaultTimeout(Number(process.env.OPENFILM_BROWSER_TIMEOUT_MS) || 15_000);
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    await page.route('**/api/library', (route) => route.fulfill({ json: { version: 1, groups: {}, items: [] } }));
+    await page.route('**/api/library', (route) => route.fulfill(catalog ? { json: { version: 1, groups: {}, items: [] } } : { status: 503 }));
     /* the system's dialogs, which the app opens and no test can press: what is chosen in them */
     const chosen = { files: [], folder: null };
     await page.exposeFunction('chosenIn', (dialog) => chosen[dialog]);
@@ -173,19 +173,25 @@ test('a tag, a line of one\'s own and the name find a file, also together; stars
   });
 });
 
+async function openMaterial(page, kind) {
+  const materials = page.locator('[data-library-list] [data-asset-section="materials"]');
+  if (await materials.getAttribute('aria-expanded') === 'false') await materials.click();
+  const row = page.locator('[data-library-list] [data-asset-kind="' + kind + '"]');
+  await row.click();
+  return row;
+}
+
 test('music and sound effects can add more files after the first import and select a nested folder (#870)', { timeout: 120_000 }, async () => {
   await withAssets(async ({ page, computer }) => {
     await mkdir(computer('Footage', 'More'));
     await writeFile(computer('Footage', 'More', 'Tune.WAV'), 'tune');
     await writeFile(computer('Click.wav'), 'click');
-    const materials = page.locator('[data-library-list] [data-asset-section="materials"]');
-    if (await materials.getAttribute('aria-expanded') === 'false') await materials.click();
     const pick = async (button, path) => {
       const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator(button).click()]);
       await chooser.setFiles(path);
     };
     for (const kind of ['music', 'sound']) {
-      await page.locator('[data-library-list] [data-asset-kind="' + kind + '"]').click();
+      await openMaterial(page, kind);
       // Browser file uploads for music, desktop webUtils.getPathForFile for sound effects.
       const desktop = kind === 'sound';
       if (desktop) await page.evaluate(root => {
@@ -204,5 +210,43 @@ test('music and sound effects can add more files after the first import and sele
       await body.locator('[data-thing$="/Tune.WAV"]').waitFor();
       assert.equal(await body.locator('[data-thing$="/River.svg"]').count(), 0);
     }
+  });
+});
+
+test('local sounds appear after import and reopening even when the community catalog fails', { timeout: 120_000 }, async () => {
+  await withAssets(async ({ page, open, computer }) => {
+    await openMaterial(page, 'sound');
+    await writeFile(computer('开门.WAV'), 'click');
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.locator('[data-material-files="sound"]').click()]);
+    await chooser.setFiles(computer('开门.WAV'));
+    const sound = page.locator('[data-library-mine="sound"] [data-thing$="/开门.WAV"]');
+    await sound.waitFor();
+    await page.reload();
+    await open();
+    await openMaterial(page, 'sound');
+    await sound.waitFor();
+  }, { catalog: false });
+});
+
+test('dropping audio with a missing or generic file type puts it in My sounds', { timeout: 120_000 }, async () => {
+  await withAssets(async ({ page, saved }) => {
+    const sounds = await openMaterial(page, 'sound');
+    const body = page.locator('[data-library-kind-shown="sound"] [data-library-body]');
+    await body.drop({ files: { name: 'Door.WAV', mimeType: '', buffer: Buffer.from('door') } });
+    await body.locator('[data-thing$="/Door.WAV"]').waitFor();
+    await sounds.drop({ files: { name: 'Tick.oga', mimeType: 'application/octet-stream', buffer: Buffer.from('tick') } });
+    await body.locator('[data-thing$="/Tick.oga"]').waitFor();
+    assert.deepEqual(await names(saved('OpenFilm Packs', 'My sounds')), ['Door.WAV', 'Tick.oga']);
+    await body.drop({ files: [
+      { name: 'Tap.mp3', mimeType: 'audio/mpeg', buffer: Buffer.from('tap') },
+      { name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('notes') },
+    ] });
+    const notice = page.locator('[data-library-said]');
+    await notice.getByText('Added 1; 1 could not be added').waitFor();
+    const tap = body.locator('[data-thing$="/Tap.mp3"]');
+    await tap.waitFor();
+    await notice.getByRole('button', { name: 'Undo' }).click();
+    await tap.waitFor({ state: 'detached' });
+    assert.deepEqual(await names(saved('OpenFilm Packs', 'My sounds')), ['Door.WAV', 'Tick.oga']);
   });
 });

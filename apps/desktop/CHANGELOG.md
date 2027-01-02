@@ -1,5 +1,259 @@
 # @openfilm/desktop
 
+## 1.0.0
+
+### Major Changes
+
+- OpenFilm 1.0.
+
+### Minor Changes
+
+- On Apple silicon, choose Apple hardware only for SDR H.264 and HEVC exports with a quality setting or an average bitrate target. Automatic selection remains the default. Exports show their encoder and composition path. Supported repeated camera cuts can now use Metal without opening a separate player for each shot.
+
+  Apple-only exports default to a single draw worker. Local Apple silicon builds can precompile the Metal helper once for multiple clean export profiles.
+
+- AtomCode joins the chat's agents: OpenFilm finds an installed `atomcode` or installs it under Settings → Agents. A film fetched from somebody else leaves AtomCode's own setup files out, as it does for the other agents.
+
+### Patch Changes
+
+- Assets opens the first file library in sidebar order. Pressing Space on a selected file opens its preview and leaves project playback alone.
+- Switching projects or workbenches and reloading Studio now hide the web page along with its toolbar. Returning to the Browser restores the same tab.
+- The festival’s Top Referrer panel can copy a ready-to-send invitation or just the personal link. It explains how friends confirm their signup and lets referrers refresh their totals.
+- See the submission deadline, review period and results date on a contest page. Entries appear only after the results are published.
+- Preview community file packs and save them with their folders intact. Combine photos, clips and audio from your library and computer, check exactly what will be shared, and track your submission. Find file packs, subjects, materials and tools together under Assets in My submissions, alongside Films and Articles.
+- Retrying a Community page after a stylesheet fails to load now restores the event layout, film grid and scrolling.
+- Libraries used for model connections, file matching and app updates now include their latest security fixes.
+- While Claude Code, Codex or another connected agent is working, send a follow-up to queue it after the current reply. You can recall it before it goes out. Closing an answer field with Escape keeps the task running.
+- Edit a private screening’s recipient, message, or password without changing the link or exporting the film again. Share a ready-to-send invitation, a link, or a locally generated QR code. Revoke access from the More menu. Preview the invitation at phone or desktop width and send a lighter movie for mobile playback.
+- The New Year home banner keeps DeepSeek chat and subscription offers visible in narrow windows and after midnight. If the connection drops, the banner distinguishes unconfirmed offers from active ones.
+
+  Retry a missed activity check at startup. Keep entries under review in the Activities tab and out of the home carousel.
+
+- Open the Browser from a project with Command+Shift+B on Mac or Ctrl+Shift+B elsewhere; in Cut the same keys still split every track. New tabs show just your bookmarks. Type in the address bar to find open tabs and bookmarks. Google sign-in is in the toolbar menu. Google and YouTube account pages use Electron’s own browser identity and pause browser agents and Library capture.
+- The Jimeng connector now uses the address Jimeng requires for sign-in. If you connected Jimeng before this update, reconnect it once in OpenFilm.
+- On Linux the desktop window no longer shows a system title bar above Studio's top bar: the frame is hidden and the window's three buttons are drawn over the bar's right, as on Windows.
+- Cut's mouse preview keeps following the mouse while Ctrl, ⌘, Shift or Alt is held, so Ctrl+B (⌘B on a Mac) cuts where the preview shows even when the mouse moved after the key went down. Before, that move hid the preview and the cut fell at the playhead.
+- Community film posters and post covers now recover automatically from incomplete downloads, including green thumbnails saved by earlier versions.
+- Choose a local project in the desktop app. OpenFilm exports and uploads the finished movie for a private New Year screening without publishing the project. Preview the page, add an optional password and share a revocable link. Enter the film contest separately if you choose.
+- A project that is slow to read opens once it is ready, instead of asking again and again to skip the preview.
+- Messages queued behind a reply that is stopped or fails go back to the message box.
+- Sending a film to a private screening waits out a broken connection and picks up where it was, and the computer stays awake until it is sent. A long film is fitted under the size limit by itself.
+- Files in different community packs no longer replace each other when they share a name.
+- Festival entries and private screenings now accept videos up to 4 GB, matching Community films. Existing format and duration requirements still apply.
+- Imported sound effects and music appear in Assets even when the community catalog is unavailable. Dropping audio files or folders into either category now works like choosing them from the import dialog.
+- Titles that wait for a font installed only on the author's computer can use their CSS fallback on another computer and during Community review. Missing font files are still reported. Publishing a timeline also keeps footage whose file name includes braces.
+- Resuming a task keeps the same system prompt so the model can reuse the conversation cache. Repeated command errors are summarized before they enter the conversation.
+
+## 0.6.4
+
+### Patch Changes
+
+- Browser now shows its tabs, address bar, and web pages beside the chat when Cut uses a vertical or custom layout. Switching back to Cut preserves the layout.
+
+- Timeline text keeps words that start at the same instant, including numbers at the start of a sentence. `openfilm film look --check` flags missing caption separators and unreadable tracks, reports cue counts and suggests frames to inspect. The film guide now explains how to apply saved workflows and verify the captions on screen.
+
+- OpenFilm can connect to DaVinci Resolve Studio 21.2.2 installed outside Program Files on Windows when the publisher name on ResolveMCP ends with a period. Both files still need valid Blackmagic Design signatures for Start Menu discovery.
+
+- In Cut, right-click a photo on the canvas or in Layers to find it in Media or show its file on your computer. The folder button in the Picture inspector also opens the file's location. After a replacement, both point to the picture currently on screen.
+
+- Sharing a timeline now includes the sounds it uses from a linked project folder. If a file is missing, Collect into project saves the chosen replacement inside the timeline and updates its clips so the next check finds it.
+
+- Dragging the playhead in Cut stays responsive on busy timelines. When you skim past an animation that hasn't opened yet, its existing thumbnail can show the scene while captions follow the playhead. Pausing or releasing the pointer draws the requested frame. Reverse scrubbing across keyframes also works more reliably on Windows with 4K H.264 footage.
+
+- When a project has multiple timelines, exporting one now uses its tab name as the default file name. You can still enter a different name for that export.
+
+- If the Unsplash connector is temporarily unavailable, open its website from the connection message to find photos in the Library browser. You can retry the connection later. Home now recommends Shutterstock for stock previews by default.
+
+## 0.6.3
+
+### Patch Changes
+
+- Community event cards and detail pages now show the same deadline. In Simplified Chinese, both show Beijing time even when your computer uses another time zone.
+
+- New badges appear without waiting for the reverse or 3D model. The reveal reuses the notification thumbnail and prepares the next two portraits as you go.
+
+- Chat now shows the click and drag instructions above the timeline only on hover.
+
+- In Creative picks on Home, the Events tab now sits right after Recommended and has a warm gold accent.
+
+- About and Check for Updates now label only the running beta build, even when you change which updates you receive.
+
+- Home now shows the New Year gift before claims open and tells you when to return. New activities appear ahead of the first Film of the Week and Ambassador events, with matching labels on the cards.
+
+- Opening a New Year Film Festival event no longer flashes the regular Creator events list while the app checks festival availability.
+
+- The New Year Film Festival now lists the beta thank-you gift before the New Year red envelope.
+
+- The New Year festival’s rules now say that the annual offer is 25% off the monthly price, with the usual annual saving not added on top.
+
+- Setup and new chats default to the first available assistant on your computer. OpenFilm is the fallback when none are ready. Existing conversations and manual selections keep their assistant.
+
+- Switching between Studio and Chat pauses the player you leave. Closing the Browser workbench closes all its web tabs for that project and stops their audio.
+
+- The Chat and Studio switch stays in the sidebar when it folds. A new badge stays in the title bar across pages and projects until you open or dismiss the notice.
+
+- OpenFilm follows your system's light or dark appearance by default, including during setup. You can still choose a fixed theme in Settings.
+
+  The assistant chooser keeps its icons in a consistent order as it checks installed apps. The Codex icon now uses the theme's text color.
+
+- Cut's bar under the picture no longer has a mute button and a volume slider. Full screen keeps its own volume, and a film turned down there is heard as before when you leave it.
+
+- The welcome window is slightly larger. The Chat and Studio previews now show Tools below Assets. The festival flower spins on hover, and release notes wait until you leave the guide.
+
+  The festival guide plays First Solo Flight with sound when you press play and shows how to edit a film with built-in DeepSeek.
+
+- The welcome guide keeps your preview visible until the workspace is ready. On Mac, the window opens smoothly around it. Both effects respect Reduce Motion.
+
+- The welcome comes once. When another program was using OpenFilm's port, the app started at another address each time and took everyone for someone new, so the welcome came back at every start, and the theme and sidebar were forgotten. The app now remembers the welcome itself, by its version, and keeps to one spare address.
+
+- Creative picks on Home now shows vertical and square covers whole, as the Community does, instead of cutting their titles off. The preview that plays as you point at a film is whole too.
+
+- What you share with the Community no longer says where it was taken. Phones, action cameras and drones write the place into clips and photos; it is now left out of the copy that is sent, with picture and sound unchanged and your own files as they were. A film shared before with such clips goes out without it once you share it again.
+
+## 0.6.2
+
+### Patch Changes
+
+- The recommended tools on Home now alternate between skills and connectors, starting with Remake any video and Blender. Unsplash joins the row for finding photos.
+
+- Keep animated shots moving through a dissolve in preview and export. Show linked captions on the timeline and retry brief read failures. Allow slow HTML clips to finish starting up and identify the clip and cause when an export cannot load one.
+
+- Antigravity now lets you pick an answer or type your own under Other on the same card, without asking the question twice.
+
+- Open a new badge when you are ready to see a 3D reveal, or revisit the animation in your collection. Hidden badges stay a surprise until you open them.
+
+- Failed browser steps in desktop chat now name the action and explain what went wrong. URLs, typed text and raw tool output stay out of the activity row.
+
+- Project, skill and plugin sizes now advance to the next unit when rounded. A size of 1,048,064 bytes displays as "1.0 MB", and a size just below 1 GB displays as "1.0 GB".
+
+- Keywords in subtitles. In a caption track's Captions tab, press a word (or drag across several) to make it stand out, in one color and size of your own, or let your agent pick the keywords of the whole track at once. They stay on their words when the film is cut again, also those an agent marked in the file, which were lost before, and an exported 剪映 or CapCut project has them in their color.
+
+- Double-click a caption on the picture to type in it there. Enter or a press elsewhere keeps the words, Escape gives them up. Before, a caption's words could only be changed in the inspector.
+
+- CodeBuddy works after switching to an account of its other site, China or international, and is no longer shown as signed out once you have signed in again in a terminal.
+
+- CodeBuddy's steps say what they are: reading a file, running a command. A step that failed names its file or command, where it only said that a tool call had failed.
+
+- Color follows the hand: while a slider, a curve or a wheel is dragged the picture is drawn through one step after another, not only once the hand rests, and what was saved a moment before no longer comes back over it. The rest of Studio goes on while a color is prepared, and a copy begun for a color you have changed since is given up.
+
+- Scopes in Cut's Color tab: waveform, RGB parade, vectorscope and histogram of the clip in hand, over the sliders and on every page of the color. They move with a slider as it is dragged and with the film as it plays.
+
+- Films and articles now load their next pages independently. Opening the Community no longer hides later articles when the film list finishes loading last.
+
+- What you write in a conversation no longer flickers between one line and two when it just about fills the box.
+
+- Connecting a service survives one dropped connection while OpenFilm looks up how to sign in, and says when the service cannot be reached instead of going on to a sign-in that cannot work. The Figma guide and the instructions for Asana, Baidu Netdisk, Box, iQIYI, Shopify and WeCom say more clearly how to tell whether each is ready.
+
+- Signed-in creators can collect personal editing badges, choose which ones appear on their profile, and browse other creators’ featured badges. The service evaluates editing measurements and grants awards. Undiscovered badges stay anonymous. Signed-out editing stays private and does not track achievements.
+
+  Click or tap a badge to flip it over. Drag it to inspect the details from any angle.
+
+- Settings → Account: with the pointer on the credits left, each kind of credits says how many there are and when they expire.
+
+- With the main track magnet off, click the ruler past the end of the film and paste to leave a gap. The film only grows when you paste, and the playhead lands on the first frame of the copy.
+
+- Cut keeps the timeline responsive on dense edits and suspends background previews when memory runs low. Split follows mouse preview when it is visible. Shift+F freezes a frame of the selected video.
+
+  Creator Studio accepts a dropped video and keeps separate cover images for each aspect ratio. Review them before handing off to each platform.
+
+- Cut snaps adjacent video shots together more reliably and avoids missing a frame when placing a batch of videos. Select overlapping shots and choose “Trim subframe overlaps” to shorten the outgoing shots in one undoable edit.
+
+  Expand Tools below Assets in the sidebar to open Skills, Connectors, Plugins and Voices. Preview skills before using them, manage installed skills in their own tab, and right-click Tools to choose one of ten icons for the sidebar and chat. Remove individual entries from Recent in the slash menu without changing your draft or installed tools.
+
+  WeChat Channels now checks the account name after QR sign-in and account selection. Retry detection in the same window if the site has not finished loading.
+
+- Inspect multiple sources together, check a timeline before rendering and use `film render --review` to inspect the exported picture and sound. The report includes frames around cuts, audio levels and quiet intervals. Film guides now load detailed topics on demand.
+
+  The built-in agent can recover from an answer cut off before it took an action. It reuses earlier evidence during long jobs. CodeBuddy refreshes its model list, and the chat input no longer shows a scrollbar for a short placeholder.
+
+- Doubao voice-over is TTS 3.0 only: TTS 2.0 is taken down. Every voice picked before still speaks, by the same person in TTS 3.0, or by the nearest voice where 3.0 has none, and the run says which. Two voices of its list that were missing, Rory and Chip, are in the library, and the ready-made presenters speak with TTS 3.0's. Dialogues of two voices are as they were. When Doubao is making as many voice-overs at once as the account takes, the next one waits for a place, and is no longer told as an empty balance.
+
+- A 剪映 or CapCut draft, or an XML project, no longer fails with "page.evaluate: Target page, context or browser has been closed" when the browser reading the film crashes or runs out of memory: it goes on in a new one, and a clip that ends it each time comes over drawn as a video instead.
+
+- Subtitles in an exported 剪映 or CapCut project keep the lines, place and size they have in the film. A long line is no longer broken a second time by the editor, which drew it over the translation under it. Subtitles and titles also no longer come with a text box 0 wide and 0 high.
+
+- A 剪映 or CapCut draft, or a Premiere Pro, DaVinci Resolve or Final Cut Pro project, no longer fails with "fade [0.45, 0] is longer than the clip (0.44 s)" when a clip as short as its fade is drawn on the project's whole frames: the fade is shortened with it. Timelines that each went out alone and failed together, at the frame rate of the one shown, go out together too.
+
+- Jianying and CapCut drafts now use one smaller H.264 copy for cuts from the same opaque 8-bit SDR VP9 recording. The copy keeps the original resolution and frame rate. The progress bar accounts for the full length of each video being converted.
+
+- Words in a 剪映 or CapCut draft are as large as in the film. The editor sizes them by the picture's width and by the font's own box, so captions and titles came out up to 1.6 times too large in a wide film, long lines broke and lay over the translation under them; lines are also as far apart, and stand as high, as the film has them. With two languages at once, moving one no longer puts the other on top of it.
+
+- On a Mac with Apple silicon, the app exports films made of web pages, and titles and animations over footage, in about half the time or less. Their pages are drawn by the same engine as the preview and go to the encoder without a picture file in between. Words of an in-between weight, such as 450 or 550, come out as the preview shows them.
+
+- An export starts at the project's own frame rate. One you pick instead is remembered for that project only, no longer carried to every other.
+
+- Festival labels and buttons now use consistent font weights so Chinese text on macOS stays lighter than headings.
+
+- Studio answers sooner after each edit of a film with hundreds of cuts. Working out what is said in it no longer checks the same recording again for every clip, nor reads its whole transcript for each: with a 30 minute talk in 300 clips it takes about a tenth of a second instead of a second.
+
+- The compact welcome window lets you choose an AI assistant and preview Chat or Studio before entering OpenFilm. You can set up your assistant later. The New Year Film Festival calendar highlights one event each day and lets you browse the full program without leaving the guide.
+
+- Kling AI and Kling AI China now use their plugin endpoints. If you connected either service before this update, sign in again in OpenFilm to use the new address.
+
+- Kling 4.5 Preview can make a 3–45 second clip from a prompt, a first or last frame, or both frames. Finish a 480p draft in 1080p from Cut or with `openfilm media get video --draft assets/video/sample.mp4 --out final`. The original stays in the project. Finishing uses the same service and is billed separately.
+
+- Connect LibTV from the recommended tools on Home to review storyboards and generate images, video and audio on a LibTV canvas.
+
+- Cut has a Mark button under the picture (H): on, every box you drag on the picture goes to the chat as the place you mean; off, dragging selects as before. Shift+G shows the safe area over the picture, never in an export.
+
+- The sound of a film with hundreds of cuts is mixed much faster, so exports that waited for it end sooner. The work used to grow with the square of the number of sounds; they are now cut and placed in groups. The mix is the same, sample for sample.
+
+- The models that run on your computer (cutouts, face retouching, tracking, object removal, voice input) now come from OpenFilm's own server, so they download where Hugging Face and Google's storage cannot be reached. The publisher is still tried when our server does not answer. A download that breaks off goes on from where it stopped, even after a restart.
+
+  Finer face retouching uses a new model from Google: 16 MB instead of 53 MB, about twice as fast, and it keeps off strands of hair and the frames of glasses.
+
+- Join the New Year Film Festival from the desktop app, enter a contest, exchange film wishes and follow your submissions and rewards.
+
+- CodeBuddy, DeepSeek Harness and other agents of your own are told that OpenFilm's skills are read with its command, not looked for in their own skill tool, which does not have them.
+
+- On a Mac with Apple silicon, animated pages over footage no longer slow an export down when they load a script file, blend layers of their own, or stand beside captions: a 40 second 4K film with such a page exports in about 10 seconds instead of over a minute. Footage whose sound is a little longer than its picture no longer sends that part of the film back to the browser.
+
+- The OpenFilm agent keeps going on an unstable network. A connection that went dead is noticed within a minute and replaced, a lost one is tried again by itself for about two minutes, and pressing Stop meanwhile stops it. Pictures of a conversation are sent to OpenFilm's service once instead of at every step, so long conversations with many screenshots need far less upload and answer sooner.
+
+- Computer Use shows the application an agent operates over the composer, where you pause it, resume it or take it back. Existing Computer Use connections may need to reconnect.
+
+  Linux Computer Use reads and operates controls through the system AT-SPI service. Browser actions include table row context and support finding passages in long pages with `browser text --query`. Plugin commands accept repeated or comma-separated numbers in numeric list arguments.
+
+- Ship third-party credits, license texts and editable-source instructions with Studio and the desktop apps. Open the notices from Help on desktop. Check the contents of npm packages, installers and updates during release, and exclude voice recordings from distribution. The two Doubao podcast pairs remain available without local previews.
+
+- A long render that stops keeps more of what it finished. When another program (a virus scanner, a backup) holds its notes for good, they are written under another name, and one refused late no longer costs the parts saved before it. A page that does not load in time while the computer is busy is loaded once more before the render stops for it, a browser that did not get its page is done without, and a render of a file that another one is making too goes on from its own parts when it is tried again.
+
+- In Chat, a film is now heard as loud as it exports. With a loudness picked in the Export window (−14 LUFS, say), Studio already played the film at it, but Chat went on playing it as mixed, so the exported video sounded louder or quieter than what was heard there.
+
+- Settings: the page for agents outside OpenFilm is called MCP, so its name is no longer cut off in the sidebar, and has the protocol's own mark.
+
+- When a film shared to the Community could not be processed, the notification says why in your language.
+
+- Home shows public community films, creative activities and their display settings before sign-in. The sidebar keeps the account avatar, name and notification bell in place, with sign-in inside the account menu.
+
+- Signed out, everything can be looked at, and what needs an account asks for a sign-in once pressed. Settings starts with Account for someone signed out too. The built-in skills start turned off but Remake any video, and Tools has the same sidebar as Assets.
+
+- Article and festival forms now use Studio's themed menus. Choices inside a modal stay clickable and follow the field when the dialog scrolls.
+
+- Editing and undoing changes to many clips at once is faster. Switching projects pauses playback and preview work in the tab you left. Studio also avoids reloading the same audio and showing stale media or captions after an edit.
+
+- Read third-party licenses at `/THIRD_PARTY_LICENSES.txt` in Studio. Add historical license texts for the editor, verify third-party credits in both interfaces and installed files, and check public source downloads before releasing desktop builds.
+
+- Voice input says what is wrong when OpenFilm's service is in trouble: that it is down for the moment and the fault is ours, no longer that too many people are speaking. What was said is kept, as before.
+
+- Opening Export immediately after loading a project now uses its saved frame rate, even when the settings take a moment to load. The option to share to the Community appears only when signed in.
+
+- On Windows, scrubbing back and forth through several 4K H.264 clips can reuse decoded frames. Playback resumes more smoothly after a cut. On supported NVIDIA cards, background exports give the preview time to seek and report which acceleration path was used.
+
+- On Windows, OpenFilm no longer stays quiet after another program turned it down. The dictation of the Codex desktop app lowers every other program by 18 dB while you speak and sometimes leaves it there, where no volume slider shows it and no restart or new installation cures it, so a film sounded much quieter in OpenFilm than its exported file. OpenFilm now notices this while something is playing and brings its own sound back up. A volume you set yourself stays as it is, and other programs are never touched. The diagnostic report says how loud Windows plays OpenFilm.
+
+- ZCode joins the chat's agents through the community bridge zcode-acp-server: install it once (`npm i -g zcode-acp-server`) and OpenFilm finds it, or point at it under Settings → Agents. Signing in stays in ZCode itself. It asks before it runs a command or changes a file, as the other agents do.
+
+- Every agent works with full access again, as before 0.6.1: Codex, Claude Code, the others and the app's own. Commands reach the network, Studio and the Library, so `openfilm media get`, Python scripts and the like no longer fail in an agent's own sandbox. Nothing is asked in between: only the credits of a paid video and the agent's own questions wait for you. An application the agent operates is shown over the composer, where you pause it or take it back. A single command that did not succeed is no longer marked as failed in the chat; the agent tries another way, and a task that fails still says why.
+
+- Badges are on your own page in the Community and nowhere else: the medal at the top right of the window is gone. A new badge is still told of there for a few seconds. "My badges" in the festival opens your page in the app instead of the website.
+
+- A window left open while OpenFilm's files were replaced under it no longer says "This page couldn't be shown" for every page not opened yet, with a Retry that could not help. It loads itself again, once your edits are written, and opens the page you pressed.
+
+- An agent that can watch a video looks at it directly, with no question before each clip is sent to its model: the app's own agent on your own OpenAI key with GPT-6.3 Astra, and Codex. Say that a video must stay on this computer and it is not sent.
+
+- The conversation is the same in Chat as in Studio: each step with its command and file, what a reply changed in the files, the full log where it is turned on in Settings, and the same greeting. Chat used to leave these out.
+
 ## 0.6.1
 
 ### Patch Changes

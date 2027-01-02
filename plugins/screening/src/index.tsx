@@ -15,13 +15,13 @@ import { createPortal } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import {
   captionTrackNow, cueEditOf, CoverTile, FilmFullscreenBar, FullscreenButton, Icon, ofTrial, onCaptionTracksWritten, PATH_PAUSE, PATH_PLAY, Player,
-  useCaptionTracksOf, useFilmCover, useFilmHand, useFilmTimelines, useReloadPicture, VolumeControl, writeCaptionTracksWith,
+  useCaptionTracksOf, useDeliveryLoudness, useFilmCover, useFilmHand, useFilmTimelines, useReloadPicture, VolumeControl, writeCaptionTracksWith,
   cuePlain, filmClipKind, filmReference, filmRefOf, momentRef, regionRef,
   type ClipSpan, type Film as FilmValue, type FilmInfo, type FilmRef as StudioRef, type PreviewHandle,
 } from '@openfilm/film/page';
 import { addPluginWords, chat, help, links, MAC, savedSources, showProjectHere, toast, type HandWhere, type StageBox, type Workbench } from 'openfilm/studio';
 import { useBlock, usePageInFront, useProject, useProvide, usePublishWiring, useT } from 'openfilm/studio/react';
-import { Tooltip } from 'openfilm/studio/ui';
+import { isTextField, projectTakesKey, Tooltip } from 'openfilm/studio/ui';
 import { clock, linkOf, marksOf, sameRef, timeLabel, timeOf, type Clock, type Cue, type Mark, type Moved, type View } from './screening-model';
 import { Scrubber, STRIP_H, useClock, type MarkState, type ScrubberHandle } from './Scrubber';
 import { VIEW_BAR_H } from './ViewBar';
@@ -168,6 +168,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     p.onAnchor = (anchor) => preview.current?.play?.(anchor);
     return () => { p.onAnchor = null; p.close(); };
   }, []);
+  useDeliveryLoudness(player, projectId, info, live.soundVersion);
   React.useEffect(() => { if (live.error) toast(live.error, { error: true }); }, [live.error]);
   const told = React.useRef<(info: FilmInfo) => void>(() => {});
   const onInfo = React.useCallback((next: FilmInfo) => {
@@ -563,7 +564,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
   /* one the room uses is taken from the page: true */
   const pressRef = React.useRef<(e: KeyboardEvent) => boolean>(() => false);
   pressRef.current = (e) => {
-    if (!shown || e.defaultPrevented) return false;
+    if (!shown || !projectTakesKey(e, room.current)) return false;
     if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === 'z') {
       if (!(e.shiftKey ? canRedo : canUndo)) return false;
       if (e.shiftKey) redo(); else undo();
@@ -571,10 +572,13 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     }
     if (e.metaKey || e.ctrlKey || e.altKey) return false;
     const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (key === ' ' || key === 'k') {
+      if (!e.repeat) toggle();
+      return true;
+    }
     if (full) {
       /* a player's keys, and none that point at the film or bring its strip closer: there is none to be seen */
       switch (key) {
-        case ' ': case 'k': toggle(); return true;
         case 'ArrowLeft': case 'ArrowRight': seek(now() + (key === 'ArrowLeft' ? -1 : 1) * STEP_S); return true;
         case 'm': toggleMute(); return true;
         case 's': cycleSpeed(); return true;
@@ -583,7 +587,6 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
       }
     }
     switch (key) {
-      case ' ': case 'k': toggle(); return true;
       case 'ArrowLeft': case 'ArrowRight': pause(); seek(now() + (key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? frameS : STEP_S)); return true;
       case 'm': pointMoment(); return true;
       case 's': cycleSpeed(); return true;
@@ -602,7 +605,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
     if (!shown || covering) return undefined;
     const press = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
-      if (el?.closest('input, textarea, [contenteditable="true"], [role="dialog"]')) return;
+      if (isTextField(el) || el?.closest('input, [role="dialog"], [role="menu"]')) return;
       if (!(e.metaKey || e.ctrlKey) && el?.closest('[data-studio-host-panel]')) return;
       if (pressRef.current(e)) { e.preventDefault(); e.stopPropagation(); }
     };
@@ -652,7 +655,7 @@ function Screening({ projectId, plugin }: { projectId: string; plugin: string })
           <div className="min-w-0 flex-1"><Scrubber ref={scrubber} duration={duration} clock={time} playing={playing} aspect={stage.w / stage.h} pictures={pictures} marks={marks}
             place={placed ? { where: placed, went: true } : held?.where ? { where: held.where, went: false } : where ? { where, went: false } : null} carry={onStrip}
             words={{
-              go: w('go'), remove: w('remove'), lane: used.moment && used.range ? null : w('laneEmpty'),
+              go: w('go'), remove: w('remove'),
               laneHints: [...(used.moment ? [] : [w('hintMoment')]), ...(used.range ? [] : [w('hintRange')])],
               barHints: closer ? (used.along ? [] : [w('hintAlong')]) : used.closer ? [] : [w('hintZoom', { mod: MOD })],
               viewHints: used.bar ? [] : [w('hintBar')], closer: w('hintZoom', { mod: MOD }),

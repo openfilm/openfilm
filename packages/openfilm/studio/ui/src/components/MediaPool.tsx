@@ -583,12 +583,18 @@ export function MediaPool({
     if (!reveal || !revealFilter || !shown || scrolled.current === reveal.seq || query || at !== revealFolder
       || (view.filter !== 'all' && view.filter !== revealFilter)) return;
     const tile = gridRef.current?.querySelector(`[data-media-path="${CSS.escape(reveal.path)}"]`);
+    /* An explicit reveal may land beyond the tiles loaded by scrolling. */
+    if (!tile && items && items.length > renderCount) {
+      const index = items.findIndex((item) => item.type === 'file' && item.file.path === reveal.path);
+      if (index >= renderCount) setRenderCount(index + 1);
+      return;
+    }
     if (!tile?.getClientRects().length) return;
     scrolled.current = reveal.seq;
     tile.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     if (reveal.highlight) setFlash(reveal);
     onRevealed?.(reveal.seq);
-  }, [reveal, revealFilter, revealFolder, shown, query, at, view.filter, items, onRevealed]);
+  }, [reveal, revealFilter, revealFolder, shown, query, at, view.filter, items, renderCount, onRevealed]);
   React.useEffect(() => {
     if (!flash) return;
     const timer = window.setTimeout(() => setFlash(null), 1600);
@@ -1326,7 +1332,7 @@ export function MediaPool({
         if ((e.key === 'Enter' || e.key === ' ') && browser?.onOpen && plain && only?.type === 'file') {
           e.preventDefault();
           e.stopPropagation();
-          browser.onOpen(only.file);
+          if (!e.repeat && !e.nativeEvent.isComposing) browser.onOpen(only.file);
           return;
         }
         if (e.key === 'Enter' && onAdd && plain && only?.type === 'file' && canAdd(only.file)) {

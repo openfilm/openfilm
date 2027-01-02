@@ -9,7 +9,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { basename, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { hostname } from 'node:os';
+import { mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 
 const BUSY = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
@@ -159,8 +160,60 @@ export async function writeAtomic(path, data, options) {
   }
 }
 
-/** How long a file held counts as held: past that, what held it ended without letting it go (whenFree takes five seconds). */
-const HELD_MS = 10_000;
+const HERE = `${hostname()} ${process.platform}`;
+const WAIT_MS = 30_000;
+/* An owner at work touches its lock every TOUCH_MS. One we have watched stand untouched for STILL_MS was left by a crash or
+   a power cut, whatever it says of its owner: after a restart another program may have that process number, and a Mac's own
+   name changes with the network. Without this every later save of that file failed (found before 1.0). */
+const TOUCH_MS = 3000, STILL_MS = 12_000;
+/** Locks this process finished but the OS refused to remove. Workers can share a PID, so remember exact owners. */
+const finished = new Set();
+const identity = () => JSON.stringify({ host: HERE, pid: process.pid, token: randomBytes(16).toString('hex') });
+
+/** An identified writer may be slow or suspended. Only a dead local process is safe to replace.
+ * Older versions left empty locks, without any owner information. @param {string} held @param {string} text */
+async function abandoned(held, text) {
+  if (finished.has(text)) return true;
+  if (!text) {
+    const info = await stat(held).catch(() => null);
+    return !!info && !info.size && Date.now() - info.mtimeMs > 10_000;
+  }
+  let owner;
+  try { owner = JSON.parse(text); } catch { return false; }
+  if (owner?.host !== HERE || !Number.isSafeInteger(owner.pid) || owner.pid <= 0 || !owner.token) return false;
+  try { process.kill(owner.pid, 0); return false; }
+  catch (error) { return /** @type {NodeJS.ErrnoException} */ (error).code === 'ESRCH'; }
+}
+
+/** Never remove a replacement. Retry failed cleanup on the next attempt to acquire that exact lock.
+ * @param {string} path @param {string} mine */
+async function release(path, mine) {
+  try {
+    if (await readStore(path) === mine) await removeFile(path, { force: true });
+    finished.delete(mine);
+  } catch { finished.add(mine); }
+}
+
+/** Two contenders can find the same abandoned lock. Only one removes it, after checking it again.
+ * `still`: it stood untouched longer than any owner at work leaves it.
+ * @param {string} held @param {string} guard @param {string} previous @param {string} mine @param {boolean} still */
+async function recover(held, guard, previous, mine, still) {
+  try { await writeFile(guard, mine, { flag: 'wx' }); }
+  catch (error) {
+    if (/** @type {NodeJS.ErrnoException} */ (error).code !== 'EEXIST') throw error;
+    const other = await readStore(guard);
+    /* held for a moment only: one older was left by a crash, whoever has its process number now */
+    const since = (await stat(guard).catch(() => null))?.mtimeMs ?? Date.now();
+    if (other !== null && (await abandoned(guard, other) || Date.now() - since > STILL_MS)) await release(guard, other);
+    return;
+  }
+  try {
+    if (await readStore(held) === previous && (still || await abandoned(held, previous))) {
+      await removeFile(held, { force: true });
+      finished.delete(previous);
+    }
+  } finally { await release(guard, mine); }
+}
 
 /**
  * `work`, which reads a file and writes it as it then is to be, while nothing else here changes that file: not Studio,
@@ -171,17 +224,43 @@ const HELD_MS = 10_000;
  */
 export async function holding(path, work) {
   const held = beside(path, `.${'0'.repeat(12)}.tmp`);
-  for (;;) {
-    try { await writeFile(held, '', { flag: 'wx' }); break; }
+  const mine = identity();
+  const started = performance.now();
+  let seen = '', since = started;
+  for (let delay = 5; ; delay = Math.min(100, delay * 2)) {
+    let handle;
+    try { handle = await open(held, 'wx'); }
     catch (e) {
       const code = /** @type {NodeJS.ErrnoException} */ (e).code ?? '';
       /* on Windows one being let go says it is busy */
       if (code !== 'EEXIST' && !(process.platform === 'win32' && BUSY.has(code) && existsSync(held))) throw e;
+      if (performance.now() - started >= WAIT_MS) throw Object.assign(new Error(`File is busy: ${path}`), { code: 'EBUSY' });
+      const previous = await readStore(held);
+      const stamp = `${previous} ${(await stat(held).catch(() => null))?.mtimeMs}`;
+      if (stamp !== seen) { seen = stamp; since = performance.now(); }
+      const still = performance.now() - since > STILL_MS;
+      if (previous !== null && (still || await abandoned(held, previous))) await recover(held, beside(path, '.000000000001.tmp'), previous, identity(), still);
+      await new Promise((done) => setTimeout(done, delay));
+      continue;
     }
-    const since = (await stat(held).catch(() => null))?.mtimeMs;
-    if (since !== undefined && Date.now() - since > HELD_MS) await rm(held, { force: true }).catch(() => {});
-    else await new Promise((done) => setTimeout(done, 5));
+    try { await handle.writeFile(mine); }
+    catch (error) {
+      // A stalled, empty file could have been replaced before our write failed.
+      const ours = await handle.stat().catch(() => null);
+      await handle.close().catch(() => {});
+      const current = await stat(held).catch(() => null);
+      if (ours && current && current.dev === ours.dev && current.ino === ours.ino) await removeFile(held, { force: true }).catch(() => {});
+      throw error;
+    }
+    // Keep the old ten-second protocol alive for older OpenFilm processes. Touch our handle, never a replacement.
+    const touch = setInterval(() => { const now = new Date(); void handle.utimes(now, now).catch(() => {}); }, TOUCH_MS);
+    touch.unref();
+    try {
+      if (await readStore(held) === mine) return await work();
+    } finally {
+      clearInterval(touch);
+      await handle.close().catch(() => {});
+      await release(held, mine);
+    }
   }
-  try { return await work(); }
-  finally { await whenFree(() => rm(held, { force: true })).catch(() => {}); }
 }

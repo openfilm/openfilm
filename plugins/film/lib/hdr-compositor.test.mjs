@@ -65,7 +65,8 @@ test('an explicit HDR request cannot silently take the SDR fallback', async () =
   }
 });
 
-test('a cancelled native part releases an outstanding title without waiting for Chromium', {timeout:2000}, async () => {
+test('a cancelled native part releases an outstanding title without waiting for Chromium',
+  {skip:gradeDevice('h264_nvenc')!=='cuda'&&'no NVIDIA chip here',timeout:2000}, async () => {
   const stop = new AbortController();
   const pictures = { get() {
     queueMicrotask(() => stop.abort());

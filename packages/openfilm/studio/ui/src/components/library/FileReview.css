@@ -20,7 +20,7 @@
 .file-review header button { width: 30px; height: 30px; flex: none; }
 .file-review header button:is(:hover,[aria-pressed=true]):not(:disabled) { color: inherit; background: var(--file-quiet); }
 .file-review header button:disabled { opacity: .35; }
-.file-review header svg { width: 16px; height: 16px; stroke-width: 1.8; }
+.file-review header button:not([aria-expanded]) svg { width: 16px; height: 16px; stroke-width: 1.8; }
 .file-review button:focus-visible { outline: 2px solid var(--lf-accent); }
 .review-scale, .review-paging {
   display: flex; align-items: center; margin-left: auto; gap: 3px;

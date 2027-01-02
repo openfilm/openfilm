@@ -2,7 +2,7 @@
  * A film's 说明 (its project's README.md) and the article it goes with: a paragraph of its own that is only a link to a
  * Community post (`[Its title](https://openfilm.dev/tutorials/<owner>/<name>)`), the last such one. The publish page
  * writes it at the 说明's end as the person picks the article (library/FilmReadmeEditor); a film's page shows it as the
- * article's card over the rest of the 说明 (library/FilmPage). Kept in the README, so the agent reads it too and nothing
+ * article's card under the rest of the 说明 (library/FilmPage). Kept in the README, so the agent reads it too and nothing
  * of the Community's service changes.
  */
 export interface ReadmePost { owner: string; name: string; title: string; href: string }

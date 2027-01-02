@@ -52,7 +52,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pluginsDir } from './plugins-dir.mjs';
-import { setSharedPref, sharedPref } from './locations.mjs';
+import { setSharedPref, setSharedPrefs, sharedPref } from './locations.mjs';
 import { readBlocks } from './plugin-blocks.mjs';
 import { readManifest, readMcpServers } from './plugin-manifest.mjs';
 import { NAME, namesOf, UID } from './plugin-rules.mjs';
@@ -541,15 +541,30 @@ function librariesNeeded(on) {
 export const librariesOf = (id) => [...librariesNeeded(PLUGINS.filter((p) => p.id === id))];
 
 /**
+ * Update only the requested choices, including when an older OpenFilm cannot list all saved plugins.
+ * @param {(choices: Record<string, unknown>) => void} edit @param {string} [home]
+ */
+export function editPluginChoices(edit, home) {
+  setSharedPrefs(({ plugins }) => {
+    if (plugins !== undefined && (!plugins || typeof plugins !== 'object' || Array.isArray(plugins))) {
+      throw new Error('Invalid plugin preferences. The file was left unchanged.');
+    }
+    const choices = { ...plugins };
+    edit(choices);
+    return { plugins: choices };
+  }, home);
+}
+
+/**
  * Turn a plugin on or off. Throws for one there is not, and for one not made yet.
  * @param {string} id @param {boolean} on @param {string} [home]
  */
 export function setPluginOn(id, on, home) {
-  const state = pluginStates(home).find((p) => p.id === id);
+  const state = known(id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.soon) throw new Error(`The ${id} plugin is not made yet.`);
   if (state.library) throw new Error(`The ${id} plugin is a library: it is on while a plugin that needs it is.`);
-  setSharedPref('plugins', { ...chosen(home), [id]: on }, home);
+  editPluginChoices((choices) => { choices[id] = on; }, home);
 }
 
 /**
@@ -558,12 +573,11 @@ export function setPluginOn(id, on, home) {
  * @param {string} id @param {string} [home]
  */
 export function removePlugin(id, home) {
-  const state = pluginStates(home).find((p) => p.id === id);
+  const state = known(id);
   if (!state) throw new Error(`There is no plugin "${id}".`);
   if (state.library) throw new Error(`The ${id} plugin is a library: it goes when nothing needs it.`);
-  if (state.builtIn) throw new Error(`The ${id} plugin comes with OpenFilm: turn it off instead.`);
-  const { [id]: _gone, ...rest } = chosen(home);
-  setSharedPref('plugins', rest, home);
+  if (chosenBy(state) && state.on) throw new Error(`The ${id} plugin comes with OpenFilm: turn it off instead.`);
+  editPluginChoices((choices) => { delete choices[id]; }, home);
 }
 
 /**

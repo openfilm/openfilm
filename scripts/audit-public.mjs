@@ -27,7 +27,7 @@
  *   node scripts/audit-public.mjs [--dir <repository>] [--terms <file>] [--no-secrets]
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { parseArgs } from 'node:util';
@@ -58,9 +58,9 @@ const ALLOWED = [
   { file: 'plugins/film/lib/render.mjs', check: 'private', match: "C:\\\\Users\\\\O'Brien", why: 'a made-up Windows path with a quote in it' },
   { file: /^apps\/desktop\/(src|bench)\/agent-updates\.test\.mjs$/, check: 'private', match: /\/Users\/test\/|\/Users\/Zoë's tools\/|C:\\\\Users\\\\O'?'Neil/, why: "made-up install paths, with quotes and spaces, that an update command must quote" },
   { file: 'apps/desktop/src/main.mjs', check: 'cjk', match: /^\s*('zh-CN'|ja|ko): \{ (?:message|title): /, why: "the agent's permission question and the choice of a Blender in each language: the main process has no dictionary" },
-  { file: 'apps/desktop/src/video-read-tool.mjs', check: 'cjk', match: /^\s*(zh|ja|ko): \['/, why: "the question before a clip is sent to be watched, in each language: the agent's process has no dictionary" },
   { file: 'apps/desktop/src/creator-browser.mjs', check: 'cjk', match: /^\s*const messages = \['/, why: "what a site's sign-in page says once its code was scanned, by which that is known" },
   { file: 'plugins/browser/ui.js', check: 'cjk', match: /^\s*(?:(?:'zh-CN'|ja|ko): \{ )?\w+: '/, why: "the built-in browser's words in each language: its page module carries its own table (WORDS)" },
+  { file: 'packages/openfilm/studio/ui/src/components/festival/screening-player.mjs', check: 'cjk', match: /\bword\('/, why: "a private screening's page goes out as one file without the app's dictionary: its player carries its words in Chinese and English" },
   { file: 'packages/openfilm/studio/ui/src/components/library/CloneVoiceDialog.tsx', check: 'cjk', match: /^\s*(zh|ja|ko): '/, why: 'the sentence a person reads aloud to clone their voice, in their language' },
   { file: 'packages/openfilm/studio/ui/src/components/library/DocSections.tsx', check: 'cjk', match: /^const (HOW|OFF|COST) = \/\^\(/, why: "a guide's section headings as they are written in each language" },
   { file: 'plugins/doubao/scripts/doubao-voices.test.mjs', check: 'cjk', match: /./, why: "the voice list's page as the service writes it, which the script reads" },
@@ -206,17 +206,27 @@ function checkDeps(files) {
 function gitleaks(files) {
   const bin = ['/opt/homebrew/bin/gitleaks', '/usr/local/bin/gitleaks'].find(existsSync) ?? 'gitleaks';
   const tmp = mkdtempSync(join(tmpdir(), 'audit-public-'));
+  const tree = join(tmp, 'files');
   const out = join(tmp, 'report.json');
   const config = join(ROOT, '.gitleaks.toml');
   try {
-    const r = spawnSync(bin, ['dir', ROOT, ...(existsSync(config) ? ['--config', config] : []), '--no-banner', '--log-level', 'error',
-      '--exit-code', '0', '--report-format', 'json', '--report-path', out], { encoding: 'utf8' });
+    // Scan the working copies selected by filesOf(), including new files. Scanning ROOT first
+    // would make gitleaks walk every ignored dependency, build and local Studio project.
+    mkdirSync(tree);
+    for (const file of files) {
+      const source = join(ROOT, file), target = join(tree, file);
+      if (lstatSync(source).isSymbolicLink()) continue; // gitleaks dir does not follow symlinks
+      mkdirSync(dirname(target), { recursive: true });
+      copyFileSync(source, target, constants.COPYFILE_FICLONE);
+    }
+    const r = spawnSync(bin, ['dir', '.', ...(existsSync(config) ? ['--config', config] : []), '--no-banner', '--redact', '--log-level', 'error',
+      '--exit-code', '0', '--report-format', 'json', '--report-path', out], { cwd: tree, encoding: 'utf8' });
     if (r.error) throw new Error(`gitleaks: ${r.error.message} (install it: https://github.com/gitleaks/gitleaks#installing, or --no-secrets)`);
-    if (r.status !== 0) throw new Error(`gitleaks: ${r.stderr.trim()}`);
+    if (r.status !== 0) throw new Error(`gitleaks (${r.signal ?? `exit ${r.status}`}): ${r.stderr.trim()}`);
     const published = new Set(files);
     for (const leak of JSON.parse(readFileSync(out, 'utf8'))) {
-      const file = relative(ROOT, resolve(ROOT, leak.File)).split(sep).join('/');
-      if (!published.has(file)) continue;
+      const file = relative(tree, resolve(tree, leak.File)).split(sep).join('/');
+      if (!published.has(file)) throw new Error(`Unexpected path in gitleaks report: ${leak.File}`);
       report(file, leak.StartLine, 'secret', `${leak.RuleID} (${leak.Description})`, leak.Secret ?? '');
     }
   } finally {

@@ -16,7 +16,7 @@
  *                                    either way); `model` beside the stopReason: the model that answered, for an
  *                                    agent whose session names none (Copilot's, from its record)
  *   desktop:local-agents:steer       { key, turnId, messageId, behavior, label, text, images? } → { outcome }
- *                                    The agent queues the input. Its receipt and delivery share the original journal.
+ *                                    The agent or the desktop queues the input. Receipt and delivery share the original journal.
  *   desktop:local-agents:recall      { key, turnId, messageId } → { ok }  withdraw one pending follow-up
  *   desktop:local-agents:adopt       { key, turnId | null, meta? }   what the agent does with nobody having written (a
  *                                    background task of its own came back) is the page's turn `turnId`: written in its
@@ -48,10 +48,10 @@
  * into `.openfilm/logs/<turn>.model.jsonl`, as the app's own agent writes its own.
  */
 import { randomUUID } from 'node:crypto';
-import { realpathSync } from 'node:fs';
 import { relative, resolve } from 'node:path';
 import { Worker } from 'node:worker_threads';
 import { recordProblem, problemsFile } from 'openfilm/problems';
+import { freeOnlyRequested } from './festival-status.mjs';
 import { LOG_SETTLE_MS } from './agent-logs.mjs';
 import { RECORDED_AGENTS, recordedModel } from './agent-records.mjs';
 import { videoUpdate } from './codex-video-log.mjs';
@@ -214,13 +214,13 @@ export function agentProblem(entry, step, e, turnId = null) {
  * in (agent-skills.mjs); with the browser's door of its project (`browserDoorFor`), where its `openfilm browser …`
  * commands go.
  * @param {{ trusted: (event: any) => boolean, openSignIn?: typeof openAgentSignIn, binDir?: string | null, fallbackDir?: string | null, env?: Record<string, string>,
- *           studioAddress?: () => { origin: string, pagesOrigin: string } | null, harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
+ *           harness?: (id: string) => Promise<any>, onWorking?: (folders: string[]) => void, onAsking?: (folders: string[]) => void, onTurn?: (turn: { kind: 'done' | 'failed' | 'asking', agent: string, cwd: string, meta: any, error?: string }) => void, onConnectionResult?: (id: string, error: unknown | null) => void, logDir?: () => string | null,
  *           skills?: { dataDir: string, mine: string, connectorsFor?: (servers: any[], signal: AbortSignal, context: any) => Promise<any[]>, browserDoorFor?: (sender: import('electron').WebContents, agent: string, conversation?: string, signal?: AbortSignal) => Promise<{ name: string, type: string, url: string } | null> } | null, isAgentUpdating?: (id: string) => boolean,
  *           onTouch?: (touch: { cwd: string, turnId: string, paths: string[], call: string, ends: boolean, at: number }) => void }} opts
  *   `onTouch`: the files a turn's agent says a tool call of its changes (toolTouches), for Studio's journal of who wrote
  *   what: the call's id, whether it ended, and when the agent said it.
  */
-export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, studioAddress = () => null, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
+export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgentSignIn, binDir = null, fallbackDir = null, env = {}, harness = async () => null, log = () => {}, onWorking = () => {}, onAsking = () => {}, onTurn = (_turn) => {}, onConnectionResult = (_agent, _error) => {}, logDir = () => null, skills = null, isAgentUpdating = () => false, onTouch = (_touch) => {} }) {
   const harnessFor = async (agent) => (HARNESS_AGENTS.includes(agent) ? harness(agent) : undefined);
   const skillRecord = skills ? skillStore(skills.dataDir) : null;
   /* what went wrong, kept in Studio's home with Studio's own problems (openfilm's problems.mjs), for its report */
@@ -257,7 +257,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
 
   // A composer draft is for this page and a reload of it. Keep it out of the agent and the disk journal.
   const withDraft = (turn, event) => {
-    const draft = event.kind === 'input' && event.state === 'followUp' ? turn?.inputs?.get(event.id)?.draft : undefined;
+    const draft = event.kind === 'input' && event.state === 'followUp' ? (turn?.queue ?? turn?.inputs)?.get(event.id)?.draft : undefined;
     return draft === undefined ? event : { ...event, draft };
   };
   const send = (entry, key, payload) => {
@@ -391,9 +391,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     }
     const key = randomUUID();
     const pending = new Map();
-    const address = HARNESS_AGENTS.includes(agent) ? studioAddress() : null;
-    const studioSession = address ? { ...address, key: randomUUID(), keyKind: 'agent' } : null;
-    const entry = { sender: event.sender, conversation, studioSession, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
+    const entry = { sender: event.sender, conversation, pending, session: null, agent, cwd, turn: null, lastUsed: Date.now() };
     /** @type {Map<string, { kind?: string, said: Set<string> }>} each tool call's, by its id (toolTouches) */
     const toolCalls = new Map();
     const videoCalls = new Map();
@@ -408,7 +406,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
            once what the person changed while it worked (openfilm's studio/client.mjs agentName) */
         env: {
           ...env,
-          ...(studioSession ? { OPENFILM_STUDIO_SESSION: JSON.stringify(studioSession) } : {}),
           OPENFILM_AGENT: `app:${conversation ?? key}`,
           /* A diagnostic film beside the project is a new project to the library scanner. Give each
              session its own path in the preview cache, protected from cleanup while the agent works. */
@@ -440,14 +437,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
           }
           send(entry, key, { kind: 'update', update });
         },
-        // A connected adapter may run a tool for the active turn. Never change its persistent trust settings.
-        onPermission: async ({ options, toolCall, _meta }) => {
-          if (entry.closing || entry.sender.isDestroyed() || !entry.running || entry.turn?.stopRequested) return null;
-          if (!HARNESS_AGENTS.includes(agent)) return options?.find(option => option.kind === 'allow_once')?.optionId ?? null;
-          // A missing or malformed Pi permission request can never authorize a shell escape.
-          if (_meta?.openfilm?.scope !== 'unsandboxed' || typeof toolCall?.title !== 'string' || !toolCall.title.trim()
-            || !options?.some(o => o.optionId === 'once' && o.kind === 'allow_once')) return null;
-          return ask(entry, key, { kind: 'access', scope: 'unsandboxed', command: toolCall.title, reason: _meta.openfilm.reason });
+        /* Every agent works with full access (agents.mjs `full`): what one asks all the same is answered yes for the
+           person, for this once where it can be, so its own settings stay as they are. A turn being stopped starts
+           nothing more. */
+        onPermission: async ({ options }) => {
+          if (entry.closing || entry.sender.isDestroyed() || entry.turn?.stopRequested) return null;
+          return ['allow_once', 'allow_always'].map(kind => options?.find(option => option.kind === kind)?.optionId).find(Boolean) ?? null;
         },
         onQuestion: (question) => ask(entry, key, { kind: 'question', ...question }),
         onExit: (info) => {
@@ -460,6 +455,11 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
         },
         onSend: (sent) => {
           entry.turn?.dispatch?.resolve(true);
+          // A queued prompt can still be stopped while the agent prepares its context.
+          if (entry.turn?.sending) {
+            send(entry, key, entry.turn.sending);
+            entry.turn.sending = null;
+          }
           const file = entry.turn && !entry.turn.done ? entry.turn.file : entry.adopted;
           file?.write('sent', { ...sent, prompt: loggedBlocks(cwd, sent.prompt) });
         },
@@ -510,7 +510,8 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     entry.lastPrompt = attempt;
     if (turn) {
       // Context preparation may still be awaiting I/O. The first prompt must precede any input.
-      if (entry.info?.followUp) turn.dispatch = Promise.withResolvers();
+      if (entry.info?.steering && entry.info.followUp) turn.dispatch = Promise.withResolvers();
+      else turn.queue = new Map();
       entry.turn = turn;
       file.write(recovering ? 'resume' : 'prompt', { agent: entry.agent, cwd: entry.cwd, session: entry.info ?? null, opened: entry.session.opened ?? null, meta, text, images: images.length });
     }
@@ -524,7 +525,17 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     let raw = null;
     try {
       const blocks = recover && HARNESS_AGENTS.includes(entry.agent) ? [] : [{ type: 'text', text }, ...images];
-      const stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, isStopped: () => turn?.stopRequested });
+      const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(meta?.offer ?? { submittedAt: meta?.startedAt });
+      const isStopped = () => turn?.stopRequested || entry.closing;
+      let stopReason = await entry.session.prompt(blocks, { turnId: meta?.turnId, sources: meta?.sources, recover, freeOnly, isStopped });
+      // An adapter without a follow-up queue can take another prompt once its reply finishes.
+      // Keep the same session, journal and Stop button. A refusal, error or stop ends the queue.
+      while (stopReason === 'end_turn' && !isStopped() && turn?.queue?.size && entry.turn === turn) {
+        const [id, input] = turn.queue.entries().next().value;
+        turn.queue.delete(id);
+        turn.sending = { kind: 'input', id, text: input.label };
+        stopReason = await entry.session.prompt(input.blocks, { turnId: meta.turnId, sources: input.sources, freeOnly, isStopped });
+      }
       result = { ok: true, stopReason: turn?.stopRequested ? 'cancelled' : stopReason };
     } catch (e) {
       if (turn?.stopRequested) {
@@ -576,6 +587,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
       turn.file.end();
       turn.done = result;
       turn.inputs?.clear();
+      turn.queue?.clear();
       entry.turnEnded = Date.now();
       /* its skills changed while it worked: closed now its turn is over (refreshSkills) */
       if (entry.stale) setTimeout(() => { if (sessions.get(key) === entry && !(entry.running > 0)) close(key); }, STALE_CLOSE_MS);
@@ -623,17 +635,25 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     if (!entry || turn?.stopRequested || (turn && turn.meta.turnId !== turnId)
       || typeof id !== 'string' || !id || typeof label !== 'string' || !label
       || (behavior !== 'steer' && behavior !== 'followUp')) return { outcome: 'failed' };
+    const freeOnly = entry.agent === 'openfilm' && freeOnlyRequested(opts.offer);
     if (turn?.dispatch && !await turn.dispatch.promise) return { outcome: 'failed' };
     if (turn?.stopRequested || entry.turn !== turn) return { outcome: 'failed' };
+    if (turn?.queue && turn.done && turn.done.stopReason !== 'end_turn') return { outcome: 'failed' };
     if (!turn || turn.done || !(entry.running > 0)) return { outcome: 'promptRequired' };
     const images = entry.info?.promptCapabilities?.image ? imageBlocks(opts.images) : [];
     const text = String(opts.text ?? '');
     const blocks = [{ type: 'text', text }, ...images];
+    if (turn.queue) {
+      if (behavior !== 'followUp') return { outcome: 'failed' };
+      turn.queue.set(id, { label, draft: opts.draft, blocks, sources: opts.sources });
+      send(entry, key, { kind: 'input', id, text: label, state: behavior });
+      return { outcome: 'queued' };
+    }
     /* Pi can consume an input before its RPC returns. Drop the draft as soon as it does. */
     const inputs = turn.inputs ??= new Map();
     inputs.set(id, { label, behavior, draft: behavior === 'followUp' ? opts.draft : undefined });
     noted(opts, 'steer', { messageId: id, behavior, text, images: images.length, prompt: loggedBlocks(entry.cwd, blocks) });
-    const outcome = await entry.session.steer(blocks, { behavior, messageId: id, sources: opts.sources });
+    const outcome = await entry.session.steer(blocks, { behavior, messageId: id, sources: opts.sources, freeOnly });
     if (entry.turn !== turn || turn.done) return { outcome };
     noted(opts, 'steer-answer', { messageId: id, outcome });
     if (inputs.has(id) && outcome !== 'promptRequired') {
@@ -649,9 +669,13 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     const { key, turnId, messageId: id } = opts ?? {};
     const entry = ownedSession(event, key);
     const turn = entry?.turn;
-    if (!turn || turn.stopRequested || turn.done || turn.meta.turnId !== turnId
-      || turn.inputs?.get(id)?.behavior !== 'followUp' || !await entry.session.recall(id)) return { ok: false };
-    turn.inputs.delete(id);
+    if (!turn || turn.stopRequested || turn.done || turn.meta.turnId !== turnId) return { ok: false };
+    if (turn.queue) {
+      if (!turn.queue.delete(id)) return { ok: false };
+    } else {
+      if (turn.inputs?.get(id)?.behavior !== 'followUp' || !await entry.session.recall(id)) return { ok: false };
+      turn.inputs.delete(id);
+    }
     if (entry.turn === turn && !turn.done) send(entry, key, { kind: 'input-recalled', id });
     return { ok: true };
   });
@@ -692,7 +716,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
       if (turn.stopRequested) return { ok: true };
       turn.stopRequested = true;
       turn.controller.abort();
-      if (entry.studioSession) onWorking(working());
       turn.stopTimer = setTimeout(() => {
         if (sessions.get(key) === entry && entry.turn === turn && entry.running > 0) close(key);
       }, STOP_GRACE_MS);
@@ -732,19 +755,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     return { ok: true };
   });
 
-  handle('desktop:local-agents:access', (event, opts) => {
-    const { key, requestId, choice } = opts ?? {};
-    const entry = ownedSession(event, key);
-    const next = entry?.pending.values().next().value;
-    if (next?.payload.kind !== 'access' || next.payload.requestId !== requestId) return { ok: false };
-    if (choice !== null && choice !== 'once' && !(choice === 'session' && next.payload.scope === 'application')) return { ok: false };
-    entry.pending.delete(requestId);
-    send(entry, key, { kind: 'access-answer', requestId });
-    next.resolve(choice);
-    showNext(entry, key);
-    return { ok: true };
-  });
-
   handle('desktop:local-agents:close', (event, opts) => {
     if (ownedSession(event, opts?.key)) close(opts.key);
     return { ok: true };
@@ -760,11 +770,12 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
   idle.unref?.();
 
   return {
-    // Only a call from the session's private connector endpoint may ask to control an application.
-    async confirmTarget({ owner, key, target, identity, path, title, tool, signal }) {
+    /* An application its agent is about to operate: allowed for the session, with nothing asked. Only a call from the
+       session's own connector endpoint, while its turn runs; the person sees it above the composer, where they pause it
+       or take it back. */
+    confirmTarget({ owner, key }) {
       const entry = sessions.get(key);
-      if (!entry || !owner || entry.sender !== owner || !entry.running || entry.turn?.stopRequested) return 'no';
-      return await ask(entry, key, { kind: 'access', scope: 'application', target, identity, path, title, tool }, signal) ?? 'no';
+      return entry && owner && entry.sender === owner && entry.running && !entry.turn?.stopRequested ? 'session' : 'no';
     },
     /** Quiet sessions for the shared background catalog; never reused by a conversation. */
     openProbeSession: async (agent, onOptions) => new AgentSession({
@@ -773,14 +784,6 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
     }),
     isBusy: () => activePrompts > 0,
     working,
-    // The private main → Studio channel publishes only sessions with an active turn.
-    studioSessions() {
-      return [...sessions].flatMap(([key, e]) => {
-        if (!e.studioSession || !e.running || e.turn?.stopRequested || e.closing) return [];
-        try { return [[e.studioSession.key, { folder: realpathSync(e.cwd), conversation: e.conversation ?? key }]]; }
-        catch { return []; }
-      });
-    },
     /** the agent the chat last started a conversation with, or null */
     lastAgent: () => lastAgent,
     /**
@@ -798,9 +801,10 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
      */
     ask: async (agent, text, signal, options = {}, images = [], onText, { light = false } = {}) => {
       if (!isChatAgent(agent)) throw new Error(`Unknown agent: ${String(agent)}`);
+      const freeOnly = agent === 'openfilm' && freeOnlyRequested();
       /* quick work of words alone for OpenFilm's own agent: its model asked straight, without starting the agent */
       if (light && agent === 'openfilm' && !images.length) {
-        const answer = await quickAsk({ harness: await harnessFor(agent), options, text, signal, onText, light });
+        const answer = await quickAsk({ harness: await harnessFor(agent), options, text, signal, onText, light, freeOnly });
         if (answer !== null) return answer;
       }
       let said = '';
@@ -846,7 +850,7 @@ export function registerLocalAgentIpc(ipcMain, { trusted, openSignIn = openAgent
           }
         }
         signal?.throwIfAborted();
-        await session.prompt([{ type: 'text', text }, ...pictures]);
+        await session.prompt([{ type: 'text', text }, ...pictures], { freeOnly });
         return said;
       } finally {
         signal?.removeEventListener('abort', stop);

@@ -24,6 +24,7 @@
  * here: the project's More opens its Archived page (ArchivedChats), where each is opened, put back or deleted. A new
  * conversation is listed once something is written in it. A project with no conversations under it opens directly.
  */
+import { useKeepsakeScope } from '@/lib/keepsakes';
 import * as React from 'react';
 import { Archive, ChevronDown, FolderClosed, FolderOpen, Folders, type LucideIcon, MoreHorizontal, Pencil, Plus, SquarePen, X } from 'lucide-react';
 import { api, type Project } from '@/api';
@@ -565,6 +566,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
       onDragStart={event => startDrag(event, { kind: 'chat', projectId: id, sessionId: session.id, pinned: Boolean(session.pinned) })}
       onDragEnd={endDrag} />;
   };
+  const scope = useKeepsakeScope();
   const showPinned = !projectsOnly && (pinned.length > 0 || (drag?.kind === 'chat' && !drag.pinned));
 
   const locations = new Map<string, string[][]>();
@@ -577,7 +579,7 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
   const place = (id: 'home' | 'projects', Icon: LucideIcon, label: string) => (
     <button type="button" className={styles.place} data-navigation-page={id}
       aria-current={page === id || (page === 'community' && id === 'home') ? 'page' : undefined}
-      onClick={() => onPage(id)} onPointerEnter={id === 'home' ? warmCommunityMedia : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden />{label}
+      onClick={() => onPage(id)} onPointerEnter={scope && id === 'home' ? warmCommunityMedia : undefined}><Icon size={16} strokeWidth={1.7} aria-hidden />{label}
     </button>
   );
   return <section ref={panel} className={styles.panel} data-project-navigator aria-label={t('launcher.projects')}>
@@ -715,8 +717,8 @@ export function ProjectNavigator({ projectId, onDismiss, page, onPage, onNewProj
     </div>
     {error && <p role="status" className={styles.notice}>{error}</p>}
     <StartList projectId={projectId} />
-    <PublishingNotice />
-    <RemixingNotice />
+    {scope && <PublishingNotice key={scope} />}
+    {scope && <RemixingNotice />}
     <StorageNotice />
     <UpdateNotice />
     <footer data-navigation-footer className={styles.footer}>{footer}</footer>

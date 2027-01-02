@@ -7,6 +7,7 @@
 import React from 'react';
 import { studioHost } from './host.ts';
 import { currentLanguage, lookup, useLanguage, type Language } from '../i18n/index.ts';
+import { keepsakeScope, observeSignIn } from './keepsakes.ts';
 import { accountOf } from './account.ts';
 
 export type ProviderVerb = 'voice' | 'tts' | 'sts' | 'sfx' | 'music' | 'asr' | 'cutout' | 'image-search' | 'video-search' | 'image' | 'video' | 'translate' | 'web-search' | 'web-fetch';
@@ -337,9 +338,10 @@ function withAccount(state: ProvidersState, local: LocalAccount): ProvidersState
  * (lib/community-profiles, as the window's `openfilm:account`): another account signed in, switched to or signed out.
  */
 let toldAccount: string | null | undefined;
-function tellAccount(own: Pick<OwnProvider, 'source' | 'account'> | undefined) {
-  if (!own || typeof window === 'undefined') return;
-  const account = accountOf(own);
+function tellAccount(own: Pick<OwnProvider, 'source' | 'account' | 'accountId' | 'connectionError'> | undefined) {
+  if (typeof window === 'undefined') return;
+  observeSignIn(own && leaving !== own.accountId ? own : null);
+  const account = keepsakeScope() ? accountOf(own) : null;
   if (account === toldAccount) return;
   toldAccount = account;
   window.dispatchEvent(new CustomEvent<string | null>('openfilm:account', { detail: account }));
@@ -399,6 +401,7 @@ function notifySignOut() {
 async function disconnectAccount(id: string) {
   if (leaving) return false;
   leaving = id;
+  if (keepsakeScope() === id) observeSignIn(null);
   notifySignOut();
   try {
     const response = await fetch(`/api/providers/openfilm/accounts/${encodeURIComponent(id)}`, {

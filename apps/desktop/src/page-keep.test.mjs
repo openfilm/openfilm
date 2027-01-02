@@ -369,6 +369,204 @@ test('the button beside the address: only on a page that can be kept from, in wo
   } finally { await tab.close(); }
 });
 
+test('the new tab only shows bookmarks, the toolbar has the native menu and Google Account pages are manual', async () => {
+  const ui = await readFile(new URL('../../../plugins/browser/ui.js', import.meta.url), 'utf8');
+  const tab = await browser.newPage({ viewport: { width: 340, height: 600 } });
+  try {
+    await tab.evaluate(async (source) => {
+      const { default: Browser } = await import(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+      document.documentElement.lang = 'zh-CN';
+      globalThis.calls = [];
+      globalThis.openfilmNative = { browser: {
+        onUpdates(fn) { globalThis.show = (more, bookmarks = []) => fn({ active: 'a', downloads: [], bookmarks, tabs: [{ id: 'a', address: { state: 'none', text: '', host: '' }, ...more }] }); return () => {}; },
+        onFocusAddress: () => () => {}, place() {},
+        menu: (id) => globalThis.calls.push(['menu', id]),
+        go: (id, url) => globalThis.calls.push(['go', id, url]),
+        openWith: (id, site) => globalThis.calls.push(['external', id, site]),
+      } };
+      customElements.define('of-browser', Browser);
+      const view = document.body.appendChild(document.createElement('of-browser'));
+      view.style.cssText = 'display:block;height:550px';
+      globalThis.show({});
+    }, ui);
+    assert.equal(await tab.locator('.home').textContent(), '');
+    const menu = tab.getByRole('button', { name: '浏览器菜单' });
+    await menu.evaluate((button) => button.click());
+    assert.deepEqual(await tab.evaluate(() => globalThis.calls), [], 'a synthetic click cannot open the native menu');
+    await menu.click();
+    await tab.evaluate(() => globalThis.show({}, [
+      { url: 'https://www.example.org/', title: '' },
+      { url: 'https://other.example/', title: '绘画 <b>参考</b>', icon: 'data:image/png;base64,AAAA' },
+    ]));
+    await tab.locator('.mark .logo[data-none]').nth(1).waitFor();
+    assert.deepEqual(await tab.locator('.mark .logo').allTextContents(), ['E', '绘']);
+    assert.deepEqual(await tab.locator('.mark .name').allTextContents(), ['example.org', '绘画 <b>参考</b>']);
+    assert.equal(await tab.locator('.home > :not(.marks)').count(), 0);
+    assert.ok(await tab.locator('.home').evaluate((home) => home.scrollWidth <= home.clientWidth));
+    await tab.locator('.mark').first().press('Enter');
+    assert.deepEqual(await tab.evaluate(() => globalThis.calls), [['menu', 'a'], ['go', 'a', 'https://www.example.org/']]);
+    await tab.evaluate(() => globalThis.show({}, Array.from({ length: 1000 }, (_, i) => ({ url: 'https://example.org/' + i, title: 'Page ' + i }))));
+    await tab.locator('.mark').nth(999).waitFor({ state: 'attached' });
+    assert.ok(await tab.locator('.home').evaluate((home) => {
+      const first = home.querySelector('.mark'), last = home.querySelector('.mark:last-child'), box = home.getBoundingClientRect();
+      if (first.getBoundingClientRect().top < box.top || home.scrollHeight <= home.clientHeight) return false;
+      home.scrollTop = home.scrollHeight;
+      return last.getBoundingClientRect().bottom <= box.bottom;
+    }), 'a long list scrolls from the first bookmark to the last');
+    await tab.evaluate(() => globalThis.show({ signingIn: true, canOpenWith: true,
+      address: { state: 'secure', host: 'example.org', text: 'https://example.org/' } }));
+    await tab.locator('.profile').waitFor();
+    assert.equal(await tab.locator('.agent').textContent(), '');
+    assert.equal(await tab.locator('.profile').getAttribute('aria-label'), '用其他浏览器打开');
+    await tab.evaluate(() => globalThis.show({ signingIn: true, accountPage: true, held: true, driver: 'Agent', canOpenWith: true,
+      address: { state: 'secure', host: 'accounts.google.com', text: 'https://accounts.google.com/' } }));
+    await tab.getByText('Google 账号页仅限手动操作').waitFor();
+    assert.equal(await tab.locator('.agent button, .agent .glow').count(), 0);
+    assert.equal(await tab.locator('.profile').getAttribute('aria-label'), '用其他浏览器打开 Google 账号');
+    assert.equal(await tab.locator('.profile').textContent(), '');
+    await tab.locator('.profile').click();
+    assert.deepEqual(await tab.evaluate(() => globalThis.calls.at(-1)), ['external', 'a', 'page']);
+    await tab.evaluate(() => globalThis.show({ signingIn: false, held: true }));
+    await tab.locator('[data-do="hand-back"]').waitFor();
+  } finally { await tab.close(); }
+});
+
+test('a retained browser releases its native page before paint and only the visible workbench can place or focus it', async () => {
+  const ui = await readFile(new URL('../../../plugins/browser/ui.js', import.meta.url), 'utf8');
+  const tab = await browser.newPage({ viewport: { width: 900, height: 560 } });
+  try {
+    const result = await tab.evaluate(async (source) => {
+      const { default: Browser } = await import(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+      customElements.define('of-browser', Browser);
+      const events = [], focus = [];
+      const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      const mount = (id, left, behind) => {
+        globalThis.openfilmNative = { browser: {
+          onUpdates: () => () => {}, onFocusAddress(fn) { focus.push(fn); return () => {}; },
+          place: (bounds) => events.push(id + (bounds ? '+' : '-')), go() {}, focus: () => events.push(id + ' focus'),
+        } };
+        const layer = document.body.appendChild(document.createElement('div'));
+        layer.style.cssText = `position:absolute;left:${left}px;top:0;width:400px`;
+        const panel = layer.appendChild(document.createElement('div'));
+        panel.setAttribute('aria-hidden', String(behind));
+        const view = panel.appendChild(document.createElement('of-browser'));
+        view.style.cssText = 'display:block;height:500px';
+        return { layer, panel, view };
+      };
+      const a = mount('A', 0, false), b = mount('B', 440, true);
+      await frames();
+      // A navigation's delayed focus must not fire after switching away and back.
+      const field = a.view.shadowRoot.querySelector('input');
+      field.value = 'https://example.org/';
+      field.form.requestSubmit();
+      a.panel.setAttribute('aria-hidden', 'true');
+      await Promise.resolve();
+      const immediate = events.slice();
+      await frames();
+      a.layer.inert = true;
+      a.panel.setAttribute('aria-hidden', 'false');
+      await frames();
+      a.layer.hidden = true;
+      a.layer.inert = false;
+      await frames();
+      a.layer.hidden = false;
+      await frames();
+      await new Promise((done) => setTimeout(done, 420));
+      for (const ask of focus) ask();
+      const focused = a.view.shadowRoot.activeElement === field;
+      a.layer.inert = true;
+      b.panel.removeAttribute('aria-hidden');
+      await frames();
+      a.layer.remove();
+      await frames();
+      return { immediate, focused, events };
+    }, ui);
+    assert.deepEqual(result.immediate, ['A+', 'A-']);
+    assert.ok(result.focused);
+    assert.deepEqual(result.events, ['A+', 'A-', 'A+', 'A-', 'B+']);
+  } finally { await tab.close(); }
+});
+
+test('the address field only suggests public tabs and bookmarks and waits for an explicit choice', async () => {
+  const ui = await readFile(new URL('../../../plugins/browser/ui.js', import.meta.url), 'utf8');
+  const tab = await browser.newPage({ viewport: { width: 360, height: 560 } });
+  try {
+    await tab.evaluate(async (source) => {
+      const { default: Browser } = await import(URL.createObjectURL(new Blob([source], { type: 'text/javascript' })));
+      const entry = (id, more) => ({ id, title: 'Fishing ' + id, canOpenWith: true,
+        address: { state: 'secure', host: id + '.example', text: 'https://' + id + '.example/' }, ...more });
+      const tabs = [entry('a'), entry('b'), entry('login', { signingIn: true }), entry('broken', { failed: { code: -2, address: '' } }),
+        entry('file', { address: { state: 'local', text: '/private/fishing.mov' } }), entry('private', { canOpenWith: false })];
+      const bookmarks = ['https://b.example/', 'https://river.example/catch', 'https://accounts.google.com/',
+        'https://127.0.0.1/', 'file:///private/fishing', 'https://host.example/?%63ode=secret', 'https://host.example/#/pass?access_token=test',
+      ].map((url) => ({ title: 'Fishing <guide>', url }));
+      globalThis.calls = [];
+      globalThis.openfilmNative = { browser: {
+        onUpdates(fn) { globalThis.change = (active) => fn({ active, tabs, bookmarks, downloads: [] }); return () => {}; },
+        onFocusAddress: () => () => {}, place() {}, focus() {},
+        go: (id, url) => globalThis.calls.push(['go', id, url]),
+        select(id) { globalThis.calls.push(['select', id]); globalThis.change(id); },
+        open: (url) => globalThis.calls.push(['open', url]),
+        close: (id) => globalThis.calls.push(['close', id]),
+        reload: (id) => globalThis.calls.push(['reload', id]),
+      } };
+      customElements.define('of-browser', Browser);
+      const view = document.body.appendChild(document.createElement('of-browser'));
+      view.style.cssText = 'display:block;height:500px';
+      globalThis.change('a');
+    }, ui);
+    const field = tab.getByRole('combobox'), options = tab.getByRole('option');
+    const calls = () => tab.evaluate(() => globalThis.calls.splice(0));
+    const pageTop = async () => (await tab.locator('.room').boundingBox()).y;
+    const start = await pageTop();
+    await field.focus();
+    assert.equal(await options.count(), 0);
+    await field.fill('FISHing');
+    assert.equal(await options.count(), 2);
+    assert.match(await options.first().textContent(), /Fishing b.*Switch to tab/s);
+    assert.match(await options.last().textContent(), /Fishing <guide>.*Bookmark/s);
+    assert.ok((await pageTop()) > start);
+    assert.equal(await field.getAttribute('aria-activedescendant'), null);
+    await field.press('Enter');
+    assert.deepEqual(await calls(), [['go', 'a', 'FISHing']]);
+    await field.fill('fishing');
+    await field.press('ArrowUp');
+    assert.equal(await field.getAttribute('aria-activedescendant'), await options.last().getAttribute('id'));
+    await field.press('Escape');
+    assert.equal(await pageTop(), start);
+    assert.equal(await field.inputValue(), 'fishing');
+    await field.press('Escape');
+    assert.equal(await field.inputValue(), 'https://a.example/');
+    await field.fill('fishing');
+    await options.last().click();
+    assert.deepEqual(await calls(), [['go', 'a', 'https://river.example/catch']]);
+    await field.fill('fishing');
+    await field.press('ArrowDown');
+    await field.press('Enter');
+    assert.deepEqual(await calls(), [['select', 'b']]);
+    await field.fill('fishing');
+    await field.evaluate((input) => {
+      input.dispatchEvent(new CompositionEvent('compositionstart'));
+      input.form.requestSubmit();
+    });
+    assert.equal(await options.count(), 0);
+    assert.deepEqual(await calls(), []);
+    await field.evaluate((input) => input.dispatchEvent(new CompositionEvent('compositionend')));
+    assert.equal(await options.count(), 2);
+    assert.match(await options.first().textContent(), /Fishing a/);
+    await field.press('Control+Shift+Tab');
+    assert.equal(await field.inputValue(), 'https://a.example/');
+    assert.equal(await options.count(), 0);
+    await field.press('Control+Tab');
+    await field.press('Meta+r');
+    await field.press('Control+w');
+    await tab.locator('.tabs .new').press('Meta+t');
+    await tab.locator('.tabs .new').press('Control+l');
+    assert.ok(await field.evaluate((input) => input.matches(':focus') && input.selectionEnd - input.selectionStart === input.value.length));
+    assert.deepEqual(await calls(), [['select', 'a'], ['select', 'b'], ['reload', 'b'], ['close', 'b'], ['open', null]]);
+  } finally { await tab.close(); }
+});
+
 test('the picture button saves to its displayed board after another tab changes the default', async () => {
   await on('/walk', { settings: { into: 'board:swim' } }, async ({ tab, can, until, press }) => {
     const attached = [];
