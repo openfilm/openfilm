@@ -3409,7 +3409,8 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
             const into = several && !app && kind === 'page' ? films?.find((f) => f.folder === timelineOfSrc(row.src, film.folder)) : undefined;
             const intoText = into && into !== film ? textOf(into) : undefined;
             const nested = intoText !== undefined && into ? { key: keyOf(into.folder), ...filmDoc(intoText).stage, sound: false, heard, volume } : undefined;
-            const nativeAlpha = !fade && !c.animationTiming && c.draftStyle && Number.isFinite(c.draftStyle.opacity) && c.draftStyle.opacity < 1
+            /* Draft and XML writers serialize fixed clip alpha; FCPXML and OTIO keep it in the rendered media. */
+            const nativeAlpha = (app || xmeml) && !fade && !c.animationTiming && c.draftStyle && Number.isFinite(c.draftStyle.opacity) && c.draftStyle.opacity < 1
               ? Math.max(0, c.draftStyle.opacity) : undefined;
             pictures.push({ id: row.id, kind, src: row.src, path, at: c.at, end: c.end, from: c.from, speed: c.speed, box: row.box,
               ...(sourceStarts && kind === 'video' ? { writtenFrom: sourceStarts.get(row.id) ?? c.from, to: c.to } : {}),

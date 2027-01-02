@@ -382,6 +382,21 @@ test('a page clip opacity stays on the clip in Jianying and DaVinci exports', ff
   assert.deepEqual(pixel(join(xmlFolder, 'media', 'opacity-80.mov')), [255, 128, 0, 255], 'the rendered XML media stays at full opacity');
 });
 
+test('FCPXML and OTIO keep fixed outer opacity in the rendered media', ffmpeg, async () => {
+  const root = join(scratch, 'opacity'); mkdirSync(root);
+  writeFileSync(join(root, 'page.html'), '<!doctype html><body style="margin:0;background:rgb(255,128,0)"><script>window.film={width:160,height:90,duration:1,frame(){}}</script>');
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'overlay', src: 'page.html', time: [0, 1], style: 'opacity: 0.8' },
+  ] }] }));
+  const alphas = [];
+  for (const format of ['otio', 'fcpxml']) {
+    const out = await exported(root, { kind: 'nle', format, fps: 30, subtitles: false,
+      alpha: format === 'otio' ? 'png' : 'prores4444', media: 'copy' });
+    alphas.push(pixel(join(dirname(out), 'media', 'overlay.mov'))[3]);
+  }
+  assert.ok(alphas.every((alpha) => Math.abs(alpha - 204) <= 2), `expected 80% alpha in OTIO and FCPXML, got ${alphas}`);
+});
+
 test('a Jianying draft reads footage the browser does not decode through the copy a video export plays', ffmpeg, async () => {
   /* ProRes, which no browser decodes: as HEVC on a Windows computer without its decoder (a person's report,
      2026-12-09: the draft failed, "this browser can't play its video (PipelineStatus::PIPELINE_ERROR_DECODE)", where
