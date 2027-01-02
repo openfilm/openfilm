@@ -194,10 +194,17 @@ function srtCues(text) {
   const number = (/** @type {number} */ i) => /^\s*\d+\s*$/.test(lines[i] ?? '');
   /** Whether a block starts after line `i`: a blank one, or the beginning of the file. */
   const starts = (/** @type {number} */ i) => (i < 0 ? !cue : !lines[i].trim());
-  const close = () => {
-    /* over the times is the caption's number (or name): at least two of a number, right over them, a block of its own */
+  /** What the file has over its first times: some number their captions, a few name them, others do neither. @type {'number' | 'name' | 'none' | undefined} */
+  let over;
+  /** Ends the caption being read. @param {boolean} [times] whether the next one's times come here; at the end of the file every line is words */
+  const close = (times = false) => {
+    /* over the times is the next caption's number: right over them or a block of its own. A name is one only in a file
+       that names its captions, and a number in a file without them only when it is the next one: any other is words */
     const last = lines.findLastIndex((l) => l.trim());
-    if (last >= 0 && [number(last), last === lines.length - 1, starts(last - 1)].filter(Boolean).length > 1) lines.length = last;
+    const right = last === lines.length - 1, own = starts(last - 1);
+    over ??= last < 0 ? 'none' : number(last) ? 'number' : right && own ? 'name' : 'none';
+    const id = number(last) ? (right || own) && (over !== 'none' || Number(lines[last]) === cues.length + 1) : right && own && over === 'name';
+    if (times && last >= 0 && id) lines.length = last;
     if (cue) {
       /* a file joined from pieces of WebVTT has their headers and notes among its captions */
       const aside = lines.findIndex((l, i) => i > 0 && starts(i - 1) && /^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/.test(l));
@@ -211,17 +218,15 @@ function srtCues(text) {
     /* as in WebVTT, a block's first line or the one under its number; among the words, `9:00 --> 10:00` is words */
     const first = starts(lines.length - 1) || starts(lines.length - 2);
     if (at && (at[1] || first)) {
-      close();
+      close(true);
       cue = { id: `c${cues.length + 1}`, start: srtSeconds(at[1], at[2], at[3], at[4]), end: srtSeconds(at[5], at[6], at[7], at[8]), settings: at[9].trim(), text: '' };
       cues.push(cue);
     } else if (first && SRT_BAD_TIMES.test(line)) {
       /* a caption that cannot be read is left out: its words are not those of the one before */
-      close();
+      close(true);
       cue = null;
     } else lines.push(line);
   }
-  /* no times come after the last caption: a number right under its words is one of them */
-  lines.push('');
   close();
   return cues;
 }

@@ -178,6 +178,12 @@ test('an SRT file keeps every caption and all its words, loosely written as it m
   assert.deepEqual(read('1', one, '<i>An <h2></i>, then <<Hello>> and 1 < 2', '', '2', two, '<font color="#ffff00">Two</font>'), [[1, 2, 'An <h2>, then <<Hello>> and 1 < 2'], [3, 4, 'Two']], 'a < that begins no tag');
   assert.deepEqual(read('1', one, 'Hello', '', 'WEBVTT', 'X-TIMESTAMP-MAP=MPEGTS:181083,LOCAL:00:00:00.000', '', '2', '00:00:03,000', 'Lost', '', '3', two, 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'what is not its words stays out');
   assert.deepEqual(read('intro', '00:01.000 --> 00:02.000', '<v Anna>Hello', '', '00:03.000 --> 00:04.000', 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'WebVTT without its first line');
+  assert.deepEqual(read(one, 'Hello', '', 'there', two, 'Hi'), [[1, 2, 'Hello\nthere'], [3, 4, 'Hi']], 'words after a blank line, right over the next times');
+  assert.deepEqual(read('1', one, 'Hello', '', 'there', two, 'Hi'), [[1, 2, 'Hello\nthere'], [3, 4, 'Hi']], 'the same in a file with numbers, one of them missing');
+  assert.deepEqual(read(one, 'Hello', '', '1984', two, 'Hi'), [[1, 2, 'Hello\n1984'], [3, 4, 'Hi']], 'a number that is not the next one in a file without them');
+  assert.deepEqual(read(one, 'Hello', '', '2', two, 'Hi'), [[1, 2, 'Hello'], [3, 4, 'Hi']], 'only the first number missing');
+  assert.deepEqual(read('1', one, 'Hello', '', '1984'), [[1, 2, 'Hello\n1984']], 'a number at the end of the file');
+  assert.deepEqual(read('intro', '00:01.000 --> 00:02.000', 'Hello', '', 'outro', '00:03.000 --> 00:04.000', 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'captions with names');
 });
 
 test('the captions of what is said: put on top once something is said, written again after a cut while no one changed them, moved with it once changed by hand', async () => {
