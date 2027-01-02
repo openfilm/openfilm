@@ -1,0 +1,29 @@
+{
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/plan/skills/plan",
+  "order": 15,
+  "icon": "route",
+  "requires": [
+    "film"
+  ],
+  "title": {
+    "en": "Plan",
+    "zh-CN": "计划",
+    "ja": "プラン",
+    "ko": "계획",
+    "es": "Plan"
+  },
+  "summary": {
+    "en": "The project's task board shared with agents: read where the film is with openfilm plan ready, write progress back with openfilm plan apply.",
+    "zh-CN": "人和智能体共用的任务板：用 openfilm plan ready 看做到哪了，用 openfilm plan apply 把进度写回来。",
+    "ja": "人とエージェントが共有するタスクボード：openfilm plan ready で映画がどこまで進んだかを読み、openfilm plan apply で進み具合を書き戻します。",
+    "ko": "사람과 에이전트가 함께 쓰는 작업 보드: openfilm plan ready로 영상이 어디까지 됐는지 읽고, openfilm plan apply로 진행 상황을 다시 씁니다.",
+    "es": "El tablero de tareas del proyecto compartido con los agentes: lee por dónde va el vídeo con openfilm plan ready y escribe el progreso con openfilm plan apply."
+  },
+  "details": {
+    "en": "When it is used: in goal mode, or whenever an agent takes over a project — before planning its own work, and after each step of it.\nWhat it teaches: to read the board with openfilm plan ready (the brief first, then what can start and what is next), to hand itself a task with openfilm plan prompt, and to write progress back with openfilm plan apply — status writes and structural proposals in two batches. An agent adds tasks and changes status; deleting a task or rewiring one is a proposal the person decides.\nTurned off: agents do not read the board and never write progress back to it.",
+    "zh-CN": "什么时候用：目标模式下，或智能体接手一个项目时——在规划自己的工作之前，以及做完每一步之后。\n教什么：用 openfilm plan ready 读板（先读全局设定，再看哪些能开始、下一步是什么），用 openfilm plan prompt 领任务，用 openfilm plan apply 回写进度——状态回写和结构提案分两批发。智能体可以加任务、改状态；删任务、改连线要提案，由人决定。\n关掉后：智能体不读任务板，也不会把进度写回板。",
+    "ja": "使うとき：ゴールモードのとき、またはエージェントがプロジェクトを引き受けたとき——自分の作業を計画する前に、そしてその一歩ごとの後に。\n教えること：openfilm plan ready でボードを読むこと（まず全体の設定を、次に始められるものと次に来るものを）、openfilm plan prompt で自分にタスクを渡すこと、openfilm plan apply で進み具合を書き戻すこと——状態の書き込みと構造の提案は2回に分けて。エージェントはタスクを追加し、状態を変えられます。タスクを消すことやつなぎ替えることは提案にして、人が決めます。\nオフにすると：エージェントはボードを読めず、進み具合を書き戻すこともありません。",
+    "ko": "언제 쓰나요: 골 모드에서, 또는 에이전트가 프로젝트를 인수할 때——자기 작업을 계획하기 전에, 그리고 매 단계를 마친 후에.\n무엇을 알려 주나요: openfilm plan ready로 보드 읽기(먼저 전체 설정, 다음 시작할 수 있는 것과 다음 것), openfilm plan prompt로 작업 맡기, openfilm plan apply로 진행 상황 다시 쓰기——상태 쓰기와 구조 제안은 두 번으로 나눠서. 에이전트는 작업을 추가하고 상태를 바꿀 수 있습니다. 작업을 지우거나 연결을 바꾸는 일은 제안으로, 사람이 결정합니다.\n끄면: 에이전트가 보드를 읽지 않고 진행 상황을 다시 쓰지도 않습니다.",
+    "es": "Cuándo se usa: en modo objetivo, o siempre que un agente toma las riendas de un proyecto — antes de planificar su trabajo y tras cada paso de él.\nQué enseña: a leer el tablero con openfilm plan ready (primero el planteamiento, luego qué puede empezar y qué sigue), a encargarse una tarea con openfilm plan prompt y a escribir el progreso con openfilm plan apply — las escrituras de estado y las propuestas de estructura, en dos tandas. Un agente añade tareas y cambia estados; borrar una tarea o reconectarla es una propuesta que decide la persona.\nSi se desactiva: los agentes no leen el tablero ni escriben nunca el progreso en él."
+  }
+}

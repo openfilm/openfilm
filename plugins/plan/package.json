@@ -1,0 +1,25 @@
+{
+  "name": "@openfilm/plan",
+  "private": true,
+  "type": "module",
+  "browser": "ui.js",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-timeout=600000 *.test.mjs src/*/*.test.ts"
+  },
+  "peerDependencies": {
+    "@xyflow/react": "^12.12.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@xyflow/react": "^12.12.0",
+    "lucide-react": "^0.469.0",
+    "openfilm": "workspace:*",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  }
+}
