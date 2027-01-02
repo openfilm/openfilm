@@ -11,7 +11,8 @@ export function projectNameFrom(text: string, untitled: string): string {
   const line = text.replace(/\[\d+: ([^\]]*)\](?:\([^()]*\))?/g, '$1').split('\n').map((part) => part.replace(/\s+/g, ' ').trim()).find(Boolean) ?? '';
   if (!line) return untitled;
   if (line.length <= MOST) return line;
-  const cut = line.slice(0, MOST);
+  // Keep the length limit without passing half a surrogate pair to the file system.
+  const cut = line.slice(0, MOST).replace(/[\uD800-\uDBFF]$/, '');
   const space = cut.lastIndexOf(' ');
   const kept = (space >= MOST / 2 ? cut.slice(0, space) : cut).replace(/[\s.,;:!?…，。；：！？、]+$/u, '');
   return kept || untitled;
