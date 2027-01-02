@@ -12,6 +12,7 @@ import { HOME_CHAT } from 'openfilm/studio-ui/lib/host.ts';
 import { projectNameFrom } from 'openfilm/studio-ui/lib/project-name.ts';
 import { app } from '../app-bridge';
 import { ComposerAction } from './ComposerTools';
+import { PlanModeSwitch, RunBar } from './ComposerTools';
 import { ModelPopover } from './ModelPopover';
 import { PromptEditor, type PromptEditorHandle } from './prompt-editor';
 import { VoiceButton, voicePlaceholder } from './VoiceButton';
@@ -96,6 +97,10 @@ export function HomeChat({ banners }: { banners: React.ReactNode }) {
           </span>
           <ModelPopover placement="auto" align="end" />
         </div>
+        {/* the plan workbench in the chat: nothing here yet — no project is open in the Library's home, and both
+           draw themselves only for one. Mounted so a project opened here later has them like any composer. */}
+        <RunBar />
+        <PlanModeSwitch />
       </div>
     </aside>
   );

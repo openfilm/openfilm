@@ -4,6 +4,7 @@
  */
 import type { CommunityItem, ConversationManagerSlot, FirstMessage, HostAsk, HostConversationEdit, HostProjectConversations, HostWorkbench, Reference, ReferenceSelection } from 'openfilm/studio-ui/lib/host.ts';
 import type { FileChange } from './lib/file-changes';
+import type { PlanBridge } from './lib/desktop-bridge';
 import type { PartAimBy, PartTabsAsk, PartTabsShown, PartTurn } from 'openfilm/studio-ui/lib/part-tabs.ts';
 
 /* what Studio and the chat say to each other about what the person points at is Studio's own contract (its lib/host.ts,
@@ -29,6 +30,8 @@ interface AppBridge {
   /** Studio's language (its <html lang>) */
   onLanguage(listener: (language: string) => void): () => void;
   onProject(listener: (project: Project) => void): () => void;
+  /** The plan workbench's runner as the shell fills it (the same object as Studio's `window.openfilmHost.plan`); the plan's controls hide themselves without it. */
+  plan?: PlanBridge;
   switchingConversation: () => void;
   publishConversations: (current: HostProjectConversations | null) => void;
   conversationManagerSlot: () => ConversationManagerSlot | null;

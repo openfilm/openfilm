@@ -190,6 +190,77 @@ export interface LocalAgentQuestion {
 /** An answer: the option picked, or the text written. */
 export type LocalAgentAnswer = { label: string; index?: number } | { text: string };
 
+/* ── the plan workbench's runner (plugins/plan, the desktop's): shapes restated from plugins/plan/src/lib/types.ts
+   (`RunState` / `Limits`) and packages/openfilm/studio/ui/src/lib/host.ts (PlanSummary); change one, change the other ── */
+
+/** One worker of the plan's run: a task in a background session, with its heartbeat. */
+export interface PlanRunWorker { task: string; runner: { kind: string; agent: string; sessionKey: string }; startedAt: string; heartbeatAt: string; state: 'working' | 'stalled' | 'offline' }
+/** What the plan's run used, within the limits set for it (`0`: no limit of that kind). */
+export interface PlanUsage { videos: number; dubs: number; tasks: number; minutes: number; fails: number; spent: number }
+/** One automatic run of the plan: what ran, what it used, what it asks of the person. */
+export interface PlanRun {
+  id: string;
+  plan: string;
+  mode: 'human' | 'parallel' | 'auto';
+  startedAt: string;
+  endedAt?: string;
+  limits: PlanLimits;
+  usage: PlanUsage;
+  workers: PlanRunWorker[];
+  queue: string[];
+  done: Array<{ task: string; at: string; auto: boolean; reviewed: boolean }>;
+  pendingReview: string[];
+  asks: string[];
+  dryRun?: string[][];
+  events: Array<{ at: string; kind: string; task?: string; by?: string; text?: string }>;
+  stopReason?: 'emergency' | 'paused' | 'limit' | 'human' | 'failed';
+}
+/** The plan's run as the page mirrors it (`phase: 'idle'` when nothing runs). */
+export interface PlanRunState { phase: 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'done'; run: PlanRun | null; parallel: number; maxTasks: number; dryRunOnly: boolean }
+/** The full-auto limits the person set for a run, by count not by amount. */
+export interface PlanLimits { preset: 'conservative' | 'standard' | 'open' | 'none'; videos: number; dubs: number; tasks: number; minutes: number; fails: number; askBeforePublish: boolean }
+/**
+ * The plan workbench's runner as the shell fills it (the same object as Studio's `window.openfilmHost.plan`): the
+ * board's run, and the mode switch's writes of the plan file's `mode` / `autonomy`. Shared by this file's bridge and
+ * the chat's own `AppBridge` (app-bridge.ts), which is what the chat's components read.
+ */
+export interface PlanBridge {
+  state(): Promise<PlanRunState | null>;
+  start(opts: { mode: 'human' | 'parallel' | 'auto'; parallel: number; maxTasks: number; dryRun: boolean; limits?: PlanLimits }): Promise<void>;
+  pause(): Promise<void>;
+  resume(): Promise<void>;
+  stop(): Promise<void>;
+  setParallel(n: number): Promise<void>;
+  /** Answer a task the runner asks about (a review under 'human'): pass it, or send it back with the reason. */
+  answer(task: string, ok: boolean, reason?: string): Promise<void>;
+  /** A limit the person changed while running. */
+  setLimits(limits: PlanLimits): Promise<void>;
+  /** Take a stalled worker's task back. */
+  reclaim?(task: string): Promise<void>;
+  /** The mode switch under the composer: the plan file's `mode` / `autonomy` (the only source of truth). The app
+   *  turns the project's id into its folder before it writes (the page never names a path). */
+  setMode?(o: { project: string; mode?: 'quick' | 'goal'; autonomy?: 'step' | 'human' | 'parallel' | 'auto' }): Promise<{ ok: boolean }>;
+  /** The capsule's counts and this project's mode, read from the plan file on disk. */
+  summary?(projectId: string): Promise<PlanSummary | null>;
+  onState(listener: (state: PlanRunState) => void): () => void;
+}
+/** The plan summary the chat's capsule shows (the app's `plan:summary`, plan-prefs.mjs). */
+export interface PlanSummary {
+  ok: boolean;
+  mode?: 'quick' | 'goal';
+  autonomy?: 'step' | 'human' | 'parallel' | 'auto';
+  planId?: string;
+  title?: string;
+  done?: number;
+  total?: number;
+  doing?: number;
+  stuck?: number;
+  review?: number;
+  proposed?: number;
+  next?: string | null;
+  nextTitle?: string | null;
+}
+
 export interface DesktopBridge {
   /** The shell's version, to spot an old shell when debugging. */
   version: string;
@@ -311,6 +382,12 @@ export interface DesktopBridge {
     setBadge(count: number): void;
     onNavigate(cb: (href: string) => void): () => void;
   };
+  /**
+   * The plan workbench's runner (the desktop's, `window.openfilmHost.plan` holds the same): the board's run, and the
+   * mode switch's writes of the plan file's `mode` / `autonomy`. The project is named by the shell from the one shown.
+   * Older shells lack it (and the plan's controls hide themselves).
+   */
+  plan?: PlanBridge;
   /** OpenFilm Studio only: the page runs in a plain browser */
   studio?: boolean;
   /**

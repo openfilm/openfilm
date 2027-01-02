@@ -19,7 +19,7 @@ import { typedAddress } from '../src/browser-policy.mjs';
 import { macInset, overlayButtons, windowsInset } from '../src/titlebar.mjs';
 import { windowRect } from '../src/page-zoom.mjs';
 import { DESKTOP_TITLEBAR_HEIGHT, workspaceChatWidth } from 'openfilm/studio-ui/lib/workspaces.ts';
-import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
+import type { CommunityItem, FirstMessage, HostAgent, HostAsk, ConversationManagerSlot, HostConversationEdit, HostConversationList, HostProjectConversations, HostProject as Project, HostUpdate, HostUpdateState, HostWatching, HostWorkbench, HostWorkbenchWindow, PlanLimits, PlanRunState, PlanSummary, Reference, ReferenceSelection, StudioCommand, StudioHost, StudioReferences } from 'openfilm/studio-ui/lib/host.ts';
 
 type Listener<T> = (value: T) => void;
 type Stop = () => void;
@@ -59,6 +59,22 @@ interface Native {
   festivalStatus: NonNullable<StudioHost['festivalStatus']>;
   localAgents: Record<string, unknown>;
   chat: Record<string, (...args: never[]) => Promise<unknown>>;
+  /* the plan workbench's runner (src/plan-ipc.mjs): the board's run, told as it changes */
+  plan: {
+    state(): Promise<PlanRunState | null>;
+    start(opts: Record<string, unknown>): Promise<void>;
+    pause(): Promise<void>;
+    resume(): Promise<void>;
+    stop(): Promise<void>;
+    setParallel(n: number): Promise<void>;
+    setLimits(limits: PlanLimits): Promise<void>;
+    answer(task: string, ok: boolean, reason?: string): Promise<void>;
+    reclaim?(task: string): Promise<void>;
+    setMode?(opts: Record<string, unknown>): Promise<{ ok: boolean }>;
+    summary?(projectId: string): Promise<PlanSummary | null>;
+    askSeen?(ask: Record<string, unknown>): Promise<unknown>;
+    onState(listener: Listener<PlanRunState>): Stop;
+  };
   /* the composer's Skills button (src/skills-ipc.mjs) */
   skills: Record<string, (...args: never[]) => Promise<unknown>>;
   prefs: { get(): Promise<AppPrefs>; set(next: Partial<AppPrefs>): Promise<unknown>; onChange(listener: Listener<AppPrefs>): Stop };
@@ -603,6 +619,9 @@ async function withPicture(reference: Reference): Promise<Reference> {
 
 /* ── what an agent's command asks before it spends (Studio words it): the chat shows it above its composer ── */
 const asks = signal<HostAsk[]>([]);
+/* what has gone to the plan's runner already: `show` gives the whole list each time (the person's answer is the
+   runner's business, so an ask is forwarded once, while it waits) */
+const asksForwarded = new Set<string>();
 let answerAsk: (id: string, allow: boolean, feedback?: string) => void = () => {};
 
 /* ── Settings → Developer (kept by the app): Studio switches it, the chat shows each turn's log and changes by it ── */
@@ -689,6 +708,26 @@ const webAddress = (text: string): string | null => {
   const address = typedAddress(text, { search: () => '' });
   return address && /^https?:\/\//i.test(address) ? address : null;
 };
+
+/* ── the plan workbench's runner (src/plan-ipc.mjs): the board's run ──
+   The page's project is named by the app from the one shown here (`start`); the rest is as the bridge has it. One
+   object for both sides: Studio's host (`plan`) and the chat's (`openfilmDesktop.plan`, the mode switch's). When the
+   app cannot say (no runner yet, the channel gone), the page is told nothing runs. */
+const RUN_NOTHING: PlanRunState = { phase: 'idle', run: null, parallel: 2, maxTasks: 10, dryRunOnly: false };
+const planBridge: NonNullable<StudioHost['plan']> | null = native.plan ? {
+  state: () => native.plan.state().then((state) => state ?? RUN_NOTHING).catch(() => RUN_NOTHING),
+  start: (opts) => native.plan.start({ ...opts, project: chatProjectId() }),
+  pause: () => native.plan.pause(),
+  resume: () => native.plan.resume(),
+  stop: () => native.plan.stop(),
+  setParallel: (n) => native.plan.setParallel(n),
+  setLimits: (limits) => native.plan.setLimits(limits),
+  answer: (task, ok, reason) => native.plan.answer(task, ok, reason),
+  reclaim: (task) => native.plan.reclaim?.(task) ?? Promise.resolve(),
+  setMode: (opts) => native.plan.setMode?.(opts) ?? Promise.resolve({ ok: false }),
+  summary: (projectId) => native.plan.summary?.(projectId) ?? Promise.resolve(null),
+  onState: (listener) => native.plan.onState(listener),
+} : null;
 
 export const host: StudioHost = {
   version: 1,
@@ -817,7 +856,26 @@ export const host: StudioHost = {
   },
   agents: native.agents,
   connectors: native.connectors,
-  asks: { show: (list, answer) => { answerAsk = answer; asks.set(list); } },
+  asks: { show: (list, answer) => {
+    answerAsk = answer;
+    asks.set(list);
+    /* what an agent asked before spending, forwarded to the plan's runner: within a run's limits it answers for the
+       person (the ask's `kind` comes through with it; a notice is nobody's to answer).
+       The list comes whole each time: only what has not been forwarded goes. */
+    for (const ask of list) {
+      const kind = (ask as { kind?: string }).kind;
+      if (kind === 'balance') continue;
+      if (asksForwarded.has(ask.id)) continue;
+      asksForwarded.add(ask.id);
+      /* the runner says whether it took it (a run on, its project, a kind it counts): a no is offered again when the
+         list is shown once more, so an ask made before a run can still be answered by it */
+      void native.plan.askSeen?.({ id: ask.id, kind, projectId: chatProjectId(), title: ask.title, body: ask.body })
+        .then((taken) => { if (taken !== true) asksForwarded.delete(ask.id); })
+        .catch(() => {});
+    }
+    for (const id of [...asksForwarded]) if (!list.some((a) => a.id === id)) asksForwarded.delete(id);
+  } },
+  ...(planBridge ? { plan: planBridge } : {}),
   developer,
   notifications,
   ...(native.platform === 'darwin' ? { exportNotifications: notificationPreference('notifyExports') } : {}),
@@ -1144,6 +1202,8 @@ export const ready = hello.then((h) => {
   chat: native.chat,
   skills: native.skills,
   asks: { get: asks.get, onChange: asks.on, answer: (id: string, allow: boolean, feedback?: string) => answerAsk(id, allow, feedback) },
+  /* the plan workbench's runner (the mode switch's and the run bar's: lib/desktop-bridge.ts plan) */
+  plan: planBridge ?? undefined,
   developer,
 };
 

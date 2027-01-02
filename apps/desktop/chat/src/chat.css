@@ -755,6 +755,15 @@ html[data-focus-nav='tab'] :where(a, button, [role='button'], select, summary):f
   padding: 0 4px;
 }
 .openfilm-composer-foot > [data-composer-model] { display: flex; justify-content: flex-end; min-width: 0; margin-inline-start: auto; }
+/* A narrow column: the plan's switch and its menu keep their place at the left of the first row (they come before the
+   rest, and what does not fit goes to a row of its own), and the switch says it with its icons alone — the same trick
+   as [data-home-agent] above — so the model picker at the right keeps its room and nothing is squeezed upright. */
+@container composer-foot (max-width: 470px) {
+  .openfilm-composer-foot { flex-wrap: wrap; row-gap: 2px; }
+  [data-plan-mode], [data-plan-autonomy] { flex: 0 0 auto; order: -1; }
+  [data-plan-mode] [data-plan-mode-label] { font-size: 0; }
+  [data-plan-autonomy] { max-width: 118px; min-width: 0; }
+}
 
 /* The composer's buttons while one speaks (components/VoiceRow). The sound comes in at the right and goes out at the left. */
 .openfilm-voice-row {

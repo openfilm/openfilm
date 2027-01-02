@@ -26,7 +26,7 @@ import { AttachmentPreview, type AttachmentPreviewItem } from '@/components/Atta
 import { ModelPopover } from '@/components/ModelPopover';
 import { HeldAttachments } from './components/HeldAttachments';
 import { useOneLine } from './lib/use-one-line';
-import { AddMenu, ComposerAction } from '@/components/ComposerTools';
+import { AddMenu, ComposerAction, PlanModeSwitch, RunBar } from '@/components/ComposerTools';
 import { VoiceButton, voicePlaceholder } from '@/components/VoiceButton';
 import { VoiceRow } from '@/components/VoiceRow';
 import { AddSkillDialog, type PickedSkill } from '@/components/AddSkill';
@@ -2112,6 +2112,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
             <FolderOpen size={15} className="shrink-0" aria-hidden /><span className="truncate">{project.name}</span>
           </span>
         )}
+        {/* the plan's mode: quick edits, or goal mode (the agent reads the plan first); how far it goes without asking */}
+        <PlanModeSwitch />
         {!studioStart && <>
           {/* the Community is the sidebar's page, where what it has is found and looked after; here a film is made with
               what was added (skills and connectors from Add, at the start of the line) */}
@@ -2305,6 +2307,8 @@ function ChatPane({ project, banners, selection, assetsOpen, assetsOverlay, star
                   {drafts.failed ? <Notice tone="warn" onClose={drafts.dismiss}>{t('project.draftSaveFailed')}</Notice> : null}
                   {needsSourceSession && <Notice>{t('composer.localSourcesWait')}</Notice>}
                   {followUpError ? <Notice tone="error" onClose={() => setFollowUpError(null)}>{followUpError}</Notice> : null}
+                  {/* the plan's goal-mode capsule and run bar: above the composer, while the project has a plan */}
+                  <RunBar />
                   {editComposerCard}
                   {studioStart && <ProjectStarters compact assetsOpen={assetsOpen} />}
                 </div>

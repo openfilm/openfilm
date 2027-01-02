@@ -8,6 +8,12 @@ import { useT } from '@/i18n';
 import { Popover } from '@/components/Popover';
 import { Tooltip } from '@/components/Tooltip';
 
+/* the plan workbench in the chat (the plan plugin, the desktop's side), named here too so a composer that mounts the
+   plan's controls takes them from the same place as its other buttons: the mode switch under the words, the run bar
+   and the goal-mode capsule over the card. Both draw nothing where no project is open. */
+export { PlanModeSwitch } from './PlanModeSwitch';
+export { RunBar } from './RunBar';
+
 const FILES_KEY = /mac/i.test(navigator.platform) ? '⌘ U' : 'Ctrl+U';
 
 /** Whether the button is what one sees there: not hidden, nor under a page or a dialog shown over it. */
