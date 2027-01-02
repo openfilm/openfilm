@@ -2,8 +2,8 @@
 // separate project windows, and restarts, with an in-memory fallback when storage is unavailable.
 export type BannerPeriod = 'early' | 'open';
 
-const BANNER_KEY = 'ny27.banner.dismissed';
-const PREVIEW_BANNER_KEY = 'ny27.preview.banner.dismissed';
+const BANNER_STORAGE_NAME = 'ny27.banner.dismissed';
+const PREVIEW_BANNER_STORAGE_NAME = 'ny27.preview.banner.dismissed';
 
 type FallbackEntry = { period: BannerPeriod; baseline: BannerPeriod | null | undefined };
 
@@ -14,7 +14,7 @@ let watchingStorage = false;
 const isBannerPeriod = (value: unknown): value is BannerPeriod => value === 'early' || value === 'open';
 
 export function bannerDismissedKey(preview = false): string {
-  return preview ? PREVIEW_BANNER_KEY : BANNER_KEY;
+  return preview ? PREVIEW_BANNER_STORAGE_NAME : BANNER_STORAGE_NAME;
 }
 
 function readStored(key: string): BannerPeriod | null | undefined {
@@ -43,7 +43,7 @@ function onStorage(event: StorageEvent) {
     notify();
     return;
   }
-  if (event.key !== BANNER_KEY && event.key !== PREVIEW_BANNER_KEY) return;
+  if (event.key !== BANNER_STORAGE_NAME && event.key !== PREVIEW_BANNER_STORAGE_NAME) return;
   fallbackDismissed.delete(event.key);
   notify();
 }
