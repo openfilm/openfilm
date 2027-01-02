@@ -53,9 +53,14 @@ export interface FilmSound { clip: string; role?: 'music' | 'voice' | 'sfx' | 'f
 declare const measured: unique symbol;
 export interface MeasuredPages { readonly [measured]: true }
 export declare function measuredPages(film: FilmPage): Promise<MeasuredPages | null>;
+export interface LostWebGLEntry { clip: string | null; source: string | null; local: number | null; count: number; stillLost?: number }
+export interface LostWebGLRecord { t: number; sample: number; samples: number; lost: LostWebGLEntry[] }
+export declare function webglContextsOf(browser: Browser): number;
 export declare class FilmPage {
   readonly scale: number;
   readonly captureCanvas: boolean;
+  readonly maxGL: number;
+  lostGL: LostWebGLRecord[];
   static open(browser: Browser, origin: string, entry: string, opts?: { pageObserver?: () => void; scale?: number; size?: { w: number; h: number } | null; transparent?: boolean; black?: boolean; pictureOnly?: boolean; overlayFrom?: Page | null; pageFacts?: MeasuredPages | null; readyMs?: number; offline?: boolean; network?: PageNetwork; waitMs?: number; onVideoNotShown?: () => Promise<boolean> }): Promise<FilmPage>;
   page: Page;
   /** `unseen`: how a window of the app's own browser hands its pictures over (openfilm/kernel/macos-pages). */

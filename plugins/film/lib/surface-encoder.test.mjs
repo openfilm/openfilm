@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { checkSurface, checkedSurfaceHash } from './surface-check.mjs';
+import { PageFrameError } from './host.mjs';
 import { completeBackground, encodeSurface, mount, surfaceConfig, SurfaceError, surfaceKeys, surfaceMetadata } from './surface-encoder.mjs';
 import { backgroundLimit, backgroundTimes, fitsBackgroundCuts, preferSurface, surfaceCandidate, svgSurfaceCandidate, surfaceDevice } from './surface-video.mjs';
 import { render } from './render.mjs';
@@ -133,44 +134,56 @@ test('an unavailable default browser encoder can use a separate NVIDIA D3D12 wor
   assert.deepEqual(requested, Array(5).fill(config));
 });
 
+class BrowserBytes extends Uint8Array {
+  toBase64() { return Buffer.from(this).toString('base64'); }
+}
+
+function makeSurfaceMountEnv({ onDraw, VideoEncoder, windowExtras = {}, count = 1, keys = [0], d3d12 = false }) {
+  const style = () => ({ perspective: 'none', transform: 'none', backgroundImage: 'none', opacity: '1', filter: 'none', backgroundColor: '#000' });
+  const node = localName => ({ localName, dataset: {}, style: { cssText: '', setProperty() {}, getPropertyValue: () => '' },
+    children: [], firstChild: null, parentElement: null, parentNode: null, isConnected: true, setAttribute() {},
+    remove() {
+      if (!this.parentNode) return;
+      const list = this.parentNode.children, i = list.indexOf(this);
+      if (i >= 0) list.splice(i, 1);
+      this.parentNode.firstChild = list[0] ?? null;
+      this.parentElement = this.parentNode = null;
+    },
+    append(...els) {
+      for (const el of els) {
+        el.remove();
+        el.parentElement = el.parentNode = this;
+        this.children.push(el);
+      }
+      this.firstChild = this.children[0] ?? null;
+    },
+    moveBefore(el) { this.append(el); } });
+  const body = Object.assign(node('body'), { clientWidth: 640, clientHeight: 360 });
+  body.append(node('section'));
+  const canvas = Object.assign(node('canvas'), {
+    width: 0, height: 0,
+    getContext: () => ({ fillStyle: '', fillRect() {}, drawElementImage() { onDraw?.(); } }),
+    addEventListener(type, fn) { if (type === 'paint') this._onPaint = fn; },
+    requestPaint() { this._onPaint?.(); },
+  });
+  class FakeVideoFrame { constructor(_src, init) { this.timestamp = init?.timestamp ?? 0; } close() {} }
+  const window = { __filmEditor: { stage: { clips: () => [] } }, ...windowExtras };
+  return {
+    window, top: window, globalThis: window, devicePixelRatio: 1,
+    document: { body, createElement: tag => (tag === 'canvas' ? canvas : node(tag)) },
+    getComputedStyle: style,
+    HTMLCanvasElement: { prototype: { requestPaint() {} } },
+    CanvasRenderingContext2D: { prototype: { drawElementImage() {} } },
+    Uint8Array: BrowserBytes, VideoFrame: FakeVideoFrame, VideoEncoder,
+    setTimeout, clearTimeout, Error,
+    arg: { config: { width: 640, height: 360 }, count, keys, num: 30, den: 1, windows: [], d3d12 },
+  };
+}
+
 test('browser surface output validates limited-range Rec.709 metadata on default and D3D12 encoders', async () => {
   const valid = { fullRange: false, matrix: 'bt709', primaries: 'bt709', transfer: 'iec61966-2-1' };
   const config = colorSpace => ({ decoderConfig: { colorSpace } });
-  // Chromium has this method. The Node versions used to run the tests may lack it.
-  class BrowserBytes extends Uint8Array {
-    toBase64() { return Buffer.from(this).toString('base64'); }
-  }
   async function runMount(packets, d3d12 = false) {
-    const style = () => ({ perspective: 'none', transform: 'none', backgroundImage: 'none', opacity: '1', filter: 'none', backgroundColor: '#000' });
-    const node = localName => ({ localName, dataset: {}, style: { cssText: '', setProperty() {}, getPropertyValue: () => '' },
-      children: [], firstChild: null, parentElement: null, parentNode: null, isConnected: true,
-      setAttribute() {},
-      remove() {
-        if (!this.parentNode) return;
-        const list = this.parentNode.children, i = list.indexOf(this);
-        if (i >= 0) list.splice(i, 1);
-        this.parentNode.firstChild = list[0] ?? null;
-        this.parentElement = this.parentNode = null;
-      },
-      append(...els) {
-        for (const el of els) {
-          el.remove();
-          el.parentElement = el.parentNode = this;
-          this.children.push(el);
-        }
-        this.firstChild = this.children[0] ?? null;
-      },
-      moveBefore(el) { this.append(el); } });
-    const body = Object.assign(node('body'), { clientWidth: 640, clientHeight: 360 });
-    body.append(node('section'));
-    const canvas = Object.assign(node('canvas'), {
-      width: 0, height: 0,
-      getContext: () => ({ fillStyle: '', fillRect() {}, drawElementImage() {} }),
-      addEventListener(type, fn) { if (type === 'paint') this._onPaint = fn; },
-      requestPaint() { this._onPaint?.(); },
-    });
-    const document = { body, createElement: tag => (tag === 'canvas' ? canvas : node(tag)) };
-    class FakeVideoFrame { constructor(_src, init) { this.timestamp = init.timestamp; } close() {} }
     class FakeVideoEncoder {
       static async isConfigSupported(c) { return { supported: true, config: c }; }
       constructor(cb) { this.cb = cb; this.state = 'unconfigured'; this.encodeQueueSize = 0; this.index = 0; }
@@ -183,16 +196,8 @@ test('browser surface output validates limited-range Rec.709 metadata on default
       async flush() {}
       close() { this.state = 'closed'; }
     }
-    const window = { __filmEditor: { stage: { clips: () => [] } } };
-    const ctx = {
-      window, top: window, globalThis: window, devicePixelRatio: 1, document, getComputedStyle: style,
-      HTMLCanvasElement: { prototype: { requestPaint() {} } },
-      CanvasRenderingContext2D: { prototype: { drawElementImage() {} } },
-      Uint8Array: BrowserBytes, VideoFrame: FakeVideoFrame, VideoEncoder: FakeVideoEncoder,
-      setTimeout, clearTimeout, Error,
-      arg: { config: { width: 640, height: 360 }, count: packets.length, keys: [0, 1], num: 30, den: 1, windows: [], d3d12 },
-    };
-    const stage = await runInNewContext('(' + mount.toString() + ')(arg)', ctx);
+    const stage = await runInNewContext('(' + mount.toString() + ')(arg)',
+      makeSurfaceMountEnv({ VideoEncoder: FakeVideoEncoder, count: packets.length, keys: [0, 1], d3d12 }));
     try {
       const chunks = [];
       for (let i = 0; i <= packets.length; i++) chunks.push(Buffer.from(await stage.take(i), 'base64'));
@@ -221,6 +226,40 @@ test('browser surface output validates limited-range Rec.709 metadata on default
       }
     }
   }
+});
+
+test('surface take rejects lost visible WebGL state before drawing or encoding, and encodeSurface preserves PageFrameError (#1002)', async () => {
+  let drawn = 0, encoded = 0;
+  class FakeVideoEncoder {
+    static async isConfigSupported(c) { return { supported: true, config: c }; }
+    constructor() { this.state = 'unconfigured'; this.encodeQueueSize = 0; }
+    configure() { this.state = 'configured'; }
+    encode() { encoded++; }
+    async flush() {}
+    close() { this.state = 'closed'; }
+  }
+  const stage = await runInNewContext('(' + mount.toString() + ')(arg)', makeSurfaceMountEnv({
+    onDraw: () => { drawn++; },
+    VideoEncoder: FakeVideoEncoder,
+    windowExtras: { __filmGL: { visibleLost: async () => [{ clip: 's0', source: 's0.html', local: 0, count: 1, stillLost: 1 }] } },
+  }));
+  try {
+    await assert.rejects(() => stage.take(0), /Invalid surface WebGL state/);
+    assert.equal(drawn, 0);
+    assert.equal(encoded, 0);
+  } finally {
+    stage.close();
+  }
+
+  await assert.rejects(() => encodeSurface({
+    film: { page: { isClosed: () => false } },
+    file: join(tmpdir(), 'unused-surface-1002.mp4'),
+    a: 0, b: 1, rate: { num: 30, den: 1 }, config: { width: 640, height: 360 },
+    format: { video: ['-c:v', 'h264_nvenc'] }, signal: new AbortController().signal,
+    seek: async () => { throw new PageFrameError('clip "s0" lost a visible WebGL context'); },
+    referenceAt: async () => Buffer.alloc(0),
+    progress() {},
+  }), err => err instanceof PageFrameError && !(err instanceof SurfaceError));
 });
 
 test('the surface remux sets the exact AVC tick rate and preserves the encoder timing flags', () => {

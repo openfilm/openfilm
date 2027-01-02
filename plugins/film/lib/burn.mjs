@@ -90,6 +90,7 @@ window.film = {
   width: size.w, height: size.h,
   ready,
   async frame(t, how) {
+    if (!inner.__filmEditor) inner.__filmGL?.clearUnpainted?.(inner);
     inner.filmHost?.time?.(t, how?.sample);
     await inner.film.frame(t, how);
     inner.filmHost?.settle?.(t);
@@ -99,6 +100,9 @@ window.film = {
 };
 window.__filmCuts = () => inner?.__filmCuts?.() ?? null;
 window.__filmSounds = () => inner?.__filmSounds?.() ?? [];
+window.__filmCanRecoverGL = (t, lost) => inner?.__filmCanRecoverGL?.(t, lost) === true;
+window.__filmRecoverGL = (t) => inner?.__filmRecoverGL?.(t);
+window.__filmMarkCleanGL = (t) => inner?.__filmMarkCleanGL?.(t);
 </script></body></html>
 `);
   } catch (e) {

@@ -5,6 +5,7 @@ import { acquireNvencSlot, mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { ffmpeg, kill } from 'openfilm/kernel/media-tools';
 import { readAvcSps } from './avc-samples.mjs';
 import { encoderWait } from './encoder-wait.mjs';
+import { PageFrameError } from './host.mjs';
 import { ffmpegRate } from './rate.mjs';
 import { backgroundWindows, MIN_BACKGROUND_FRAMES } from './surface-video.mjs';
 import { createPacketReader } from './windows-pictures.mjs';
@@ -186,6 +187,7 @@ export async function mount({ config, count, keys, num, den, windows, reader, d3
             if (active.advance()) active = undefined;
           }
         }
+        if ((await window.__filmGL?.visibleLost?.(window, true))?.length) throw Error('Invalid surface WebGL state');
         ctx.drawElementImage(root, 0, 0);
         const i = sent++;
         const frame = new VideoFrame(canvas, { timestamp: tick(i), duration: tick(i + 1) - tick(i) });
@@ -375,6 +377,7 @@ async function encodePart({ film, file, a, b, rate, config, format, signal, time
   } catch (cause) {
     if (writer) { kill(writer.proc); await writer.done.catch(() => {}); }
     signal.throwIfAborted();
+    if (cause instanceof PageFrameError) throw cause;
     const reason = /^([Ii]nvalid surface|Unexpected surface|Incomplete surface|Surface image)/.test(cause?.message)
       ? cause.message : 'surface delivery failed';
     throw new SurfaceError(reason, { cause });

@@ -13,13 +13,16 @@
  * (apps/desktop/src/engine-match.test.mjs).
  */
 export const ENGINE_CHROMIUM = 156;
+/** Active WebGL contexts one renderer keeps before evicting the oldest (Chromium's default is 16). */
+export const WEBGL_CONTEXTS = 64;
 /**
  * Invalidate saved frames when their renderer changes. Windows version 6 cuts people out on the
  * graphics chip where the headless shell has its shader compiler (browser.mjs dawnSwitches).
  * Mac version 1 preserves the colour of H.264 with a BT.709 matrix and missing primaries and transfer tags.
  */
-export const HEADLESS_RASTER_VERSION = process.platform === 'darwin' ? 'darwin-raster-1'
-  : process.platform === 'win32' ? 'win32-raster-6' : '';
+export const HEADLESS_RASTER_VERSION = process.platform === 'darwin' ? 'darwin-raster-2'
+  : process.platform === 'win32' ? 'win32-raster-7'
+  : process.platform === 'linux' ? 'linux-raster-1' : '';
 
 /**
  * Chromium's features as one `--enable-features` value. Chromium keeps only the last `--enable-features` switch it is
@@ -52,6 +55,8 @@ export function engineSwitches(platform = process.platform) {
     ['enable-blink-features', 'CanvasDrawElement'],
     /* pages are rastered on the GPU wherever there is one that can */
     ['enable-gpu-rasterization'],
+    /* a film of several multi-canvas 3D scenes stays within one renderer's pool (16 by default) */
+    ['max-active-webgl-contexts', String(WEBGL_CONTEXTS)],
     ...(platform === 'darwin' ? [] : /** @type {[string][]} */ ([['disable-skia-graphite']])),
   ];
 }

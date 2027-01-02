@@ -8,7 +8,8 @@ import { get } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, observeCanvas, presentsVideo, serve, WINDOWS_WAYS } from './host.mjs';
+import { filmHtml } from './film-doc.mjs';
+import { drawingOf, drawsTiles, FilmPage, firstWay, GraphicsStuck, HOST_FLAG, launch, LINUX_WAYS, listenLocal, measuredPages, observeCanvas, PageFrameError, presentsVideo, serve, webglContextsOf, WINDOWS_WAYS } from './host.mjs';
 import { locate, open } from './shared.mjs';
 
 test('a render worker revalidates the D3D11 adapter and only shares a fresh successful Studio check', async () => {
@@ -726,12 +727,66 @@ test('a browser launch opened says how it draws: its backend, chip, raster and v
   try {
     const switches = drawingOf(browser);
     assert.ok(switches.includes('--enable-gpu-rasterization') || switches.includes('--disable-gpu-rasterization'), switches.join(' '));
+    assert.ok(switches.includes('--max-active-webgl-contexts=64'), switches.join(' '));
+    assert.equal(webglContextsOf(browser), 64);
     if (process.platform === 'darwin') assert.ok(switches.includes('--use-angle=metal') && switches.includes('--force_high_performance_gpu'), switches.join(' '));
     if (process.platform === 'win32') assert.ok(switches.includes('--disable-dawn-features=use_dxc'), switches.join(' '));
     assert.ok(switches.every((s) => !s.startsWith('--openfilm-browser=')), 'not its marker');
     assert.deepEqual(drawingOf(/** @type {any} */ ({})), [], 'none for a browser it did not open');
   } finally {
     await browser.close();
+  }
+});
+
+test('an explicit WebGL context limit overrides the default, malformed overrides are ignored, and FilmPage.gpu does not evict authored contexts', { timeout: 60_000 }, async () => {
+  const root = mkdtempSync(join(tmpdir(), 'of-webgl-cap-'));
+  writeFileSync(join(root, 'index.html'), `<!doctype html><style>body{margin:0;display:flex}canvas{width:40px;height:40px}</style><body><script>
+const gls = Array.from({ length: 8 }, () => {
+  const c = document.body.appendChild(document.createElement('canvas'));
+  c.width = 40; c.height = 40;
+  return c.getContext('webgl2', { preserveDrawingBuffer: true });
+});
+window.lostCount = () => gls.filter((g) => g.isContextLost()).length;
+window.film = { duration: 1, frame() { for (const g of gls) { g.clearColor(0, 1, 0, 1); g.clear(g.COLOR_BUFFER_BIT); } } };
+</script></body>`);
+  writeFileSync(join(root, 'unread.html'), `<!doctype html><body><script>
+window.seenInitSize = [window.innerWidth, window.innerHeight];
+window.film = { duration: 1, frame() {} };
+</script></body>`);
+  writeFileSync(join(root, 'film.html'), filmHtml({
+    stage: { w: 240, h: 320 },
+    tracks: [{ clips: [{ id: 'u', src: 'unread.html', time: [0, 1], size: { w: 320, h: 180 }, box: { x: 0, y: 0, w: 240, h: 135 } }] }],
+  }));
+  const site = await serve(root, { renderRanges: [] });
+  const browser = await launch({ args: ['--max-active-webgl-contexts=16', '--max-active-webgl-contexts=8', '--max-active-webgl-contexts=bad', '--max-active-webgl-contexts', '--max-active-webgl-contexts=4294967297'] });
+  const fallbackBrowser = await launch({ args: ['--max-active-webgl-contexts=0', '--max-active-webgl-contexts'] });
+  try {
+    assert.deepEqual(drawingOf(browser).filter((s) => s.startsWith('--max-active-webgl-contexts=')), ['--max-active-webgl-contexts=16', '--max-active-webgl-contexts=8']);
+    assert.equal(webglContextsOf(browser), 8);
+    assert.equal(webglContextsOf(fallbackBrowser), 64);
+    const film = await FilmPage.open(browser, site.url, 'index.html', { size: { w: 320, h: 40 } });
+    try {
+      assert.equal(film.maxGL, 8);
+      assert.match(await film.gpu(), /\S/);
+      assert.equal(await film.page.evaluate(() => window.lostCount()), 0, 'gpu() probed in its own tab without evicting the 8th context');
+      await film.seek(0.5);
+      assert.equal(film.lostGL.length, 0);
+    } finally {
+      await film.close();
+    }
+    const unreadFilm = await FilmPage.open(browser, site.url, 'film.html');
+    try {
+      await unreadFilm.seek(0.5);
+      const seen = await unreadFilm.page.evaluate(() => document.getElementById('u').contentWindow.seenInitSize);
+      assert.deepEqual(seen, [320, 180], 'unread clip initializes at its authored clip size before placement');
+    } finally {
+      await unreadFilm.close();
+    }
+  } finally {
+    await fallbackBrowser.close();
+    await browser.close();
+    await site.close();
+    rmSync(root, { recursive: true, force: true });
   }
 });
 
@@ -966,7 +1021,7 @@ window.film = {
 
 /** A FilmPage whose CDP session fails `fails` times with `error`, then gives a picture. */
 const flakyCapture = (fails, error) => {
-  const page = Object.create(FilmPage.prototype);
+  const page = new FilmPage();
   page.meta = { width: 4, height: 2 };
   page.scale = 1;
   page.asked = 0;
