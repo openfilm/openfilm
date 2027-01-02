@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { filmHtml } from '../lib/film-doc.mjs';
 import { clipsNote, cueCss, cuePlain, madeOfSpeech, readVtt, speechClips, speechNote } from '../lib/captions.mjs';
-import { captionTrackRoutes, subtitleStyleVtt, subtitlesVtt } from './caption-tracks.mjs';
+import { captionTrackRoutes, importedVtt, subtitleStyleVtt, subtitlesVtt } from './caption-tracks.mjs';
 import { FILM_SUBTITLE_DEFAULT, FILM_SUBTITLE_LOOKS } from './film-subtitle.mjs';
 import { addLinkedPlaces, changeMediaReferences } from 'openfilm/kernel/media-links';
 import { HttpError, json } from 'openfilm/kernel/server/http';
@@ -164,6 +164,31 @@ test('a new caption track\'s file: none, a WebVTT file as it is, an SRT file\'s 
     assert.equal(readFileSync(join(root, 'captions', 'film.vtt'), 'utf8'), srt.text);
     assert.equal((await call({ text: 'not captions' })).status, 400);
   } finally { close(); }
+});
+
+test('an SRT file keeps every caption and all its words, loosely written as it may be', () => {
+  /** @param {...string} lines */
+  const read = (...lines) => readVtt(importedVtt(lines.join('\n')) ?? '').cues.map((c) => [c.start, c.end, cuePlain(c.text)]);
+  const one = '00:00:01,000 --> 00:00:02,000', two = '00:00:03,000 --> 00:00:04,000';
+  assert.deepEqual(read('1', one, 'Hello', '', 'there', '', '2', two, '', 'Two'), [[1, 2, 'Hello\nthere'], [3, 4, 'Two']], 'a blank line among the words, or before them');
+  assert.deepEqual(read('1', one, 'Hello', '2', two, 'Two', '1984'), [[1, 2, 'Hello'], [3, 4, 'Two\n1984']], 'no blank line before the next caption');
+  assert.deepEqual(read('1', '', one, '', 'Hello', '', '', '2', '', two, '', 'Two', ''), [[1, 2, 'Hello'], [3, 4, 'Two']], 'a blank line after every line');
+  assert.deepEqual(read(one, '1984', '', two, '12:30 --> 13:00'), [[1, 2, '1984'], [3, 4, '12:30 --> 13:00']], 'no numbers, and words that look like one or like times');
+  assert.deepEqual(read('1', '00:00:07, 587 --> 00:00:10, 842', 'Hello', '', '2', '0:0:11,5 --> 0:0:12', 'Two'), [[7.587, 10.842, 'Hello'], [11.5, 12, 'Two']], 'times with a space or one digit');
+  assert.deepEqual(read('1', one, '<i>An <h2></i>, then <<Hello>> and 1 < 2', '', '2', two, '<font color="#ffff00">Two</font>'), [[1, 2, 'An <h2>, then <<Hello>> and 1 < 2'], [3, 4, 'Two']], 'a < that begins no tag');
+  assert.deepEqual(read('1', one, 'Hello', '', 'WEBVTT', 'X-TIMESTAMP-MAP=MPEGTS:181083,LOCAL:00:00:00.000', '', '2', '00:00:03,000', 'Lost', '', '3', two, 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'what is not its words stays out');
+  assert.deepEqual(read('intro', '00:01.000 --> 00:02.000', '<v Anna>Hello', '', '00:03.000 --> 00:04.000', 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'WebVTT without its first line');
+  assert.deepEqual(read(one, 'Hello', '', 'there', two, 'Hi'), [[1, 2, 'Hello\nthere'], [3, 4, 'Hi']], 'words after a blank line, right over the next times');
+  assert.deepEqual(read('1', one, 'Hello', '', 'there', two, 'Hi'), [[1, 2, 'Hello\nthere'], [3, 4, 'Hi']], 'the same in a file with numbers, one of them missing');
+  assert.deepEqual(read(one, 'Hello', '', '1984', two, 'Hi'), [[1, 2, 'Hello\n1984'], [3, 4, 'Hi']], 'a number that is not the next one in a file without them');
+  assert.deepEqual(read(one, 'Hello', '', '2', two, 'Hi'), [[1, 2, 'Hello'], [3, 4, 'Hi']], 'only the first number missing');
+  const three = '00:00:05,000 --> 00:00:06,000', four = '00:00:07,000 --> 00:00:08,000';
+  assert.deepEqual(read(one, 'Hi', '', '149', two, 'There', '', '150', three, 'End'), [[1, 2, 'Hi'], [3, 4, 'There'], [5, 6, 'End']], 'the same in a part of a longer file');
+  assert.deepEqual(read(one, 'Hi', '', '149', two, 'There', '', '1984', three, 'Two', '', '151', four, 'End'), [[1, 2, 'Hi'], [3, 4, 'There\n1984'], [5, 6, 'Two'], [7, 8, 'End']], 'a number among them that is no caption\'s');
+  assert.deepEqual(read(one, 'Hi', '', '149', '00:00:03,000', 'Lost', '', '150', three, 'End'), [[1, 2, 'Hi'], [5, 6, 'End']], 'times among them that cannot be read');
+  assert.deepEqual(read(one, 'Hi', '', '1', two, 'There', '', '1', three, 'End'), [[1, 2, 'Hi'], [3, 4, 'There'], [5, 6, 'End']], 'the same number over every caption');
+  assert.deepEqual(read('1', one, 'Hello', '', '1984'), [[1, 2, 'Hello\n1984']], 'a number at the end of the file');
+  assert.deepEqual(read('intro', '00:01.000 --> 00:02.000', 'Hello', '', 'outro', '00:03.000 --> 00:04.000', 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'captions with names');
 });
 
 test('the captions of what is said: put on top once something is said, written again after a cut while no one changed them, moved with it once changed by hand', async () => {
