@@ -1,0 +1,50 @@
+name: Build the color ledger
+on:
+  workflow_call:
+    inputs:
+      revision:
+        required: true
+        type: string
+      target:
+        required: true
+        type: string
+    outputs:
+      sha256:
+        value: ${{ jobs.ledger.outputs.sha256 }}
+permissions:
+  contents: read
+jobs:
+  ledger:
+    runs-on: ${{ inputs.target == 'win32-x64' && 'windows-latest' || 'macos-15' }}
+    timeout-minutes: 15
+    outputs:
+      sha256: ${{ steps.compile.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: compile
+        shell: bash
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          test "$(node -p "process.platform + '-' + process.arch")" = "$TARGET"
+          cargo test --locked --manifest-path crates/openfilm-color-ledger/Cargo.toml
+          node packages/openfilm/scripts/build-color-ledger.mjs
+          node --input-type=module <<'NODE' >> "$GITHUB_OUTPUT"
+          import { createHash } from 'node:crypto';
+          import { readFileSync } from 'node:fs';
+          import { resolveLedgerBinary } from './packages/openfilm/src/color-ledger-invoke.mjs';
+          console.log('sha256=' + createHash('sha256').update(readFileSync(resolveLedgerBinary())).digest('hex'));
+          NODE
+      - uses: actions/upload-artifact@v4
+        with:
+          name: color-ledger-${{ inputs.target }}
+          path: packages/openfilm/bin/color-ledger/${{ inputs.target }}/openfilm-color-ledger*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14

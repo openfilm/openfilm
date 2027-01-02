@@ -9,7 +9,8 @@ Use the version of Node bundled with the desktop app (see `NODE_VERSION` in
 `apps/desktop/scripts/bundled-node.mjs`) for the full suite. The desktop proxy tests need
 `http.setGlobalProxyFromEnv`. Node 22.18 or later works for Studio and the quick checks.
 You also need pnpm 9 (`corepack enable` gives you the version this repository names in package.json),
-ffmpeg on the PATH, and git.
+ffmpeg on the PATH, git and a stable Rust toolchain with Cargo. Studio's build compiles the color ledger from
+`crates/openfilm-color-ledger`. To rebuild just that helper, run `pnpm --filter openfilm build:color-ledger`.
 
 ```sh
 git clone https://github.com/openfilm/openfilm && cd openfilm
@@ -155,7 +156,10 @@ All the packages share one version, and a maintainer releases it from their own 
 1. A release pull request runs `pnpm changeset version` (with `GITHUB_TOKEN` set, for the changelog's links), which
    bumps the packages and writes the changelogs, and gives the version its entry in
    `packages/openfilm/studio/ui/src/lib/whats-new.ts`. It is merged once `pnpm check:local` passes.
-2. `pnpm changeset publish` publishes `openfilm` to npm from that commit, with two-factor authentication.
+2. Build the color ledger from that commit on Apple silicon, Linux x64 and Windows x64 with
+   `node packages/openfilm/scripts/build-color-ledger.mjs`. Collect the three target folders under
+   `packages/openfilm/bin/color-ledger/` in the publishing checkout. `pnpm changeset publish` checks the
+   packed helpers and publishes `openfilm` to npm with two-factor authentication.
 3. The desktop app is built on an Apple silicon Mac with `pnpm --filter @openfilm/desktop release --official` (signed
    and notarized), adding `--platform=win --arch=x64` for Windows and `--platform=linux --arch=x64` for Linux (`.deb`
    and AppImage). There is no Intel Mac build since 0.5.7: openfilm.dev keeps Intel Macs on 0.5.6.

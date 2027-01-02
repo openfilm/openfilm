@@ -34,7 +34,7 @@ import { isImportedLut, roleOf } from './chain.mjs';
 import { parseColorTransform } from './ctf.mjs';
 import { isOff, newCtf } from './edit.mjs';
 import { compile } from './ops.mjs';
-import { intoWorking, leftOut, outOfWorking } from './page-grade.mjs';
+import { intoWorking, leftOut, outOfWorking, PICTURE_CCT_RANGE, stillHasHsl } from './page-grade.mjs';
 
 /* whether a layer is put out: a page that draws its finish asks this module, not the one that edits its file */
 export { isOff };
@@ -55,10 +55,11 @@ export const COLOR_PARTS = /** @type {Readonly<Record<string, number>>} */ (Obje
   filter: 1,
   lut: 1,
 }));
-/** The numbers of layer `layer` among all that move, by the names of its parts. @param {ColorNow} now @param {number} layer @returns {ColorNow} */
+/** The numbers of layer `layer` among all that move, by the names of its parts. @param {ColorNow} now @param {number | boolean} layer @returns {ColorNow} */
 function ofLayer(now, layer) {
-  if (layer === 1) return now;
-  const its = `-${layer}`;
+  const n = typeof layer === 'number' ? layer : 1;
+  if (n === 1) return now;
+  const its = `-${n}`;
   return Object.fromEntries(Object.entries(now).flatMap(([name, v]) => (name.endsWith(its) ? [[name.slice(0, -its.length), v]] : [])));
 }
 /** A part of one of the colors: which, and its slider. @param {string} part */
@@ -134,7 +135,7 @@ function softened(op, k) {
 /**
  * The files `files` (movingChain's `then`, each with its text; an own layer that is not there yet: null; `own`, its number) as they are
  * when the color's numbers say `now`: each one's operations.
- * @param {readonly { name: string, url?: string, own?: number, text: string | null }[]} files @param {ColorNow} now @returns {GradeStep[]}
+ * @param {readonly { name: string, url?: string, own?: number | boolean, text: string | null }[]} files @param {ColorNow} now @returns {GradeStep[]}
  */
 export function gradeAt(files, now) {
   return files.map(({ name, url, own, text }) => {
@@ -164,10 +165,11 @@ const clamp01 = (/** @type {number} */ v) => (v > 0 ? (v < 1 ? v : 1) : 0);
  * A grade some numbers of which move, to be baked at any of its moments: a table of `size`³ points, red fastest, as
  * ops.mjs bakes one. What the picture goes through before anything moves is worked out once. `picture`: a still's (what
  * the screen shows already, page-grade.mjs: no input and output, its layers reached by the sRGB curve).
- * @param {readonly { name: string, url?: string, own?: number, text: string | null }[]} files
- * @param {{ size?: number, picture?: boolean }} [how]
+ * @param {readonly { name: string, url?: string, own?: number | boolean, placed?: unknown, text: string | null }[]} files
+ * @param {{ size?: number, picture?: boolean, hsl?: boolean }} [how]
  */
-export function movingGrade(files, { size = 33, picture = false } = {}) {
+export function movingGrade(files, { size = 33, picture = false, hsl } = {}) {
+  const cct = picture && !files.some((f) => f.placed != null) && (hsl ?? stillHasHsl(files));
   const used = picture ? files.filter((f) => !leftOut(f.name)) : [...files];
   const moves = (/** @type {typeof files[number]} */ f, /** @type {ColorNow} */ now) => Boolean(f.own || (now.filter && filterOfUrl(f.name)) || (now.lut && f.url && isImportedLut(f.url)));
   /** The picture's points after `count` of the files, which do not move. @type {{ count: number, at: Float64Array, working: boolean } | null} */
@@ -193,27 +195,31 @@ export function movingGrade(files, { size = 33, picture = false } = {}) {
     return inside;
   };
   const grid = () => {
+    const [lo, hi] = cct ? PICTURE_CCT_RANGE : [0, 1];
+    const axis = Array.from({ length: size }, (_, i) => lo + (hi - lo) * i / (size - 1));
     const at = new Float64Array(size ** 3 * 3);
     let k = 0;
-    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) { at[k++] = r / (size - 1); at[k++] = g / (size - 1); at[k++] = b / (size - 1); }
+    for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) { at[k++] = axis[r]; at[k++] = axis[g]; at[k++] = axis[b]; }
     return at;
   };
   return {
     size,
+    ...(cct ? { domain: 'cct', range: [...PICTURE_CCT_RANGE] } : {}),
     /** @param {ColorNow} now @returns {Float32Array<ArrayBuffer>} */
     at(now) {
       const first = used.findIndex((f) => moves(f, now)), count = first < 0 ? used.length : first;
       if (start?.count !== count) {
         const at = grid();
-        start = { count, at, working: run(at, gradeAt(used.slice(0, count), {}), false) };
+        start = { count, at, working: run(at, gradeAt(used.slice(0, count), {}), cct) };
       }
       const at = Float64Array.from(start.at);
       const inside = run(at, gradeAt(used.slice(count), now), start.working);
       const v = new Float64Array(3), data = new Float32Array(at.length);
       for (let n = 0; n < at.length; n += 3) {
         v[0] = at[n]; v[1] = at[n + 1]; v[2] = at[n + 2];
-        if (inside) outOfWorking(v);
-        for (let c = 0; c < 3; c++) data[n + c] = picture ? clamp01(v[c]) : v[c];
+        if (inside && !cct) outOfWorking(v);
+        if (!inside && cct) intoWorking(v[0], v[1], v[2], v);
+        for (let c = 0; c < 3; c++) data[n + c] = picture && !cct ? clamp01(v[c]) : v[c];
       }
       return data;
     },

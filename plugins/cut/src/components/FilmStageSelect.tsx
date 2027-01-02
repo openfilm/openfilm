@@ -1373,6 +1373,8 @@ function FilmStageSelectImpl({
       if (previewRef.current?.frame?.()?.closest('[inert]')) return;
       /* keys pressed in an app's own panel are the app's (typing-target.ts) */
       if (inHostPanel(e.target)) return;
+      // The focused curve handles its point keys after this capture listener, including Escape and Delete.
+      if ((e.target as Element | null)?.closest?.('[data-curve-precision]')) return;
       /* that Esc is the drag's alone: what is in hand stays */
       if (e.key === 'Escape' && giveUpRef.current?.()) {
         e.preventDefault?.();
@@ -1402,7 +1404,8 @@ function FilmStageSelectImpl({
         } else if (e.key.startsWith('Arrow')) e.preventDefault();
         return;
       }
-      /* the arrows alone are the playhead's (nudgeKey); what was just moved is written first, where the playhead is still */
+      /* Arrows step the playhead (0.6.1); while multi-point metering is on, never nudge layers. */
+      if (e.key.startsWith('Arrow') && document.querySelector('[data-meter-toggle][aria-pressed="true"]')) return;
       if (e.key.startsWith('Arrow') && !nudgeKey(e)) { flushPendingRef.current(); return; }
       if (e.key.startsWith('Arrow') && (!arrowsMoveRef.current || inspectorKey(e.target))) return;
       if (e.key.startsWith('Arrow') && multiRef.current && onTransformLayers && !multiRef.current.some((it) => lockedClip(it.element.clipLoc))) {
@@ -1497,6 +1500,8 @@ function FilmStageSelectImpl({
       /* a panel open over the inspector (the color picker, the font list, a menu) closes on its own Esc: the
          selection stays */
       if (document.querySelector('[data-popover-panel], [role="menu"], [role="listbox"], [role="dialog"]')) return;
+      // The active color tool handles this Escape in capture, independently of listener order.
+      if (document.querySelector('[data-wb-overlay], [data-exposure-overlay], [data-meter-toggle][aria-pressed="true"]')) return;
       /* a layer gone into in a thing of the library: Esc goes back out, its whole clip in hand */
       const inLayer = pickedRef.current?.layer;
       const outer = inLayer && isWholeClipId(inLayer.clip) ? clipLocOf(docRef.current, inLayer.clip) : undefined;
@@ -1522,7 +1527,8 @@ function FilmStageSelectImpl({
       const el = e.target as HTMLElement | null;
       if (
         inHostPanel(el)
-        || el?.closest('[data-film-select], [data-work-mode]')
+        || el?.closest('[data-film-select], [data-work-mode], [data-color-compare-control], [data-wb-overlay], [data-meter-overlay], [data-selective-paste-backdrop]')
+        || (el?.closest('[data-project-player]') && document.querySelector('[data-wb-overlay], [data-exposure-overlay], [data-meter-toggle][aria-pressed="true"]'))
         || el?.closest('[role="menu"]')
         || el?.closest('[data-film-inspector]')
         || el?.closest('[role="separator"]')

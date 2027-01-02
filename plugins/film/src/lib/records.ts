@@ -4,6 +4,7 @@
  * it), its editor settings, and the ops a change of it is written as (`Op`, as plugins/film/server/ops.mjs applies
  * them). Types alone.
  */
+import type { ColorLayer } from '../../lib/film-doc.mjs';
 import type { ProjectRead } from 'openfilm/studio';
 
 export type Clip = { src: string; id: string; at?: number; time?: [number] | [number, number]; disabled?: true; reverse?: true;
@@ -22,7 +23,7 @@ export type Clip = { src: string; id: string; at?: number; time?: [number] | [nu
 export type TrackCaptions = { src: string; kind: 'captions' | 'subtitles'; srclang?: string; label?: string };
 export type Track = { clips: Clip[]; locked?: boolean; hidden?: boolean; muted?: boolean; attrs?: Record<string, string>; captions?: TrackCaptions };
 /** `keyframes`: the film's @keyframes by name (its clips' own, Studio's: plugins/film/lib/clip-motion.mjs). */
-export type Film = { stage?: { w: number; h: number }; tracks: Track[]; keyframes?: Record<string, string> };
+export type Film = { colorLayers?: ColorLayer[]; stage?: { w: number; h: number }; tracks: Track[]; keyframes?: Record<string, string> };
 /** `value`: film.html as read, every clip named (a clip with no id takes its file's name, as the server and preview do). */
 /** `filmMissing`: the folder is there but film.html is not (read as an empty film; see FolderEvent `film-missing`). */
 /** `outer`: a compound clip's film or a cover is in that project (plugins/film/server/parts.mjs, covers.mjs), `folder` its own folder's name, `kind` which. */
@@ -49,6 +50,7 @@ export type Op =
   | { op: 'captions'; at: number; captions: { src: string; kind?: 'captions' | 'subtitles'; srclang?: string; label?: string } }
   | { op: 'uncaptions'; src: string }
   | { op: 'props'; edits: PropEdit[] }
+  | { op: 'color-layer'; id: string; from: ColorLayer | null; to: ColorLayer | null; index?: number }
   | { op: 'stage'; w: number; h: number }
   | { op: 'fields'; clip: string; fields: Record<string, unknown> }
   | { op: 'keyframes'; set: Record<string, string | null> };

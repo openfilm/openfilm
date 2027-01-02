@@ -4,7 +4,8 @@
  * (which shows the change at once, before the server has written it) apply, so the two never disagree. Pure: no file,
  * no clock, nothing but the film's value.
  */
-import { FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, dissolveClocks, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
+import { alike } from '../lib/film-diff.mjs';
+import { validColorLayers, FILM_FILE, VOLUME_EASES, VOLUME_KEYS_MAX, audioRepairOf, checkAudio, clipFade, clipIdFor, clipKind, clipSpeed, clipVolumeKeys, dissolveClocks, isAudioRepair, kindOf, tidyAudio, volumeKeysWithin } from '../lib/film-doc.mjs';
 import { KEYED_PROPS, animationsOf, motionName, readMotion, shiftMotion, withAnimations, writeMotion } from '../lib/clip-motion.mjs';
 import { plainTrack } from './track-layout.mjs';
 import { COMPOUND_PEERS, compoundFolder } from './compound.mjs';
@@ -12,7 +13,8 @@ import { COMPOUND_PEERS, compoundFolder } from './compound.mjs';
 /** @typedef {{ src: string, id: string, attrs?: Record<string, string>, [field: string]: unknown }} Clip */
 /** @typedef {{ src: string, kind?: 'captions' | 'subtitles', srclang?: string, label?: string }} TrackCaptions */
 /** @typedef {{ clips: Clip[], locked?: boolean, hidden?: boolean, muted?: boolean, attrs?: Record<string, string>, captions?: TrackCaptions }} Track */
-/** @typedef {{ stage?: { w: number, h: number }, tracks: Track[], keyframes?: Record<string, string> }} FilmValue */
+/** @typedef {import('../lib/film-doc.mjs').ColorLayer} ColorLayer */
+/** @typedef {{ colorLayers?: ColorLayer[], stage?: { w: number, h: number }, tracks: Track[], keyframes?: Record<string, string> }} FilmValue */
 /**
  * @typedef {(
  *   | { op: 'set', clip: string, field: string, value?: unknown }
@@ -22,6 +24,7 @@ import { COMPOUND_PEERS, compoundFolder } from './compound.mjs';
  *   | { op: 'split', clip: string, at: number, time: [number, number], restTime: [number, number], restId?: string }
  *   | { op: 'split', clip: string, left: Record<string, PropValue>, right: Record<string, PropValue>, rightId?: string, frameCut?: number }
  *   | { op: 'props', edits: PropEdit[] }
+ *   | { op: 'color-layer', id: string, from: ColorLayer | null, to: ColorLayer | null, index?: number }
  *   | { op: 'stage', w: number, h: number }
  *   | { op: 'fields', clip: string, fields: Record<string, unknown> }
  *   | { op: 'track', track: number, field: 'locked' | 'hidden' | 'muted', value: boolean }
@@ -300,6 +303,21 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
         value.keyframes = kf;
         break;
       }
+      case 'color-layer': {
+        const layers = [...(value.colorLayers ?? [])];
+        const at = layers.findIndex((layer) => layer.id === op.id);
+        if (!alike(layers[at] ?? null, op.from)) throw new EditError('the color layer changed meanwhile', 'conflict');
+        if (op.to === null) {
+          if (at < 0) throw new EditError('no such color layer', 'invalid');
+          layers.splice(at, 1);
+        } else {
+          if (!op.to || op.to.id !== op.id || !validColorLayers([op.to])) throw new EditError('invalid color layer', 'invalid');
+          if (at >= 0) layers[at] = structuredClone(op.to);
+          else layers.splice(op.index ?? layers.length, 0, structuredClone(op.to));
+        }
+        if (layers.length) value.colorLayers = layers; else delete value.colorLayers;
+        break;
+      }
       case 'stage': {
         /* the canvas's size (a new film's shape, picked before anything is placed on it): a side up to 16384, for a wall
            of screens (10800 × 1080), and no more pixels than an 8192 square's (the editor's lib/canvas-fit.ts) */
@@ -314,7 +332,7 @@ export function applyOps(value, ops, { keepEmpty = false } = {}) {
     }
   }
   /* Organizing tracks keeps every clip's fields and any tracks outside the rearranged runs. */
-  if (ops.every((op) => op.op === 'track-layout')) return value;
+  if (ops.every((op) => op.op === 'track-layout' || op.op === 'color-layer')) return value;
   /* After the whole edit, so every operation in it names tracks as the ones before it left them. */
   if (!keepEmpty) dropEmptyTracks(value);
   /* A repair belongs to just one recording and stream. Replacing either drops the old binding. */

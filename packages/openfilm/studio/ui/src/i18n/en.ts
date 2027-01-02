@@ -2512,6 +2512,11 @@ export const en = {
       part: {"recycle": "Recycle bin", "library": "Downloaded models and voices", "cache": "Examples and pictures cache", "skills": "Skills catalogue", "drafts": "Community drafts", "logs": "Logs", "other": "Settings and account"},
       partNote: {"recycle": "{count} deleted projects, to restore or delete for good", "library": "Local models, voice samples and the Community's catalogue", "cache": "Example films and pictures you viewed, and old downloads no longer used", "skills": "The skills catalogue and the skills installed", "drafts": "Community drafts not yet published", "logs": "For finding out what went wrong", "other": "Settings, keys, the account"},
     },
+    colorFilter: {
+      group: "AI colour history",
+      notifyReply: "Tell the AI at once when an AI filter is deleted",
+      notifyReplyHint: "Off by default: a deletion is told to the AI in your next message or at its next tool result. On: if this project has an active conversation within the last 15 minutes and no reply is in progress, the AI is told right away and replies briefly (deletions in quick succession are combined into one notice).",
+    },
     playback: {
       group: "Playback",
       proxies: "Proxies for heavy footage",

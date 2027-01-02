@@ -41,7 +41,7 @@
  * release pipeline.
  */
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { accessSync, constants, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createHash } from 'node:crypto';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -141,6 +141,13 @@ run(process.execPath, [vite, 'build', '--config', 'studio/ui/vite.config.ts', '-
 if (official) checkFestivalPages({ Studio: editorDist, 'The desktop window': join(stage, 'shell/dist') }, pkg.version);
 
 /* 2. the stage */
+// Desktop packs with --ignore-scripts. NSIS runs on macOS with a Windows helper from the same revision.
+const platform = win ? 'win32' : linux ? 'linux' : 'darwin';
+const ledger = `bin/color-ledger/${platform}-${arch}/openfilm-color-ledger${win ? '.exe' : ''}`;
+if (platform === process.platform && arch === process.arch) {
+  run(process.execPath, [join(protocol, 'scripts/build-color-ledger.mjs')], { cwd: protocol });
+}
+if (!existsSync(join(protocol, ledger))) throw new Error(`Missing target color ledger: ${ledger}`);
 cpSync(join(desktop, 'src'), join(stage, 'src'), { recursive: true, filter: (from) => !from.endsWith('.test.mjs') });
 if (linux) cpSync(join(desktop, 'build/icon.png'), join(stage, 'build/icon.png'));
 /* the mark OpenFilm shows in the notification area (main.mjs showTray): Windows' own icon of OpenFilm.exe, as Electron
@@ -155,7 +162,10 @@ try {
   const [listing] = JSON.parse(packageManager('npm', ['pack', '--dry-run', '--ignore-scripts', '--json'], {
     cwd: protocol, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
   }));
-  copyPackageInputs(protocol, packageRoot, listing.files);
+  copyPackageInputs(protocol, packageRoot, listing.files.filter(({ path }) => {
+    const name = path.replaceAll('\\', '/');
+    return !name.startsWith('bin/color-ledger/') || name === ledger;
+  }));
 } finally {
   run(process.execPath, [join(protocol, 'scripts/bundle-plugins.mjs'), '--clean'], { cwd: protocol });
 }
@@ -185,6 +195,9 @@ const offLock = versionsOffLock(lockedTree, join(stage, 'node_modules'));
 if (offLock.length) {
   throw new Error(`The installer's packages are not the lockfile's:\n${offLock.map((p) => `  ${p.name} ${p.version} (locked: ${p.locked.join(', ')})`).join('\n')}`);
 }
+const installedLedger = join(stage, 'node_modules/openfilm', ledger);
+if (!readFileSync(installedLedger).equals(readFileSync(join(protocol, ledger)))) throw new Error(`Incorrect color ledger: ${ledger}`);
+if (!win) accessSync(installedLedger, constants.X_OK);
 /* the build's product file */
 if (festival2027) {
   product.desktop = { ...product.desktop, festival2027: true };
@@ -198,7 +211,6 @@ if (official) checkFestivalPages({ Studio: join(stage, 'node_modules/openfilm/st
 /* 2b. ffmpeg, the headless browser, Node and macOS helpers for the target platform and chip */
 const runtime = join(work, 'runtime');
 const { ffmpegDownloadable, fetchFfmpeg } = await import(pathToFileURL(join(desktop, 'src/ffmpeg-runtime.mjs')).href);
-const platform = win ? 'win32' : linux ? 'linux' : 'darwin';
 if (ffmpegDownloadable(platform, arch)) await fetchFfmpeg(join(runtime, 'ffmpeg'), { platform, arch, license: true });
 else console.warn(`No ffmpeg build for ${platform}-${arch}: this app downloads none either; people install their own.`);
 const playwrightPlatform = win

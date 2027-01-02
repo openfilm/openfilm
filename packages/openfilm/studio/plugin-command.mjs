@@ -6,6 +6,7 @@
  * how `openfilm` is typed). A plugin's own code imports Node, its own files and `openfilm/…` by name, nothing of the
  * package by its path (scripts/plugin-boundary.test.mjs holds OpenFilm's own to it).
  *
+ *   running()                  this home's Studio if already running, else null
  *   ensureStudio(say)          the Studio running, started when none is: `{ origin, key }`
  *   openInStudio(folder, o)    a project shown in Studio (started when none runs), as an agent's work opens it
  *   post(run, path, payload)   POST to it with its key (a plugin's routes are `/api/plugins/<id>/…`), waiting as long as
@@ -24,7 +25,7 @@
  */
 import { fileURLToPath } from 'node:url';
 
-export { agentWho, ensureStudio, getMedia, keptNote, openInStudio, post } from './client.mjs';
+export { agentName, agentWho, ensureStudio, getMedia, keptNote, openInStudio, post, running } from './client.mjs';
 export { UsageError } from '../src/usage-error.mjs';
 export { ffmpeg, kill } from '../src/media-tools.mjs';
 export { projectAround } from '../src/project-folder.mjs';

@@ -89,8 +89,11 @@ export function pageSource({ editorOrigin, policy }) {
            when the part is in it (proxies.mjs partsProxy) */
         const time = query?.get('of-time')?.split(',').map(Number);
         const lookup = query?.has('of-scrub') ? dragProxy : partsProxy;
-        const parts = proxies.on && time?.length === 2 && time.every(Number.isFinite) ? lookup(root, rel, proxies.height, time[0], time[1]) : null;
-        const copy = parts ?? (proxies.on || undecodable(root, rel) ? readyProxy(root, rel, proxies.height) : null) ?? readyPreviewMatrix(source, root) ?? madeCopy(source, root, { recheck: true });
+        /* `of-live-src`: an editor's paused live-LUT preview asks for its source itself, not a proxy of it, so the same
+           frame drawn through a live LUT is decoded from the same picture in every session (proxies can finish later) */
+        const liveSrc = query?.has('of-live-src');
+        const parts = !liveSrc && proxies.on && time?.length === 2 && time.every(Number.isFinite) ? lookup(root, rel, proxies.height, time[0], time[1]) : null;
+        const copy = parts ?? (!liveSrc && (proxies.on || undecodable(root, rel)) ? readyProxy(root, rel, proxies.height) : null) ?? readyPreviewMatrix(source, root) ?? madeCopy(source, root, { recheck: true });
         if (load) {
           loads.set(load, { copy, expires: setTimeout(() => loads.delete(load), 5 * 60_000).unref() });
           if (loads.size > 128) {

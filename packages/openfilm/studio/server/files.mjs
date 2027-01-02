@@ -682,8 +682,9 @@ export async function freezeFrame(root, rel, ms, { name: nameOf = frameName, int
 /**
  * Move a file or folder to the system's trash (see trash.mjs). A link is only taken away: what it leads to stays where
  * it is kept, untouched.
+ * @param {string} root @param {string} rel @param {() => void} [beforeMove]
  */
-export async function trashFile(/** @type {string} */ root, /** @type {string} */ rel) {
+export async function trashFile(root, rel, beforeMove) {
   if (!rel || rel === '.') throw new FileError('Library roots cannot be deleted.', 403);
   const alias = referenceEntry(root, rel);
   if (alias) {
@@ -691,11 +692,11 @@ export async function trashFile(/** @type {string} */ root, /** @type {string} *
     return;
   }
   const abs = entryInside(root, rel);
-  if (lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()) { await unlink(abs); return; }
+  if (lstatSync(abs, { throwIfNoEntry: false })?.isSymbolicLink()) { beforeMove?.(); await unlink(abs); return; }
   if (!existsSync(abs)) throw new FileError(`${rel} is not there`, 404);
   const canonical = (/** @type {string} */ path) => { try { return realpathSync.native(path); } catch { return resolve(path); } };
   if ([savedRoot(), libraryRoot()].some(path => canonical(path) === canonical(abs))) throw new FileError('Library roots cannot be deleted.', 403);
-  await recycle(abs);
+  await recycle(abs, undefined, beforeMove);
   changeMediaReferences(root, (entries) => entries.some((entry) => entry.name === rel || entry.name.startsWith(`${rel}/`))
     ? entries.filter((entry) => entry.name !== rel && !entry.name.startsWith(`${rel}/`)) : entries);
 }

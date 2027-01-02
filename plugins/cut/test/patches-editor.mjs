@@ -52,12 +52,12 @@ export async function editor(t, clips, fps = 25, { moving = null } = {}) {
   await writeFile(path, filmHtml({ stage: { w: 640, h: 360 }, tracks: tracks.map((clips) => ({ clips })) }));
   const project = await openProject(root);
   studio = await startStudio({ port: 0, openBrowser: () => {}, editorDir: process.env.OPENFILM_TEST_EDITOR_DIR });
-  browser = await chromium.launch({ headless: true, args: ['--use-angle=swiftshader'] });
+  browser = await chromium.launch({ executablePath: process.env.OPENFILM_TEST_CHROME, headless: true, args: ['--use-angle=swiftshader'] });
   const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, locale: 'en-US', reducedMotion: 'reduce' });
   page.setDefaultTimeout(30_000);
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.addInitScript(() => { localStorage.setItem('openfilm.language', 'en'); });
+  await page.addInitScript(() => { if (location.protocol === 'http:' || location.protocol === 'https:') localStorage.setItem('openfilm.language', 'en'); });
   const text = () => readFile(path, 'utf8');
   const rows = async () => { const { value } = readFilmFile(await text()); return value.tracks.flatMap((tr) => tr.clips).map((clip) => ({ clip, motion: readMotion(clip, value.keyframes) })); };
   /** Its keyframes: `color-exposure` → [[s, value]…]. */
@@ -118,7 +118,7 @@ export async function editor(t, clips, fps = 25, { moving = null } = {}) {
     /** What the picture shows at these places of it, in shares of its width and height: [r, g, b] of each. */
     async colors(places) {
       const at = await page.locator('iframe[title="film"]:not([data-loading]):not([data-leaving])').first().boundingBox();
-      const png = await page.screenshot({ clip: at, style: ':root:has([data-viewer-picture]) body *:not(iframe[title="film"]):not(:has(iframe[title="film"])) { visibility: hidden !important; }' });
+      const png = await page.screenshot({ clip: at, style: ':root:has([data-viewer-picture]) body *:not(iframe[title="film"]):not(:has(iframe[title="film"])) { opacity: 0 !important; }' });
       return page.evaluate(async ([data, places]) => {
         const image = new Image();
         image.src = `data:image/png;base64,${data}`;

@@ -490,6 +490,8 @@ export interface TimelineTrack {
   height?: number;
   /** Room under the row's clips, px: the picked clip's moving properties (components/MotionLanes). */
   extra?: number;
+  /** Extra height for shot grades in the editor, outside the film document. */
+  colorStripH?: number;
   /**
    * The main track's rows: the lowest picture track, where the magnet and linkage act (lib/timeline-edit mainTrackOf),
    * marked and drawn taller than the others.

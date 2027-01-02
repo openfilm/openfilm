@@ -170,6 +170,79 @@ test('an export has the color of every frame\'s moment, a camera\'s footage deve
   }
 });
 
+test('one timed color layer crosses a video cut and ends on the same preview and export frame', need, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'of-timed-grade-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  for (const [id, gray] of [['a', '555555'], ['b', '777777']]) {
+    make('-f', 'lavfi', '-i', `color=0x${gray}:s=${W}x${H}:r=4:d=4`, '-c:v', 'libx264', '-threads', '1', join(dir, `${id}.mp4`));
+  }
+  const film = { stage: { w: W, h: H }, tracks: [{ clips: ['a', 'b'].map((id, i) => ({ id, src: `${id}.mp4`, at: i * 4, time: [0, 4] })) }] };
+  const layer = { id: 'day', startMs: 0, endMs: 8000, steps: [
+    { id: 'one', key: 'exposure', value: 1, origin: 'user' },
+    { id: 'two', key: 'contrast', value: 25, origin: 'user' },
+    { id: 'three', key: 'temperature', value: 60, origin: 'agent' },
+  ] };
+  const file = join(dir, 'film.html');
+  writeFileSync(file, filmHtml(film));
+  const site = await serve(dir);
+  t.after(() => site.close());
+  const browser = await chromium.launch({ headless: true });
+  /** @type {number[][]} */
+  const preview = [];
+  try {
+    const page = await browser.newPage({ viewport: { width: W, height: H } });
+    await page.goto(`${site.url}/film.html`);
+    await page.waitForFunction(() => /** @type {any} */ (window).film?.ready);
+    await page.evaluate(() => /** @type {any} */ (window).film.ready);
+    const pixel = async (/** @type {number} */ s) => {
+      await page.evaluate((s) => /** @type {any} */ (window).film.frame(s), s);
+      const png = await page.screenshot({ clip: { x: 150, y: 80, width: 8, height: 8 } });
+      return [...execFileSync('ffmpeg', ['-v', 'error', '-i', '-', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], { input: png }).subarray(0, 3)];
+    };
+    const update = async (/** @type {typeof layer} */ next) => {
+      assert.equal(await page.evaluate((value) => /** @type {any} */ (window).__filmEditor.update(value), { ...film, colorLayers: [next] }), true);
+    };
+    const rawA = await pixel(3.5), rawB = await pixel(4);
+    assert.ok(rawB[0] > rawA[0] + 20);
+    await update(layer);
+    const litA = await pixel(3.5), litB = await pixel(4);
+    for (const [lit, raw] of [[litA, rawA], [litB, rawB]]) {
+      assert.ok(lit[0] > raw[0] + 15 && lit[0] > lit[2] + 5, `expected a brighter, warmer picture: ${raw} -> ${lit}`);
+    }
+    const trimmed = { ...layer, startMs: 1000, endMs: 7000 };
+    await update(trimmed);
+    for (const [s, expected] of /** @type {[number, number[]][]} */ ([[7, rawB], [1, litA], [0.5, rawA], [6.5, litB], [4, litB], [3.5, litA]])) assert.deepEqual(await pixel(s), expected);
+    for (let frame = 0; frame < 16; frame++) preview.push(await pixel(frame / 2));
+    await update({ ...layer, steps: layer.steps.map((step) => ({ ...step, enabled: false })) });
+    assert.deepEqual(await pixel(4), rawB);
+    // A film can already have its own filter. It must survive both endpoints of a new layer.
+    await page.evaluate(() => { document.body.style.filter = 'brightness(0.8)'; });
+    const dark = await pixel(7);
+    assert.ok(dark[0] < rawB[0] - 15);
+    await update(trimmed);
+    const combined = await pixel(4);
+    assert.ok(combined[0] < litB[0] - 15 && combined[0] > dark[0] + 15, `existing filter lost: ${dark} -> ${combined} vs ${litB}`);
+    t.diagnostic(`existing brightness RGB: ${dark} -> ${combined} -> ${await pixel(7)}`);
+    assert.deepEqual(await pixel(7), dark);
+    assert.equal(await page.evaluate(() => document.body.style.filter), 'brightness(0.8)');
+    writeFileSync(file, filmHtml({ ...film, colorLayers: [trimmed] }));
+    t.diagnostic(`preview RGB: ${rawA} -> ${litA}, ${rawB} -> ${litB}`);
+  } finally { await browser.close(); }
+  const out = join(dir, 'out.mp4');
+  await render([dir], { out, fps: 2, workers: 1, onProgress() {} });
+  const raw = make('-i', out, '-vf', 'crop=8:8:150:80', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-');
+  assert.equal(raw.length, 16 * 8 * 8 * 3);
+  const rgb = Array.from({ length: 16 }, (_, i) => [...raw.subarray(i * 192, i * 192 + 3)]);
+  t.diagnostic(`export RGB: ${rgb.map((v) => v.join('/')).join(' ')}`);
+  for (const [f, [r, , b]] of rgb.entries()) {
+    const inside = f >= 2 && f < 14;
+    assert.equal(r - b > 5, inside, `frame ${f} warmth: ${rgb[f]}`);
+    assert.equal(r > (f < 8 ? 85 : 119) + 15, inside, `frame ${f} light: ${rgb[f]}`);
+    assert.ok(rgb[f].every((v, i) => Math.abs(v - preview[f][i]) <= 5), `frame ${f}: ${rgb[f]} vs preview ${preview[f]}`);
+  }
+  if (process.env.OPENFILM_COLOR_SCREENSHOTS) copyFileSync(out, join(process.env.OPENFILM_COLOR_SCREENSHOTS, 'two-shots.mp4'));
+});
+
 test('a finish, and an effect, that begins at nothing is on every frame of an export', need, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'of-finish-export-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

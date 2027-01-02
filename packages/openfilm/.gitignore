@@ -3,6 +3,7 @@ node_modules/
 *.mp4
 .DS_Store
 studio/ui/dist/
+/bin/color-ledger/
 /film.html
 .dev/
 !library/**/preview.mp4

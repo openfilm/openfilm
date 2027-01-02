@@ -18,6 +18,7 @@
  */
 import { parseColorTransform } from './ctf.mjs';
 import { compile } from './ops.mjs';
+import { HSL_COLORS, hslOf } from './adjust.mjs';
 import { roleOf } from './chain.mjs';
 
 /** @typedef {import('./ctf.mjs').ColorOp} ColorOp */
@@ -38,7 +39,7 @@ const toCct = (/** @type {number} */ x) => (x <= 0.0078125 ? 10.5402377416545 * 
 const fromCct = (/** @type {number} */ y) => (y <= 0.155251141552511 ? (y - 0.0729055341958355) / 10.5402377416545 : 2 ** (y * 17.52 - 9.72));
 const clamp01 = (/** @type {number} */ v) => (v > 0 ? (v < 1 ? v : 1) : 0);
 
-/** A picture's values (as shown, sRGB) in ACEScct, where a grade's layers work on it: its own measure of a grade's working space. @param {number} r @param {number} g @param {number} b @param {number[]} out */
+/** A picture's values (as shown, sRGB) in ACEScct, where a grade's layers work on it: its own measure of a grade's working space. @param {number} r @param {number} g @param {number} b @param {number[] | Float64Array} out */
 export const intoWorking = (r, g, b, out) => { out[0] = toCct(fromSrgb(clamp01(r))); out[1] = toCct(fromSrgb(clamp01(g))); out[2] = toCct(fromSrgb(clamp01(b))); };
 
 /** An RGB triple of a grade's working space (ACEScct) back as the screen shows it, in place. @param {Float64Array | number[]} v */
@@ -117,10 +118,10 @@ export const leftOut = (name) => { const role = roleOf(name); return role === 'i
  * working space and out of it. @param {readonly GradeFile[]} files
  * @returns {({ atom: Atom } | { op: ColorOp, name: string })[]}
  */
-function walk(files) {
+function walk(files, cct = false) {
   /** @type {({ atom: Atom } | { op: ColorOp, name: string })[]} */
   const out = [];
-  let inCct = false;
+  let inCct = cct;
   for (const file of files) {
     const { name } = file;
     if (leftOut(name)) continue;
@@ -129,7 +130,7 @@ function walk(files) {
     if ((roleOf(name) === 'layer') !== inCct && ops.length) { out.push({ atom: inCct ? OUT_OF : INTO }); inCct = !inCct; }
     for (const op of ops) out.push({ op, name });
   }
-  if (inCct) out.push({ atom: OUT_OF });
+  if (inCct !== cct) out.push({ atom: inCct ? OUT_OF : INTO });
   return out;
 }
 
@@ -138,6 +139,11 @@ function walk(files) {
  * (`.cube` order), every operation of its files in it. @param {readonly GradeFile[]} files @param {number} size
  */
 export function pictureCube(files, size) {
+  return bakePicture(files, size, false);
+}
+
+/** The same chain on a screen or ACEScct grid. @param {readonly GradeFile[]} files @param {number} size @param {boolean} cct */
+function bakePicture(files, size, cct) {
   /** @type {Step[]} */
   const steps = [];
   /** @type {ColorOp[]} */
@@ -148,18 +154,20 @@ export function pictureCube(files, size) {
     steps.push((v) => { f(v[0], v[1], v[2], out); v[0] = out[0]; v[1] = out[1]; v[2] = out[2]; });
     run = [];
   };
-  for (const it of walk(files)) {
+  for (const it of walk(files, cct)) {
     if ('op' in it) { run.push(it.op); continue; }
     close();
     steps.push(/** @type {{ f: Step }} */ (it.atom).f);
   }
   close();
+  const [lo, hi] = cct ? PICTURE_CCT_RANGE : [0, 1];
+  const axis = Array.from({ length: size }, (_, i) => lo + (hi - lo) * i / (size - 1));
   const data = new Float32Array(size ** 3 * 3), v = new Float64Array(3);
   let at = 0;
   for (let b = 0; b < size; b++) for (let g = 0; g < size; g++) for (let r = 0; r < size; r++) {
-    v[0] = r / (size - 1); v[1] = g / (size - 1); v[2] = b / (size - 1);
+    v[0] = axis[r]; v[1] = axis[g]; v[2] = axis[b];
     for (const step of steps) step(v);
-    for (let c = 0; c < 3; c++) data[at++] = clamp01(v[c]);
+    for (let c = 0; c < 3; c++) data[at++] = cct ? v[c] : clamp01(v[c]);
   }
   return { size, data };
 }
@@ -185,6 +193,52 @@ export function pageStages(files) {
   const stages = stagesOf(atoms);
   const plain = stages.length === 1 && stages[0].kind === 'table' && stages[0].tables.every((t) => t.every((v, i) => Math.abs(v - i / (TABLE - 1)) < 0.5 / 255));
   return plain && !skipped.length ? null : { stages: plain ? [] : stages, skipped };
+}
+
+/** The ACEScct range of sRGB's 0–1 input codes: the domain `pageLut`'s 3D LUT grid spans evenly. */
+export const PICTURE_CCT_RANGE = Object.freeze([toCct(fromSrgb(0)), toCct(fromSrgb(1))]);
+
+/** Use one grid for the whole move, including moments where a keyframed HSL band is neutral.
+ * @param {readonly { name: string, text: string | null }[]} files @param {readonly string[]} [parts] */
+export function stillHasHsl(files, parts = []) {
+  if (parts.some((part) => HSL_COLORS.some((color) => part.startsWith(`${color}-`)))) return true;
+  return files.some(({ name, text }) => !leftOut(name) && /\.(ctf|clf)$/i.test(name) &&
+    Object.values(hslOf(text) ?? {}).some((band) => band.hue || band.saturation || band.lightness));
+}
+
+/**
+ * A still with HSL uses a grid evenly spaced in ACEScct to resolve narrow bands in dark colors. The entire chain,
+ * including screen LUTs, is baked once. Both the shader and CPU read this grid in ACEScct and return sRGB.
+ * @param {readonly GradeFile[]} files @param {number} [size]
+ */
+export function pageLut(files, size = 65) {
+  if (!Number.isInteger(size) || size < 2) throw new Error(`pageLut: size ${size} is not an integer of 2 or more`);
+  return { ...bakePicture(files, size, true), domain: /** @type {const} */ ('cct'), range: [...PICTURE_CCT_RANGE] };
+}
+
+/**
+ * `pageLut` looked up as the canvas's shader does: sRGB→ACEScct, CLAMP_TO_EDGE trilinear lookup, ACEScct→sRGB and held
+ * to 0–1. Used by the CPU fallback on a canvas and by tests against `compile` directly.
+ * @param {{ size: number, data: Float32Array, range?: readonly number[] }} lut @param {number} r @param {number} g @param {number} b @param {number[] | Float32Array} out
+ */
+export function samplePictureLut(lut, r, g, b, out) {
+  const { size, data, range } = lut;
+  const lo = range?.[0] ?? 0, span = (range?.[1] ?? 1) - lo;
+  const pos = [r, g, b].map((x) => {
+    const cct = range ? toCct(fromSrgb(clamp01(x))) : x;
+    const t = clamp01((cct - lo) / span) * ((size - 1) / size) + 0.5 / size;
+    return t * size - 0.5;
+  });
+  const ix = Math.max(0, Math.min(size - 2, Math.floor(pos[0]))), iy = Math.max(0, Math.min(size - 2, Math.floor(pos[1]))), iz = Math.max(0, Math.min(size - 2, Math.floor(pos[2])));
+  const fx = clamp01(pos[0] - ix), fy = clamp01(pos[1] - iy), fz = clamp01(pos[2] - iz);
+  for (let c = 0; c < 3; c++) {
+    const A = (/** @type {number} */ a, /** @type {number} */ bb, /** @type {number} */ cc) => data[(cc * size * size + bb * size + a) * 3 + c];
+    const c00 = A(ix, iy, iz) * (1 - fx) + A(ix + 1, iy, iz) * fx, c10 = A(ix, iy + 1, iz) * (1 - fx) + A(ix + 1, iy + 1, iz) * fx;
+    const c01 = A(ix, iy, iz + 1) * (1 - fx) + A(ix + 1, iy, iz + 1) * fx, c11 = A(ix, iy + 1, iz + 1) * (1 - fx) + A(ix + 1, iy + 1, iz + 1) * fx;
+    const y = (c00 * (1 - fy) + c10 * fy) * (1 - fz) + (c01 * (1 - fy) + c11 * fy) * fz;
+    out[c] = range ? clamp01(toSrgb(Math.max(0, fromCct(y)))) : clamp01(y);
+  }
+  return out;
 }
 
 /** Two mixes as one: `b` after `a`. @param {number[]} a @param {number[]} b */

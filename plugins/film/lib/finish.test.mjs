@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { chromium } from 'playwright-core';
+import { pickedHue, readLocalColor } from './local-color.mjs';
 import { layersOf } from './direct.mjs';
 import { filmHtml } from './film-doc.mjs';
 import { FilmPage, serve } from './host.mjs';
@@ -47,7 +48,7 @@ async function studio(t) {
     }, png);
   };
   return {
-    dir, page,
+    dir, page, seen,
     /** @param {string} src @param {string} style @param {{ head?: string, at?: number, clip?: Record<string, unknown>, stage?: { w: number, h: number } }} [more] */
     async show(src, style, { head = '', at = 0.5, clip = {}, stage = { w: W, h: H } } = {}) {
       const text = filmHtml({ stage, tracks: [{ clips: [{ id: 'a', src, at: 0, time: [0, 1], ...(style ? { style } : {}), ...clip }] }] });
@@ -64,6 +65,57 @@ async function studio(t) {
     right: () => seen({ x: W - 50, y: 60, width: 40, height: 40 }),
   };
 }
+
+test('local color rejects neutral picks and malformed settings', () => {
+  assert.equal(pickedHue(112, 114, 112), null);
+  assert.equal(pickedHue(255, 0, 0), 0);
+  assert.equal(pickedHue(0, 255, 0), 120);
+  assert.equal(pickedHue(0, 0, 255), 240);
+  assert.equal(readLocalColor('0 20 50 50 25 25 50 0 0 0 0.5'), null);
+  assert.equal(readLocalColor('0 20 50 50 25 25 50 0 NaN 0 1'), null);
+});
+
+test('local color wraps through red and follows bypass and a moving split', need, async (t) => {
+  const s = await studio(t);
+  const compare = (off, split) => s.page.evaluate(([off, split]) => window.__filmEditor.stage.compare(off, split), [off, split]);
+  for (const src of ['halves.png', 'halves.mp4']) {
+    await s.show(src, '--of-local: 359 25 50 50 100 100 20 120 0 0 1');
+    const left = async () => (await s.left()).mean;
+    assert.ok((await left())[1] > 150, 'red becomes green across 0 degrees');
+    assert.ok((await s.right()).mean[2] > 150, 'blue inside the ellipse stays blue');
+    await compare(true, null);
+    assert.ok((await left())[0] > 150, 'bypass');
+    await compare(false, 0.45);
+    assert.ok((await left())[0] > 150, 'original on left');
+    await compare(false, 0.01);
+    assert.ok((await left())[1] > 150, 'split moved past sample');
+    await compare(false, null);
+    assert.ok((await left())[1] > 150, 'restore');
+    await s.show(src, '--of-local: 0 25 50 50 25 25 0 0 -100 0 0');
+    const grey = await left();
+    assert.ok(Math.max(...grey) - Math.min(...grey) < 4 && grey[0] > 45, 'desaturate');
+  }
+});
+
+test('local color intersects a hue key with a soft window on both video and stills', need, async (t) => {
+  const s = await studio(t);
+  const red = async (x) => (await s.seen({ x, y: 90, width: 2, height: 2 })).mean[0];
+  for (const src of ['halves.png', 'halves.mp4']) {
+    await s.show(src, '');
+    const plain = await red(80), blue = (await s.right()).mean;
+    const key = '--of-local: 0 25 25 50 20 30 50 0 0 -80 ';
+    await s.show(src, key + '0');
+    assert.ok(await red(80) < plain * 0.4, 'target hue changes');
+    assert.ok(await red(8) < plain * 0.4, 'same hue outside also keyed without window');
+    assert.deepEqual((await s.right()).mean, blue, 'unrelated hue stays');
+    await s.show(src, key + '1');
+    const centre = await red(80), edge = await red(128);
+    assert.ok(centre < plain * 0.4 && edge > centre + 15 && edge < plain - 15, `${src} feather ${centre}/${edge}/${plain}`);
+    assert.ok(Math.abs(await red(8) - plain) < 2, 'same hue outside stays');
+    await s.show(src, '--of-local: 0 25 25 50 0 30 50 0 0 -80 1');
+    assert.equal(await red(80), plain, 'invalid window never falls back to a whole-frame edit');
+  }
+});
 
 test('a vignette darkens or lightens the corners of a still and of a video alike, and leaves the middle', need, async (t) => {
   const s = await studio(t);
@@ -189,5 +241,6 @@ test('footage with a finish is not read straight from its file, whoever says it'
   assert.equal(await straight(''), true, 'plain footage is');
   assert.equal(await straight('--of-sharpen: 0.5'), false);
   assert.equal(await straight('--of-flip: x'), false);
+  assert.equal(await straight('--of-local: 359 25 50 50 25 25 20 120 0 0 1'), false);
   assert.equal(await straight('', '.old { --of-vignette: 0.8 }', { class: 'old' }), false, 'a class\'s');
 });

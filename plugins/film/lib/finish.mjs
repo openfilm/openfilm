@@ -13,6 +13,7 @@
  */
 import { FINISH, inLayer } from './film-doc.mjs';
 import { pictureInBox } from './video-fill.mjs';
+import { localSteps, readLocalColor } from './local-color.mjs';
 
 /** @typedef {{ sharpen: number, clarity: number, grain: number, vignette: number }} Finish */
 /** @typedef {{ x: number, y: number, w: number, h: number }} Rect */
@@ -20,7 +21,7 @@ import { pictureInBox } from './video-fill.mjs';
 
 const NAMES = /** @type {(keyof Finish)[]} */ (Object.keys(FINISH));
 /** What names a finish, in a style, the film's rules or its keyframes. */
-export const FINISHED = /--of-(?:sharpen|clarity|grain|vignette)\b/;
+export const FINISHED = /--of-(?:sharpen|clarity|grain|vignette|local)\b/;
 
 /** The stage's long side the sizes below are for. */
 const LONG = 1920;
@@ -36,7 +37,7 @@ const GRAIN = { waves: 0.72, rate: 24, most: 2.2 };
 /** How much of the corners a vignette covers at its most, dark or light, and where between the middle and a corner it starts. */
 const VIGNETTE = { dark: 0.92, light: 0.75, from: 0.28 };
 
-/** @type {WeakMap<object, { id: string, svg: SVGSVGElement, key: string, noise: Element[], seed: number, read: string, value: Finish[] | null }>} */
+/** @type {WeakMap<object, { id: string, svg: SVGSVGElement, key: string, noise: Element[], seed: number, read: string, value: Finish[] }>} */
 const states = new WeakMap();
 let made = 0;
 
@@ -93,11 +94,12 @@ function corners() {
   return (cornerPicture = canvas.toDataURL('image/png'));
 }
 
-/** The filter that draws `all`, one after another. `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish | readonly Finish[]} all @param {number} u @param {Rect} rect @param {number} seed */
-export function finishMarkup(id, all, u, rect, seed) {
+/** The filter that draws `all`, one after another. `u`: a px of LONG in the clip's own px. @param {string} id @param {Finish | readonly Finish[]} all @param {number} u @param {Rect} rect @param {number} seed @param {string} [selection] */
+export function finishMarkup(id, all, u, rect, seed, selection = '') {
   /** @type {string[]} */
   const steps = [];
-  let from = 'SourceGraphic';
+  if (selection) steps.push(selection);
+  let from = selection ? 'local' : 'SourceGraphic';
   let n = 0;
   const mix = (/** @type {string} */ a, /** @type {string} */ b, /** @type {number[]} */ [k2, k3, k4]) => {
     const out = `m${n++}`;
@@ -150,14 +152,16 @@ export function finishMarkup(id, all, u, rect, seed) {
 /**
  * Clip `c`'s finish as it is at `t`: its filter made, changed or taken off. Whether the clip's filters are other ones
  * now (finishFilter), for the caller to put on.
- * @param {Clip} c @param {{ w: number, h: number }} stage @param {number} t
+ * @param {Clip} c @param {{ w: number, h: number }} stage @param {number} t @param {boolean} [off] @param {number|null} [split]
  */
-export function drawFinish(c, stage, t) {
+export function drawFinish(c, stage, t, off = false, split = null) {
   let state = states.get(c);
   const read = `${c.css ?? ''}\0${c.el.className}\0${c.finishes ?? ''}`;
   const css = getComputedStyle(c.el);
   const v = state && !c.moves && state.read === read ? state.value : (c.finishes ?? [1]).flatMap((n) => finishOf(css, n) ?? []);
-  if (!v?.length) return clearFinish(c);
+  const keyColor = off ? null : readLocalColor(css.getPropertyValue('--of-local'));
+  const active = keyColor && (keyColor.shift || keyColor.saturation || keyColor.lightness) ? keyColor : null;
+  if (!v.length && !active) return clearFinish(c);
   const fresh = !state;
   if (!state) {
     state = { id: `of-finish-${++made}`, svg: aside(), key: '', noise: [], seed: -1, read, value: v };
@@ -168,11 +172,13 @@ export function drawFinish(c, stage, t) {
   const local = c.kind === 'page' && c.placed && c.placed.w > 0 ? c.nw / c.placed.w : 1;
   const u = Math.max(stage.w, stage.h) / LONG * local;
   const rect = v.some((f) => f.vignette) ? pictureRect(c, css) : { x: 0, y: 0, w: 1, h: 1 };
+  const box = active && c.nw > 0 && c.nh > 0 ? pictureInBox({ w: c.nw, h: c.nh }, c.w, c.h, css.objectFit, css.objectPosition)
+    : { x: 0, y: 0, w: c.w, h: c.h };
   const seed = v.some((f) => f.grain) ? seedAt(t) : 0;
-  const key = JSON.stringify([v, num(u), rect]);
+  const key = JSON.stringify([v, num(u), rect, active, active && box, active && split]);
   if (state.key !== key) {
     state.key = key;
-    state.svg.innerHTML = finishMarkup(state.id, v, u, rect, seed);
+    state.svg.innerHTML = finishMarkup(state.id, v, u, rect, seed, active ? localSteps(active, box, split) : '');
     state.noise = [...state.svg.querySelectorAll('[data-grain]')];
   } else if (state.seed !== seed) for (const noise of state.noise) noise.setAttribute('seed', String(seed));
   state.seed = seed;

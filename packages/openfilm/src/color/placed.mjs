@@ -125,7 +125,7 @@ export function placedGrade(files, { size = 33, picture = false, view = null } =
   };
 
   /* without the layers that have a place */
-  const plain = files.filter((f) => f.placed == null), base = seen < 0 ? movingGrade(plain, { size, picture }) : null;
+  const plain = files.filter((f) => f.placed == null), base = seen < 0 ? movingGrade(plain, { size, picture, hsl: false }) : null;
   const plainName = plain.some((f) => f.own != null) ? '' : JSON.stringify(['base', size, picture, plain.map((f) => [f.name, f.text])]);
   const baseAt = (/** @type {import('./moving.mjs').ColorNow} */ now) => {
     const had = kept.get(plainName);

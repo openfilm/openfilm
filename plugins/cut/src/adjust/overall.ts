@@ -6,10 +6,14 @@ import { ADJUST_RANGE, type AdjustKey, type Wheel } from 'openfilm/color';
 
 const WARM = 0.0015;
 export const overallWheel = (temperature: number, tint: number, exposure: number): Wheel => ({
-  r: 1 + WARM * temperature, g: 1 - WARM * tint, b: 1 - WARM * temperature, m: Math.min(1.99, Math.max(0.01, 1 + exposure / ADJUST_RANGE.exposure.max)),
+  r: 1 + WARM * temperature, g: 1 - WARM * tint, b: 1 - WARM * temperature, m: Math.min(2, Math.max(0, 1 + exposure / ADJUST_RANGE.exposure.max)),
 });
 export const overallOf = (w: Wheel) => {
-  const clamp = (v: number, k: AdjustKey) => Math.min(ADJUST_RANGE[k].max, Math.max(ADJUST_RANGE[k].min, Math.round(v / ADJUST_RANGE[k].step) * ADJUST_RANGE[k].step));
+  const clamp = (v: number, k: AdjustKey) => {
+    const { min, max, step } = ADJUST_RANGE[k];
+    const scale = 1 / step;
+    return Math.min(max, Math.max(min, Math.round(v * scale) / scale));
+  };
   return {
     temperature: clamp((w.r - w.b) / (2 * WARM), 'temperature'),
     tint: clamp(((w.r + w.b) / 2 - w.g) / WARM, 'tint'),

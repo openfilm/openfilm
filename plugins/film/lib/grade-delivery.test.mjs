@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { layersOf } from './direct.mjs';
 import { gradeShot, gradeSlices } from './grade-delivery.mjs';
 
 const picture = '<video src="a.mp4#t=1,3" style="--of-lut:url(one.cube)"></video>';
@@ -26,6 +27,47 @@ test('ungraded footage requests a calibrated display transform and cannot concea
   const mix = gradeShot(track(plain + second));
   assert.deepEqual(gradeSlices(mix, 24, 0, 96).map(p => p.clip.src), ['hdr.mp4','a.mp4']);
   assert.equal(gradeShot(track(plain.replace('src=', 'style="filter:contrast(2)" src='))), null);
+});
+
+const lut = '--of-lut: url(looks/shot.ctf) url(looks/match.ctf)';
+const shotFile = '--of-shot-file: a looks%2Fshot.ctf';
+const matchFile = '--of-match-file: a looks%2Fmatch.ctf';
+const graded = style => `<video id="a" src="a.mp4#t=0,2" style="${style}"></video>`;
+
+for (const markers of [shotFile, matchFile, `${shotFile}; ${matchFile}`]) {
+  test(`direct grade keeps the LUT chain with ${markers}`, () => {
+    const shot = gradeShot(track(graded(`${lut}; ${markers}`)));
+    assert.ok(shot);
+    assert.deepEqual(gradeSlices(shot, 24, 0, 48), gradeSlices(gradeShot(track(graded(lut))), 24, 0, 48));
+  });
+}
+
+test('grade ownership never hides other custom properties or visual effects', () => {
+  for (const extra of ['--of-shot-file-extra: a', '--of-unknown: 1', '--of-stabilize: 60', 'filter: contrast(2)', 'opacity: .5', lut]) {
+    assert.equal(gradeShot(track(graded(`${shotFile}; ${lut}; ${extra}; ${matchFile}`))), null, extra);
+  }
+});
+
+test('direct segments request the same graded copy with either ownership marker but skip effects', async t => {
+  const dir = await mkdtemp(join(tmpdir(), 'of-grade-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(join(dir, 'a.mp4'), '');
+  const page = { evaluate: async () => ({ depth: 'none', spans: [{ id: 'a', at: 0, end: 2, w: 640, h: 360 }],
+    tracks: [[{ tag: 'VIDEO', plain: true, fit: 'contain', rect: [0, 0, 640, 360] }]] }) };
+  const requests = async style => {
+    const calls = [];
+    const timeline = '<meta name="viewport" content="width=640,height=360">' + track(graded(style));
+    await layersOf({ page }, dir, 'film.html', (file, luts) => { calls.push(luts); return null; }, timeline);
+    return calls;
+  };
+  const expected = [[join(dir, 'looks/shot.ctf'), join(dir, 'looks/match.ctf')]];
+  assert.deepEqual(await requests(lut), expected);
+  for (const extra of ['--of-match-file-extra: a', '--of-stabilize: 60', '--fx-blur: 2']) {
+    assert.deepEqual(await requests(`${lut}; ${shotFile}; ${extra}`), [], extra);
+  }
+  for (const style of [`${lut}; ${shotFile}`, `${matchFile}; ${lut}`, `${shotFile}; ${lut}; ${matchFile}`]) {
+    assert.deepEqual(await requests(style), expected, style);
+  }
 });
 
 test('layouts with authored effects, captions, hidden content and non-static layers keep the normal compositor', () => {
@@ -82,6 +124,29 @@ test('editor frame splits and audio automation can keep a continuous picture wit
   assert.equal(gradeShot(cut.replace('"volume":', '"fade":[0.2,0],"volume":')), null);
   assert.equal(gradeShot(cut.replace('<video ', '<video data-unknown="layer" ')), null);
 });
+
+test('grade ownership keeps the same composed frames between two plain shots',
+  { skip: process.env.OPENFILM_REQUIRE_NATIVE_GRADE !== '1', timeout: 90000 }, async t => {
+    const { render } = await import('./render.mjs');
+    const dir = await mkdtemp(join(tmpdir(), 'of-grade-compose-'));
+    t.after(() => rm(dir, { recursive: true, force: true }));
+    const ffmpeg = (...args) => execFileSync('ffmpeg', ['-v', 'error', ...args], { cwd: dir, encoding: 'utf8' });
+    ffmpeg('-f', 'lavfi', '-i', 'testsrc2=size=640x360:rate=25:duration=2', '-c:v', 'libx264',
+      '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', 'a.mp4');
+    const rows = Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1 & 1) * .6, i >> 2].join(' '));
+    await writeFile(join(dir, 'one.cube'), ['LUT_3D_SIZE 2', ...rows, ''].join('\n'));
+    const frames = async (name, markers) => {
+      const out = join(dir, name + '.mp4');
+      await writeFile(join(dir, 'film.html'), '<meta name="viewport" content="width=640,height=360">' + track(
+        '<video id="first" src="a.mp4#t=0,2"></video>' +
+        `<video id="a" at="2" src="a.mp4#t=0,2" style="--of-lut:url(one.cube)${markers}"></video>` +
+        '<video id="last" at="4" src="a.mp4#t=0,2"></video>'));
+      await render([dir], { out, fps: 25, hardware: false, workers: 1, onProgress() {} });
+      return ffmpeg('-i', out, '-an', '-pix_fmt', 'rgb24', '-f', 'hash', '-');
+    };
+    const reference = await frames('chain', '');
+    assert.equal(await frames('tagged', '; --of-shot-file: a one.cube'), reference);
+  });
 
 test('the desktop and CLI renderer can deliver two graded shots, a transparent card and audio without page captures',
   { skip: process.env.OPENFILM_REQUIRE_NATIVE_GRADE !== '1', timeout: 90000 }, async t => {

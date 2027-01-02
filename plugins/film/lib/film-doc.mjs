@@ -448,7 +448,7 @@ export const MASK_NUMBERS = Object.freeze(/** @type {const} */ (['x', 'y', 'w', 
  * out from its keyframes itself, for moments ahead too (color-motion.mjs).
  */
 export const COLOR_NUMBERS = Object.freeze(/** @type {const} */ ({
-  temperature: 1, tint: 1, exposure: 1, contrast: 1, highlights: 1, shadows: 1, whites: 1, blacks: 1, brilliance: 1, saturation: 1, vibrance: 1, fade: 1,
+  temperature: 1, tint: 1, exposure: 1, contrast: 1, 'soft-contrast': 1, highlights: 1, shadows: 1, whites: 1, blacks: 1, brilliance: 1, saturation: 1, vibrance: 1, fade: 1,
   'red-hue': 1, 'red-saturation': 1, 'red-lightness': 1, 'orange-hue': 1, 'orange-saturation': 1, 'orange-lightness': 1,
   'yellow-hue': 1, 'yellow-saturation': 1, 'yellow-lightness': 1, 'green-hue': 1, 'green-saturation': 1, 'green-lightness': 1,
   'cyan-hue': 1, 'cyan-saturation': 1, 'cyan-lightness': 1, 'blue-hue': 1, 'blue-saturation': 1, 'blue-lightness': 1,
@@ -525,6 +525,28 @@ function fillClipIds(tracks) {
   }
 }
 
+/** Independent grades use the display-space adjust operations supported by pageStages. */
+export const COLOR_STEP_KEYS = Object.freeze(['exposure', 'contrast', 'temperature', 'tint', 'soft-contrast', 'highlights', 'shadows', 'whites', 'blacks', 'brilliance', 'saturation', 'fade']);
+
+export function validColorLayers(layers) {
+  const named = (items) => Array.isArray(items) && items.every((x) => isObject(x) && typeof x.id === 'string' && x.id.trim())
+    && new Set(items.map((x) => x.id)).size === items.length;
+  return named(layers) && layers.every((l) => Number.isSafeInteger(l.startMs) && Number.isSafeInteger(l.endMs)
+    && l.startMs >= 0 && l.endMs > l.startMs && named(l.steps) && l.steps.every((s) =>
+      COLOR_STEP_KEYS.includes(s.key) && Number.isFinite(s.value) && Math.abs(s.value) <= (s.key === 'exposure' ? 4 : 100)
+      && (s.key !== 'fade' || s.value >= 0) && ['user', 'agent', 'unknown'].includes(s.origin)
+      && (s.agentId === undefined || typeof s.agentId === 'string')
+      && (s.editedByPerson === undefined || typeof s.editedByPerson === 'boolean')
+      && (s.enabled === undefined || typeof s.enabled === 'boolean')
+      && (s.amount === undefined || (Number.isFinite(s.amount) && s.amount >= 0 && s.amount <= 1))));
+}
+
+/** Film time, never source or clip time. Absorb floating point noise at exact boundaries. */
+export function activeColorLayers(layers, seconds) {
+  const ms = Math.round(seconds * 1e9) / 1e6;
+  return layers.filter((l) => l.startMs <= ms && ms < l.endMs);
+}
+
 /**
  * Read an edit. Returns the normalized edit (fields in their written order) and every
  * problem found; `doc` is null when there is any (`whole`: the problem is with the edit as a whole, so nothing in it
@@ -537,8 +559,9 @@ export function readFilm(value) {
   if ('clips' in value && !('tracks' in value)) {
     return fail(`${FILM_FILE} holds its clips in tracks: each <section> is a track.`);
   }
-  const extra = Object.keys(value).filter((k) => !['stage', 'tracks', 'keyframes'].includes(k));
+  const extra = Object.keys(value).filter((k) => !['stage', 'tracks', 'keyframes', 'colorLayers'].includes(k));
   if (extra.length) return fail(`${FILM_FILE} is a stage, its tracks and the keyframes its clips move by; there is nothing else: ${extra.join(' · ')}`);
+  if (value.colorLayers !== undefined && !validColorLayers(value.colorLayers)) return fail(`${FILM_FILE} has invalid color layers: check ids, time ranges and steps.`);
   if (value.keyframes !== undefined && !(isObject(value.keyframes) && Object.entries(value.keyframes).every(([k, v]) => KEYFRAMES_NAME.test(k) && typeof v === 'string'))) {
     return fail(`${FILM_FILE}'s keyframes are named CSS @keyframes, each name its body's.`);
   }
@@ -585,7 +608,7 @@ export function readFilm(value) {
   });
   if (problems.length) return { doc: null, problems };
   const keyframes = value.keyframes && Object.keys(value.keyframes).length ? { keyframes: { ...value.keyframes } } : {};
-  return { doc: { stage: { w: stage.w, h: stage.h }, tracks, ...keyframes }, problems };
+  return { doc: { stage: { w: stage.w, h: stage.h }, tracks, ...keyframes, ...(value.colorLayers?.length ? { colorLayers: value.colorLayers } : {}) }, problems };
 }
 
 /**
@@ -1601,6 +1624,7 @@ export function readFilmFile(text, sourceStarts) {
   let stage;
   let bodyStart = -1;
   let viewport = null;
+  let colorTag = null, colorLayers, bodyTagStart;
   /* its CSS: where each <style>'s text is, the keyframes in it, where the head ends */
   const styles = [];
   /** @type {Record<string, string>} */
@@ -1613,7 +1637,7 @@ export function readFilmFile(text, sourceStarts) {
   for (; i < marks.length; i++) {
     const m = marks[i];
     if (m.type === 'close' && m.name === 'head') headEnd = m.start;
-    if (m.type === 'open' && m.name === 'body') { bodyStart = m.end; i++; break; }
+    if (m.type === 'open' && m.name === 'body') { bodyTagStart = m.start; bodyStart = m.end; i++; break; }
     /* an element of the body begins it, <body> written or not (as a browser reads it) */
     if (m.type === 'open' && !HEAD_TAGS.has(m.name)) { bodyStart = m.start; break; }
     if (m.type === 'text' && !m.raw && m.text.trim()) { bodyStart = m.start; break; }
@@ -1628,6 +1652,12 @@ export function readFilmFile(text, sourceStarts) {
       }
     }
     if (m.name === 'base') problems.push(`${at(m)}: a film has no <base>: its clips' files are relative to ${FILM_FILE}.`);
+    if (m.name === 'meta' && m.attrs.find((a) => a.name === 'name')?.value.toLowerCase() === 'openfilm-color-layers') {
+      if (colorTag) problems.push(`${at(m)}: only one openfilm-color-layers entry is allowed.`);
+      colorTag = { start: m.start, end: m.end };
+      try { colorLayers = JSON.parse(m.attrs.find((a) => a.name === 'content')?.value ?? ''); }
+      catch { problems.push(`${at(m)}: openfilm-color-layers needs JSON.`); }
+    }
     if (m.name === 'meta' && m.attrs.find((a) => a.name === 'name')?.value.toLowerCase() === 'viewport') {
       viewport = m;
       const content = m.attrs.find((a) => a.name === 'content')?.value ?? '';
@@ -1641,7 +1671,7 @@ export function readFilmFile(text, sourceStarts) {
   /* the body: tracks, each a <section> of clips */
   const tracks = [];
   const lines = [];
-  const layout = { bodyStart, bodyEnd: text.length, viewport: viewport ? { start: viewport.start, end: viewport.end } : null, styles, keyframesAt, headEnd, tracks: [], tail: [] };
+  const layout = { bodyStart, bodyEnd: text.length, colorTag, colorAt: headEnd >= 0 ? headEnd : bodyTagStart ?? bodyStart, viewport: viewport ? { start: viewport.start, end: viewport.end } : null, styles, keyframesAt, headEnd, tracks: [], tail: [] };
   let track = null;
   let pending = [];
   /** Where an element that has no place here ends (said once: its content and end tag are passed over with it). */
@@ -1742,7 +1772,7 @@ export function readFilmFile(text, sourceStarts) {
   }
   if (track) problems.push(`${at(track.open)}: this <section> has no </section>.`);
   layout.tail = pending;
-  const value = { stage: stage ?? { ...DEFAULT_STAGE }, tracks, ...(Object.keys(keyframes).length ? { keyframes } : {}) };
+  const value = { stage: stage ?? { ...DEFAULT_STAGE }, tracks, ...(colorTag ? { colorLayers } : {}), ...(Object.keys(keyframes).length ? { keyframes } : {}) };
   if (problems.length) return { value: null, doc: null, problems, layout: null };
   // A physical media render can sample on the source clock before the editor rounds unmarked trims to milliseconds.
   const written = sourceStarts && tracks.flatMap((track) => track.clips.filter((clip) => clip.time?.length).map((clip) => [clip, clip.time[0]]));
@@ -1880,13 +1910,23 @@ export function filmHtml(value, before = '') {
   });
   if (old) body += comments(old.layout.tail, '');
   const keyframes = Object.entries(value.keyframes ?? {});
+  const colors = value.colorLayers?.length
+    ? `<meta name="openfilm-color-layers" content="${escapeAttr(JSON.stringify(value.colorLayers)).replace(/</g, '&lt;').replace(/>/g, '&gt;')}">` : '';
   if (!old) {
     const css = keyframes.length ? `<style>\n${keyframes.map(([n, b]) => `  ${keyframesText(n, b)}\n`).join('')}</style>\n` : '';
-    return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n${viewportTag(stage)}\n${css}</head>\n<body>${body}</body>\n</html>\n`;
+    return `<!doctype html>\n<html>\n<head>\n<meta charset="utf-8">\n${viewportTag(stage)}\n${colors ? colors + '\n' : ''}${css}</head>\n<body>${body}</body>\n</html>\n`;
   }
   let head = old.text.slice(0, old.layout.bodyStart);
   /* what changes in the head, each a stretch of it and what goes there, written from the last back */
   const edits = [];
+  if (!same(old.doc.colorLayers ?? [], value.colorLayers ?? [])) {
+    const tag = old.layout.colorTag;
+    if (tag) edits.push({ ...tag, end: !colors && head[tag.end] === '\n' ? tag.end + 1 : tag.end, text: colors });
+    else {
+      const at = old.layout.colorAt;
+      edits.push({ start: at, end: at, text: `${colors}\n` });
+    }
+  }
   const sameStage = old.doc.stage.w === stage.w && old.doc.stage.h === stage.h;
   if (!sameStage) {
     const v = old.layout.viewport;

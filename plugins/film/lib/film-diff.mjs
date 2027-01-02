@@ -18,7 +18,7 @@
  * A film as read (film-doc.mjs readFilm), as much of it as this reads: its stage, and its tracks of clips by id.
  * @typedef {Record<string, any> & { id: string }} Clip
  * @typedef {{ clips: Clip[], captions?: Record<string, any> & { src: string }, locked?: boolean, hidden?: boolean, muted?: boolean, attrs?: Record<string, string> }} Track
- * @typedef {{ stage?: unknown, tracks: Track[], keyframes?: Record<string, string> }} FilmValue
+ * @typedef {{ stage?: unknown, colorLayers?: unknown[], tracks: Track[], keyframes?: Record<string, string> }} FilmValue
  */
 
 /** A value as one string, its objects' keys sorted, so two equal values read the same; `NONE` for none. */
@@ -67,6 +67,7 @@ export function unitsOf(film) {
   /** @type {Map<string, unknown>} */
   const out = new Map();
   out.set('stage', film.stage);
+  if (film.colorLayers?.length) out.set('colorLayers', film.colorLayers);
   out.set('order', film.tracks.map((t) => t.clips.map((c) => c.id).sort()));
   for (const [name, body] of Object.entries(film.keyframes ?? {})) out.set(`keyframes\0${name}`, body);
   for (const track of film.tracks) {
@@ -158,10 +159,10 @@ export function clipsById(film) {
 
 /**
  * What changed from film `before` to film `after`, by clip: the ids of those added, removed and edited (any unit of the
- * clip's own differs: a field, its box, its overrides, its track's flags, its keyframes), and whether the stage did. Where clips are
+ * clip's own differs: a field, its box, its overrides, its track's flags, its keyframes), and changes to the stage or timed grades. Where clips are
  * (a clip's track, the tracks' order) is left out: a clip moved to another track counts as edited only by its `at`.
  * @param {FilmValue | null} before @param {FilmValue | null} after
- * @returns {{ added: string[], removed: string[], edited: string[], stage: boolean }}
+ * @returns {{ added: string[], removed: string[], edited: string[], stage: boolean, colorLayers?: boolean }}
  */
 export function filmDiff(before, after) {
   const empty = /** @type {FilmValue} */ ({ stage: { w: 0, h: 0 }, tracks: [] });
@@ -171,15 +172,16 @@ export function filmDiff(before, after) {
   const edited = new Set(/** @type {string[]} */ ([]));
   for (const k of b.keys()) if (k.startsWith('clip\0') && !a.has(k)) added.push(clipOf(k));
   for (const k of a.keys()) if (k.startsWith('clip\0') && !b.has(k)) removed.push(clipOf(k));
-  let stage = false;
+  let stage = false, colorLayers = false;
   /* (the clips both have: one added or removed is that, not edited) */
   const ids = [...a.keys()].filter((k) => k.startsWith('clip\0') && b.has(k)).map(clipOf);
   for (const k of differing(a, b)) {
+    if (k === 'colorLayers') { colorLayers = true; continue; }
     if (k === 'stage') { stage = Boolean(before && after); continue; }
     if (/^(clip|captions)\0/.test(k)) continue;
     /* a clip's keyframes: that clip edited (others, a film's own, are no clip's) */
     if (k.startsWith('keyframes\0')) { const id = keyframesOwner(clipOf(k), ids); if (id) edited.add(id); continue; }
     edited.add(clipOf(k));
   }
-  return { added, removed, edited: [...edited], stage };
+  return { added, removed, edited: [...edited], stage, ...(colorLayers && { colorLayers }) };
 }

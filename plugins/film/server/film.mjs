@@ -342,6 +342,7 @@ function changedSinceSeen(seen, now, ops) {
         break;
       case 'captions': place(op.at); break;
       case 'keyframes': for (const name of Object.keys(op.set ?? {})) same(`keyframes "${name}"`, seen.keyframes?.[name], now.keyframes?.[name]); break;
+      case 'color-layer': same('the color layer', seen.colorLayers?.find(l => l.id === op.id), now.colorLayers?.find(l => l.id === op.id)); break;
       case 'stage': same('the stage', seen.stage, now.stage); break;
       default: break;
     }

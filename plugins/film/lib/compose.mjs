@@ -100,8 +100,10 @@ const MOVES = ['opacity', 'animation', 'transform', 'rotate', 'scale', 'translat
 const MOVED = ['offset', 'computedOffset', 'easing', 'composite', 'opacity', 'transform', 'translate', 'scale', 'rotate'];
 
 /** The film's page's clips as its CSS leaves them, in the page: each one's box, fit, filter and what else it does. */
-const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean, FINISH: string[] }} */ { MOVES, MOVED, checkPaint, FINISH }) => {
+const pageLayers = async (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: boolean, FINISH: string[] }} */ { MOVES, MOVED, checkPaint, FINISH }) => {
   const E = /** @type {any} */ (window).__filmEditor;
+  /* A still's cube or SVG filter must be known before choosing direct composition. */
+  await Promise.all(E.stage.clips().map((/** @type {any} */ c) => c.gradePending));
   const spans = new Map(/** @type {any} */ (window).__filmSpans().map((/** @type {any} */ s) => [s.id, s]));
   const flat = (/** @type {string} */ v) => !v || v === 'none' || v === 'normal' || v === 'auto';
   const body = getComputedStyle(document.body);
@@ -141,7 +143,7 @@ const pageLayers = (/** @type {{ MOVES: string[], MOVED: string[], checkPaint: b
       c.fade && 'fade', c.anim && 'moving picture', (c.pictureLut || c.color) && 'grade',
       /* a finish a rule of the film or its keyframes give it; one of its own is among its style's effects */
       FINISH.some((name) => Number(css.getPropertyValue(`--of-${name}`))) && 'finish',
-      /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/--of-lut\s*:[^;]*;?/g, '')) && 'effect',
+      /--(of|fx)-/.test(String(c.row?.style ?? '').replace(/(?:^|;)\s*--of-(?:lut|shot-file|match-file)\s*:[^;]*/g, '')) && 'effect',
     ].filter(Boolean);
     const span = spans.get(c.id);
     /* a picture that only moves (MOVES): its own animations' active stretches on its time, in ms (null: no end), each

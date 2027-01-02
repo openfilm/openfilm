@@ -13,7 +13,7 @@ import { showWhatsNew } from '@/lib/whats-new';
 
 import { hasNotes } from '../WhatsNew';
 import { useWebUpdate } from '../UpdateButton';
-import { api, type StudioVersion } from '@/api';
+import { api, type StudioPrefs, type StudioVersion } from '@/api';
 import { AgentsSection } from './AgentsSection';
 import { DiagnosticsGroup } from './DiagnosticsGroup';
 import { ModelsSection } from './ModelsSection';
@@ -60,7 +60,7 @@ const SECTION_ICON: Record<OwnSection, React.ReactNode> = {
 const SECTION_WORDS: Record<OwnSection, string | string[]> = {
   account: ['settings.account', 'settings.usage'],
   get general() {
-    return ['settings.appearance', 'settings.storage',
+    return ['settings.appearance', 'settings.colorFilter', 'settings.storage',
       ...(studioHost?.notifications ? ['settings.notifications'] : [])];
   },
   agents: 'settings.agents',
@@ -198,7 +198,39 @@ function GeneralSection({ onStorage }: { onStorage: () => void }) {
       {studioHost?.tray ? <WindowGroup /> : null}
       {studioHost?.notifications ? <NotificationsGroup /> : null}
       {studioHost?.update?.onState ? <AppAboutGroup /> : <AboutGroup />}
+      <ColorFilterGroup />
     </SettingsPage>
+  );
+}
+
+/** Studio's own (studio/server/prefs.mjs): whether deleting an AI colour filter tells the chat's AI at once. */
+function ColorFilterGroup() {
+  const t = useT();
+  const [prefs, setPrefs] = React.useState<StudioPrefs | null>(null);
+  React.useEffect(() => { void api.prefs().then(setPrefs).catch(() => {}); }, []);
+  const change = (on: boolean) => {
+    const before = prefs?.colorFilterDeleteNotify === true;
+    setPrefs((was) => (was ? { ...was, colorFilterDeleteNotify: on } : was));
+    void api.setPrefs({ colorFilterDeleteNotify: on }).then(setPrefs).catch(() => {
+      /* refused: put the switch back as it was kept */
+      setPrefs((was) => (was ? { ...was, colorFilterDeleteNotify: before } : was));
+    });
+  };
+  return (
+    <SettingsGroup title={t('settings.colorFilter.group')}>
+      <SettingsItem
+        title={t('settings.colorFilter.notifyReply')}
+        description={t('settings.colorFilter.notifyReplyHint')}
+        control={(
+          <SettingsSwitch
+            checked={prefs ? prefs.colorFilterDeleteNotify === true : false}
+            label={t('settings.colorFilter.notifyReply')}
+            disabled={prefs === null}
+            onChange={change}
+          />
+        )}
+      />
+    </SettingsGroup>
   );
 }
 

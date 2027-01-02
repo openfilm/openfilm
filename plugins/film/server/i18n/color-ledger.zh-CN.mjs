@@ -1,0 +1,16 @@
+export const gradeZh = {
+  badPath: '非法路径或内容：',
+  fileChanged: '文件已被其他操作修改：',
+  rollbackError: (/** @type {unknown} */ err, /** @type {unknown} */ failures) => `${err}；滤镜文件回滚失败：${failures}`,
+  staleState: '调色状态已变化，请重新调用 color-get 后再试',
+  still: '图片片段 ',
+  unsupportedLut: ' 不支持该预设附带的 LUT（',
+  unreadable: '无法读取',
+  noEntry: '），未创建滤镜条目',
+  badFilm: 'film.html 不可读',
+  writeConflict: '写入时间线冲突，请重试',
+  recordId: 'record-only 需要带有效 eventId（≤128 字符）的 ledgerEvent',
+  serialValidation: '锁定步骤和串联操作必须经过时间线校验',
+  writeFailed: '账本写入失败',
+  removedByUser: (/** @type {unknown} */ label, /** @type {unknown} */ clips) => `用户在时间线上删除了 AI 调色滤镜「${label}」（涉及片段：${clips}）。用户明确不想要这个效果：除非用户之后再次点名要它，否则不要自动把这个风格加回。`,
+};

@@ -26,19 +26,24 @@ function leftOut(): Set<string> {
  * Paste attributes (⌘⇧V): what the copied clip has, in parts — its picture, its effects, its words when it is a line of
  * them, its sound — each ticked, untick what should stay (a part's own box: all of it). Enter pastes, Esc backs out.
  */
-export function PasteAttrsDialog({ attrs, ...rest }: {
-  /** The copy; null: closed. */
-  attrs: CopiedAttrs | null;
+type PasteOptions = {
   onPaste: (groups: ReadonlySet<AttrGroup>) => void;
+  onSelectColor?: () => void;
   onCancel: () => void;
-}) {
+};
+export function PasteAttrsDialog({ attrs, ...rest }: PasteOptions & { attrs: CopiedAttrs | null }) {
   return attrs && typeof document !== 'undefined' ? <Dialog attrs={attrs} {...rest} /> : null;
 }
 
-function Dialog({ attrs, onPaste, onCancel }: { attrs: CopiedAttrs; onPaste: (groups: ReadonlySet<AttrGroup>) => void; onCancel: () => void }) {
+function Dialog({ attrs, onPaste, onSelectColor, onCancel }: PasteOptions & { attrs: CopiedAttrs }) {
   const t = useT();
   const offered = React.useMemo(() => groupsOf(attrs), [attrs]);
-  const [picked, setPicked] = React.useState<ReadonlySet<AttrGroup>>(() => { const off = leftOut(); return new Set(offered.filter((g) => !off.has(g))); });
+  const [picked, setPicked] = React.useState<ReadonlySet<AttrGroup>>(() => {
+    const off = leftOut();
+    // Pasting an empty grade clears the target's color keyframes. Always ask for that explicitly.
+    if (attrs.color?.plain) off.add('color');
+    return new Set(offered.filter((g) => !off.has(g)));
+  });
   const pasteRef = React.useRef<HTMLButtonElement>(null);
   const cancelRef = React.useRef(onCancel);
   cancelRef.current = onCancel;
@@ -57,7 +62,10 @@ function Dialog({ attrs, onPaste, onCancel }: { attrs: CopiedAttrs; onPaste: (gr
   });
   const paste = () => {
     const off = leftOut();
-    for (const g of offered) if (picked.has(g)) off.delete(g); else off.add(g);
+    for (const g of offered) {
+      if (g === 'color' && attrs.color?.plain) continue;
+      if (picked.has(g)) off.delete(g); else off.add(g);
+    }
     try { localStorage.setItem(KEPT, JSON.stringify([...off])); } catch { /* kept for this time only */ }
     onPaste(picked);
   };
@@ -82,6 +90,12 @@ function Dialog({ attrs, onPaste, onCancel }: { attrs: CopiedAttrs; onPaste: (gr
                       {t(`plugin.cut.clipAttrs.${g}`)}
                     </label>
                   ))}
+                  {groups.includes('color') && onSelectColor ? (
+                    <button type="button" data-attr-selective-color="" onClick={onSelectColor}
+                      className="ml-[21px] self-start text-[12px] text-[var(--accent)] hover:underline">
+                      {t('plugin.cut.history.stepSelectiveColorPaste')}…
+                    </button>
+                  ) : null}
                 </div>
               );
             })}

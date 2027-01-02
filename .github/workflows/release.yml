@@ -43,8 +43,22 @@ jobs:
           overwrite: true
           retention-days: 14
 
+  windows-ledger:
+    if: github.repository == 'openfilm/openfilm' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/color-ledger.yml
+    with:
+      revision: ${{ github.sha }}
+      target: win32-x64
+
+  mac-ledger:
+    if: github.repository == 'openfilm/openfilm' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/color-ledger.yml
+    with:
+      revision: ${{ github.sha }}
+      target: darwin-arm64
+
   release:
-    needs: grade
+    needs: [grade, windows-ledger, mac-ledger]
     if: github.repository == 'openfilm/openfilm' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -63,6 +77,23 @@ jobs:
       # trusted publishing needs npm 11.5.1 or later; pnpm publish hands its tarball to this npm
       - run: npm install -g npm@^11.5.1
       - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: color-ledger-win32-x64
+          path: packages/openfilm/bin/color-ledger/win32-x64
+      - uses: actions/download-artifact@v4
+        with:
+          name: color-ledger-darwin-arm64
+          path: packages/openfilm/bin/color-ledger/darwin-arm64
+      - name: Check the two non-Linux color ledgers alongside the host build
+        env:
+          WINDOWS: ${{ needs.windows-ledger.outputs.sha256 }}
+          MAC: ${{ needs.mac-ledger.outputs.sha256 }}
+        working-directory: packages/openfilm/bin/color-ledger
+        run: |
+          test -x linux-x64/openfilm-color-ledger
+          test -n "$WINDOWS" && test -n "$MAC" || exit 1
+          printf '%s  %s\n' "$WINDOWS" win32-x64/openfilm-color-ledger.exe "$MAC" darwin-arm64/openfilm-color-ledger | sha256sum --check -
       - uses: actions/download-artifact@v4
         with:
           name: openfilm-grade-win-x64

@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseColorTransform, parseCtf } from './ctf.mjs';
 import { compile } from './ops.mjs';
-import { filterCtf, withAdjust, withCurves, withHueCurves, withWheels } from './adjust.mjs';
-import { filterMarkup, pageStages, pictureCube, stagesFunction, TABLE } from './page-grade.mjs';
+import { filterCtf, withAdjust, withCurves, withHsl, withHueCurves, withWheels } from './adjust.mjs';
+import { filterMarkup, pageLut, pageStages, pictureCube, samplePictureLut, stagesFunction, stillHasHsl, TABLE } from './page-grade.mjs';
 
 const T = new URL('./transforms/', import.meta.url);
 const IN = { name: 'looks/in-rec709.ctf', text: readFileSync(new URL('in-rec709.ctf', T), 'utf8') };
@@ -74,6 +74,90 @@ test('nothing changed is nothing to draw; what cannot be drawn is left out and s
   assert.deepEqual(hue?.skipped, ['shot-a.ctf: gradingHueCurve']);
   /* the rest of the layer is drawn all the same */
   assert.ok(off(layerOnPicture(withAdjust(null, { exposure: 0.4 })), hue).most < 0.5);
+});
+
+test('an HSL band on a still is baked whole into a canvas LUT matching exact math, leaving other colors and grey clean', () => {
+  const layer = withHsl(withAdjust(null, { exposure: 0.2 }), { red: { hue: 35, saturation: 40, lightness: -15 } });
+  const files = [IN, { name: 'looks/shot-a.ctf', text: layer }, OUT];
+  /* an SVG filter leaves the band out (the old bug: nothing of it drawn); the canvas LUT bakes the whole grade */
+  assert.deepEqual(pageStages(files)?.skipped, ['shot-a.ctf: gradingHueCurve']);
+  const want = layerOnPicture(layer);
+  const lut = pageLut(files);
+  assert.equal(lut.domain, 'cct');
+  assert.equal(lut.size, 65);
+  const o = [0, 0, 0];
+  let most = 0, sum = 0, n = 0;
+  for (let r = 0; r <= 1.0001; r += 1 / 32) for (let g = 0; g <= 1.0001; g += 1 / 32) for (let b = 0; b <= 1.0001; b += 1 / 32) {
+    samplePictureLut(lut, r, g, b, o);
+    const w = want([r, g, b]);
+    for (let c = 0; c < 3; c++) { const e = Math.abs(w[c] - o[c]) * 255; most = Math.max(most, e); sum += e; n++; }
+  }
+  const mean = sum / n;
+  assert.ok(mean < 0.25, `mean error ${mean.toFixed(3)} of 255 over ${n} channel checks`);
+  assert.ok(most < 8, `max error ${most.toFixed(3)} of 255`);
+
+  const at = (r, g, b) => { const out = [0, 0, 0]; samplePictureLut(lut, r, g, b, out); return out; };
+  const red = at(0.8, 0.15, 0.15), green = at(0.15, 0.75, 0.25), grey = at(0.5, 0.5, 0.5);
+  const redWant = want([0.8, 0.15, 0.15]), greenWant = want([0.15, 0.75, 0.25]);
+  /* red visibly moved from its original color and lands on the exact graded red */
+  assert.ok(Math.max(Math.abs(red[0] - 0.8), Math.abs(red[1] - 0.15), Math.abs(red[2] - 0.15)) > 0.08, `red changed: ${red}`);
+  assert.ok(red.every((v, i) => Math.abs(v - redWant[i]) < 0.02), `red on target: ${red} vs ${redWant}`);
+  /* red band selectivity, compared against the same layer with only exposure (no HSL): green barely moves */
+  const expOnly = pageLut([IN, { name: 'looks/shot-a.ctf', text: withAdjust(null, { exposure: 0.2 }) }, OUT]);
+  const greenNoHsl = samplePictureLut(expOnly, 0.15, 0.75, 0.25, [0, 0, 0]);
+  const redNoHsl = samplePictureLut(expOnly, 0.8, 0.15, 0.15, [0, 0, 0]);
+  assert.ok(green.every((v, i) => Math.abs(v - greenWant[i]) < 0.02), `green on target: ${green}`);
+  assert.ok(Math.max(...green.map((v, i) => Math.abs(v - greenNoHsl[i]))) < 0.02, 'green untouched by the red HSL band itself');
+  assert.ok(Math.max(...red.map((v, i) => Math.abs(v - redNoHsl[i]))) > 0.08, 'red changed by the red HSL band');
+  assert.ok(Math.abs(grey[0] - grey[1]) < 0.01 && Math.abs(grey[1] - grey[2]) < 0.01, `grey stays neutral: ${grey}`);
+  assert.ok(grey[0] > 0.48, 'the exposure part of the grade is still in the LUT');
+});
+
+test('pageLut draws HSL, hue curves and a screen LUT once, in order', () => {
+  /* a 2^3 cube that swaps red and blue (its output lines are b, g, r in .cube order) */
+  const cubeSwap = ['LUT_3D_SIZE 2', '0 0 0', '0 0 1', '0 1 0', '0 1 1', '1 0 0', '1 0 1', '1 1 0', '1 1 1'].join('\n') + '\n';
+  const base = withHsl(withAdjust(null, { exposure: 0.2 }), { red: { hue: 35, saturation: 40, lightness: -15 } });
+  const mixed = withHueCurves(base, { hueSat: [[0, 1], [0.5, 1.5], [1, 1]] });
+  const files = [IN, { name: 'looks/shot-a.ctf', text: mixed }, OUT, { name: 'looks/luts/rb-swap.cube', text: cubeSwap }];
+
+  assert.equal(stillHasHsl(files), true);
+  assert.equal(stillHasHsl([IN, { name: 'looks/shot-a.ctf', text: withHueCurves(null, { hueSat: [[0, 1], [0.5, 1.5], [1, 1]] }) }, OUT]), false);
+  assert.equal(stillHasHsl([IN, OUT, { name: 'looks/luts/rb-swap.cube', text: cubeSwap }]), false);
+
+  const lut = pageLut(files);
+  const o = [0, 0, 0];
+  const want = layerOnPicture(mixed);
+  const hslOnly = layerOnPicture(base);
+  for (const rgb of [[0.8, 0.15, 0.15], [0.15, 0.7, 0.2], [0.5, 0.5, 0.5]]) {
+    samplePictureLut(lut, rgb[0], rgb[1], rgb[2], o);
+    const expected = want(rgb).reverse(); // the screen cube swaps red and blue
+    for (let c = 0; c < 3; c++) assert.ok(Math.abs(o[c] - expected[c]) < 0.03, `${rgb}: got ${o} want ${expected}`);
+  }
+  const red = [0.8, 0.15, 0.15];
+  assert.ok(Math.abs(want(red)[0] - want(red)[2]) > 0.5, 'missing or double-applied swap would fail');
+  assert.ok(Math.abs(want([0.15, 0.7, 0.2])[0] - hslOnly([0.15, 0.7, 0.2])[0]) > 0.03, 'non-HSL curve is visible');
+  assert.ok(pageStages(files)?.skipped.some((s) => s.includes('rb-swap.cube')), 'SVG alone cannot draw the cube');
+});
+
+test('page-grade.mjs and its browser-side relative imports all sit in the /__film/color module server whitelist', () => {
+  const visionSrc = readFileSync(new URL('../vision-assets.mjs', import.meta.url), 'utf8');
+  const block = visionSrc.slice(visionSrc.indexOf('const scripts = new Set(['), visionSrc.indexOf(']);', visionSrc.indexOf('const scripts = new Set([')));
+  const served = new Set([...block.matchAll(/'([^']+\.mjs)'/g)].map((m) => m[1]));
+  const srcRoot = new URL('../', import.meta.url);
+  const seen = new Set();
+  const visit = (relFile) => {
+    if (seen.has(relFile)) return;
+    seen.add(relFile);
+    const servedKey = relFile.startsWith('color/') || relFile === 'css-declarations.mjs' ? relFile : null;
+    assert.ok(servedKey && served.has(servedKey), relFile + ' is not served under /__film/ by vision-assets.mjs');
+    const src = readFileSync(new URL(relFile, srcRoot), 'utf8');
+    for (const m of src.matchAll(/from\s+['"](\.[^'"]+)['"]/g)) {
+      const spec = m[1];
+      const nextUrl = new URL(spec, new URL(relFile, srcRoot));
+      visit(decodeURIComponent(nextUrl.pathname.slice(srcRoot.pathname.length)));
+    }
+  };
+  visit('color/page-grade.mjs');
 });
 
 test('a library filter after the output works on the picture as shown, exactly', () => {

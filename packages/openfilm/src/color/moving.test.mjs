@@ -7,7 +7,7 @@ import { newCtf, withOff } from './edit.mjs';
 import { movingChain, ownIn } from './chain.mjs';
 import { COLOR_PARTS, colorFits, colorIn, gradeAt, movingGrade, withColor } from './moving.mjs';
 import { bake } from './ops.mjs';
-import { pageStages, pictureCube } from './page-grade.mjs';
+import { intoWorking, outOfWorking, pageLut, pageStages, pictureCube, stillHasHsl } from './page-grade.mjs';
 
 const standard = (name) => readFileSync(new URL(`./transforms/${name}`, import.meta.url), 'utf8');
 const IN = { name: 'in-rec709.ctf', text: standard('in-rec709.ctf') }, OUT = { name: 'out-rec709.ctf', text: standard('out-rec709.ctf') };
@@ -83,6 +83,45 @@ test('a still: its layers by the sRGB curve, a filter and an imported LUT on the
   /* the LUT is made for what the screen shows: white is half as bright through it, by whatever address it is named */
   const { data } = pictureCube([{ name: '/projects/one/looks/luts/half.cube', text: cube }], 5);
   assert.deepEqual([...data.slice(-3)], [0.5, 0.5, 0.5]);
+});
+
+test('a still keeps its HSL grid when exposure moves, including the screen LUT at its current strength', () => {
+  const text = withHsl(withAdjust(null, { exposure: 0.2 }), { red: { hue: 35, saturation: 40, lightness: -15 } });
+  const files = [IN, { name: 'shot-a.ctf', own: true, text }, OUT];
+  const grade = movingGrade(files, { size: SIZE, picture: true });
+  const fixed = pageLut(files, SIZE);
+  assert.deepEqual(grade.range, fixed.range);
+  assert.equal(grade.domain, 'cct');
+  assert.equal(far(grade.at({ exposure: [0.2] }), fixed.data), 0);
+  const changed = grade.at({ exposure: [-1] });
+  assert.ok(far(changed, fixed.data) > 0.01);
+  assert.equal(far(changed, pageLut([{ name: 'shot-a.ctf', text: withAdjust(text, { exposure: -1 }) }], SIZE).data), 0);
+
+  const cube = (gain) => 'LUT_3D_SIZE 2\n' + Array.from({ length: 8 }, (_, i) => [i & 1, (i >> 1) & 1, (i >> 2) & 1].map(v => gain * v).join(' ')).join('\n');
+  const url = 'looks/luts/half.cube';
+  const filtered = movingGrade([...files, { name: 'half.cube', url, text: cube(0.5) }], { size: SIZE, picture: true });
+  assert.equal(far(filtered.at({ lut: [100] }), pageLut([...files, { name: url, text: cube(0.5) }], SIZE).data), 0);
+  /* The cube clamps its input at white. Its unfiltered half can still be above white. */
+  const half = filtered.at({ lut: [50] });
+  for (let i = 0; i < half.length; i += 3) {
+    const rgb = [...fixed.data.slice(i, i + 3)];
+    outOfWorking(rgb);
+    const [r, g, b] = rgb.map((v) => (v + Math.min(1, v) * 0.5) / 2);
+    intoWorking(r, g, b, rgb);
+    assert.ok(far(half.subarray(i, i + 3), rgb) < 1e-6);
+  }
+  assert.equal(far(movingGrade(files, { size: SIZE }).at({ exposure: [0.2] }), still(files)), 0);
+});
+
+test('a still with only keyframed HSL uses one HSL grid even at the neutral endpoint', () => {
+  const files = [{ name: 'shot-a.ctf', own: true, text: null }];
+  const hsl = stillHasHsl(files, ['red-hue']);
+  assert.equal(hsl, true);
+  assert.equal(stillHasHsl(files, ['exposure']), false);
+  const grade = movingGrade(files, { size: SIZE, picture: true, hsl });
+  assert.equal(far(grade.at({ 'red-hue': [0] }), pageLut([], SIZE).data), 0);
+  const red = [{ name: 'shot-a.ctf', text: withHsl(null, { red: { hue: 35 } }) }];
+  assert.equal(far(grade.at({ 'red-hue': [35] }), pageLut(red, SIZE).data), 0);
 });
 
 test('a page: the steps of its filter at a moment are those of the grade written so', () => {

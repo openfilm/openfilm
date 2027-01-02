@@ -8,11 +8,11 @@
  * back in the encoding it has.
  */
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { mkdir, readFile } from 'node:fs/promises';
-import { dirname, relative, sep } from 'node:path';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { FileError, inside, trashFile } from './files.mjs';
-import { writeAtomic } from './atomic.mjs';
+import { removeFile, replaceFile, tempPath, tellGone } from './atomic.mjs';
 import { fromPlugins, wroteForPerson } from './plugin-hooks.mjs';
 
 /* a page, a color transform file (src/color), and the film's description (README.md at the project's top, its 说明
@@ -59,6 +59,17 @@ export async function readPage(root, rel) {
   return { text: decode(bytes).text, rev: revOf(bytes) };
 }
 
+/** @type {Map<string, Promise<void>>} writes waiting to check the same file's rev */
+const pageQueues = new Map();
+
+/** Follow links even when the file or some of its folders are still to be made. @param {string} abs */
+function pageKey(abs) {
+  let at = resolve(abs);
+  while (!existsSync(at) && dirname(at) !== at) at = dirname(at);
+  const path = join(realpathSync.native(at), relative(at, abs));
+  return process.platform === 'darwin' || process.platform === 'win32' ? path.normalize().toLowerCase() : path;
+}
+
 /**
  * The page `rel` written as `text` (null: taken away), when it is still the page of rev `expect` (null: when there is
  * no page there yet), in the encoding it has. Its new rev (null once taken away). `undo`: the write takes back one of
@@ -67,15 +78,44 @@ export async function readPage(root, rel) {
  * @param {{ undo?: boolean }} [how]
  */
 export async function writePage(root, rel, text, expect, { undo = false } = {}) {
+  const key = pageKey(pagePath(root, rel));
+  const next = (pageQueues.get(key) ?? Promise.resolve()).then(() => replacePage(root, rel, text, expect, undo));
+  const settled = next.then(() => {}, () => {});
+  pageQueues.set(key, settled);
+  settled.then(() => { if (pageQueues.get(key) === settled) pageQueues.delete(key); });
+  return next;
+}
+
+/** The revision now, without an event-loop gap between this check and a following rename. @param {string} abs */
+function revisionNow(abs) {
+  try { return revOf(readFileSync(abs)); }
+  catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code === 'ENOENT') return null;
+    throw e;
+  }
+}
+
+/** @param {unknown} rel @param {string | null} expect */
+const changed = (rel, expect) => new FileError(expect == null ? `${rel} is there already` : `${rel} was changed since (by the agent, or in another window)`, 409);
+
+/** Check the path and revision after earlier writes have settled, including failed ones.
+ * @param {string} root @param {unknown} rel @param {string | null} text @param {string | null} expect @param {boolean} undo
+ */
+async function replacePage(root, rel, text, expect, undo) {
   const abs = pagePath(root, rel);
   const cleanRel = relative(root, abs).split(sep).join('/');
   const bytes = existsSync(abs) ? await readFile(abs) : null;
   const now = bytes ? revOf(bytes) : null;
-  if (now !== expect) {
-    throw new FileError(expect == null ? `${rel} is there already` : `${rel} was changed since (by the agent, or in another window)`, 409);
-  }
+  if (now !== expect) throw changed(rel, expect);
   if (text == null) {
-    if (bytes) await trashFile(root, cleanRel);
+    if (bytes) {
+      await tellGone(abs);
+      if (revisionNow(abs) !== expect) throw changed(rel, expect);
+      await trashFile(root, cleanRel, () => {
+        if (revisionNow(abs) !== expect) throw changed(rel, expect);
+      });
+      if (revisionNow(abs) !== null) throw changed(rel, expect);
+    }
     wroteForPerson(root, { [cleanRel]: bytes }, { [cleanRel]: null }, { undo });
     return { rev: null };
   }
@@ -87,10 +127,20 @@ export async function writePage(root, rel, text, expect, { undo = false } = {}) 
     const refused = await value(cleanRel, text, { bytewise });
     if (refused) throw new FileError(refused.message ?? String(refused), refused.status ?? 422);
   }
-  const out = encode(text, bytewise, cleanRel);
+  const out = encode(text, bytewise, cleanRel), rev = revOf(out);
   await mkdir(dirname(abs), { recursive: true });
-  await writeAtomic(abs, out);
+  const tmp = tempPath(abs);
+  try {
+    await writeFile(tmp, out);
+    await replaceFile(tmp, abs, { beforeRename: () => {
+      if (revisionNow(abs) !== expect) throw changed(rel, expect);
+    } });
+  } catch (e) {
+    await removeFile(tmp, { force: true });
+    throw e;
+  }
+  if (revisionNow(abs) !== rev) throw changed(rel, expect);
   /* kept over an agent's write of the page from an older copy (person-edits.mjs), as the bytes written */
   wroteForPerson(root, { [cleanRel]: bytes }, { [cleanRel]: out }, { undo });
-  return { rev: revOf(out) };
+  return { rev };
 }

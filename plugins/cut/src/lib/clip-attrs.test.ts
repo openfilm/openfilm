@@ -235,3 +235,33 @@ test('a mask is copied with its keyframes, a clip\'s other keyframes left to the
   assert.deepEqual(motionOnto(['keys'], '', own), { translate: attrs.keys!.translate, 'mask-w': own['mask-w'] });
   assert.equal(motionOnto(['blend'], '', own), undefined);
 });
+
+test('graded videos and stills offer color, sound never does, and the editor handles the files', () => {
+  const style = '--of-lut: url(looks/shot-v1.ctf)';
+  for (const src of ['clip.mp4', 'photo.png']) {
+    const attrs = attrsOf({ id: 'v1', src, style });
+    assert.equal(attrs.color?.graded, true);
+    assert.ok(groupsOf(attrs).includes('color'));
+    const target = { loc: 'film.html#0.2', clip: video('v2', { style: 'opacity: 0.7' }), lengthS: 5 };
+    assert.deepEqual(pasteAttrs(attrs, new Set(['color']), [target]), []);
+  }
+  for (const clip of [{ src: 'voice.wav' }, { src: 'clip.mp4', sound: true }]) {
+    assert.ok(!groupsOf(attrsOf({ id: 'a', ...clip, style })).includes('color'));
+  }
+});
+
+test('an ungraded shot can explicitly supply empty color for paste, leaving other keyframes alone', () => {
+  for (const src of ['photo.png', 'shot.mp4']) {
+    const attrs = attrsOf({ id: 'plain', src }, { includePlainColor: true });
+    assert.ok(groupsOf(attrs).includes('color'));
+    assert.equal(attrs.color?.graded, false);
+    const motion: Motion = { opacity: [{ t: 0, v: 0.6 }], 'color-exposure': [{ t: 0, v: 1 }] };
+    const target = { loc: 'film.html#0.2', clip: video('dest'), lengthS: 3, motion };
+    const edits = pasteAttrs(attrs, new Set(['color']), [target]);
+    assert.deepEqual(edits.find((e) => e.prop === 'motion')?.value, { opacity: motion.opacity });
+    assert.deepEqual(pasteAttrs(attrs, new Set(), [target]), []);
+  }
+  for (const src of ['voice.wav', 'page.html']) {
+    assert.ok(!groupsOf(attrsOf({ id: 'plain', src }, { includePlainColor: true })).includes('color'));
+  }
+});

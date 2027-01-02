@@ -44,6 +44,14 @@ where, and CSS that says how each looks. A page draws a shot.
 - The stage, the frame in CSS pixels, is the viewport: `<meta name="viewport" content="width=…, height=…">`;
   without one, 1920 × 1080. The head is the film's own (styles, fonts, the `@keyframes` its clips move by), with no
   script.
+- An optional `<meta name="openfilm-color-layers" content="…">` in the head holds an HTML-escaped JSON array of
+  grades in film time. Each has a unique nonblank `id`, integer `startMs` and `endMs` (0 ≤ start < end), and an
+  ordered `steps` array. A grade covers the start but excludes the end, even across cuts. Overlapping grades apply
+  in array order. They leave each clip's own grade in place. The empty array needs no tag.
+  Each step has a nonblank `id` unique within the grade, a `key`, a finite `value` and an `origin` (`user`, `agent`
+  or `unknown`). `exposure` takes −4 to 4 stops, `fade` 0 to 100, and `contrast`, `soft-contrast`, `temperature`,
+  `tint`, `highlights`, `shadows`, `whites`, `blacks`, `brilliance` and `saturation` −100 to 100. Optional fields
+  are `amount` (0 to 1, default 1), `enabled` (default true), `agentId` (string) and `editedByPerson` (boolean).
 - The body is the tracks, each a `<section>`, in the order a timeline shows them: the first on top (a host stacks
   them; a page's own paint order does not). A track has no kind: any clip goes on any track. A track's clips do not
   overlap; overlapping pictures (a picture-in-picture, a title over footage) sit on different tracks. A track may be
@@ -134,7 +142,7 @@ where, and CSS that says how each looks. A page draws a shot.
     is not applied, the files between work on it in ACEScct (reached by the sRGB curve and ACEScct's, the primaries
     as they are) and back, and a file after the output on the picture as shown. What changes each channel by itself,
     a saturation and a mix of the channels are applied to a page; any other operation (hue curves, a 3D LUT) is left
-    out. A still has every operation.
+    out. A still has every operation, including HSL bands and imported 3D LUTs, drawn together once.
   - A grade moves by numbers that keyframes set, each in the place of what the clip's files say of it; what no keyframe
     says stays as they have it. A clip may have more layers of its own, `looks/shot-<id>~2.ctf`, `~3`… up to `~9`: each
     works on what those named before it in `--of-lut` make of the picture, so their order there is the order they are

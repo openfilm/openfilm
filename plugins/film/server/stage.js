@@ -1913,6 +1913,102 @@
     scope({ id, since }) { return hooks()?.scope?.(id, since ?? null) ?? null; },
     /** Every graded clip shown as it is, its color grade left off (`off`), or graded again (`split`: right of that share of the picture only): a before and after. */
     compare({ off, split }) { hooks()?.compare?.(Boolean(off), typeof split === "number" ? split : null); return true; },
+    /** Sample in picture coordinates. `time` is the requested timeline second, currentTime the decoded source second. */
+    async sampleColorFrame({ id, maxSide = 384, purpose = 'final', time = null } = {}) {
+      try {
+        const list = clips();
+        const c = id ? list.find((x) => x.id === id) : list.find((x) => x.el && x.el.tagName === 'VIDEO') || list[0];
+        if (!c || !c.el) return { error: 'no clip element on stage' };
+        const el = c.el;
+        let src = null, kind = '', sw = 0, sh = 0;
+        const original = purpose === 'original';
+        if (original && c.gradedSrc) return { error: 'original frame not decoded' };
+        if (el.seeking || !c.shown) return { error: 'clip not ready' };
+        const surface = original ? null : el.hasAttribute('data-film-vision-source') ? 'vision'
+          : el.hasAttribute('data-film-lut-source') ? 'lut' : null;
+        if (surface) {
+          src = document.querySelector(`canvas[data-film-${surface}="${CSS.escape(c.id)}"]`);
+          if (!src?.width || !src.height) return { error: 'processed frame not ready' };
+          kind = `live-${surface}-canvas`; sw = src.width; sh = src.height;
+        } else if (el.tagName === 'VIDEO') {
+          if (el.readyState < 2 || !el.videoWidth) return { error: 'video not decoded yet' };
+          src = el; kind = 'video-element'; sw = el.videoWidth; sh = el.videoHeight;
+        } else if (el.tagName === 'CANVAS' && el.width > 0) {
+          src = el; kind = 'canvas-element'; sw = el.width; sh = el.height;
+        } else if (el.tagName === 'IMG' && el.complete && el.naturalWidth > 0) {
+          src = el; kind = 'still-element'; sw = el.naturalWidth; sh = el.naturalHeight;
+        } else {
+          return { error: 'clip element not a decodable picture: ' + String(el.tagName) };
+        }
+        const cap = Math.max(64, Math.min(1024, Number(maxSide) || 384));
+        const scale = Math.min(1, cap / Math.max(sw, sh));
+        const tw = Math.max(2, Math.round(sw * scale)), th = Math.max(2, Math.round(sh * scale));
+        const currentTime = typeof el.currentTime === 'number' ? el.currentTime : null;
+        const cv = document.createElement('canvas');
+        if (cv.width !== tw || cv.height !== th) { cv.width = tw; cv.height = th; }
+        const ctx = cv.getContext('2d', { willReadFrequently: true });
+        ctx.clearRect(0, 0, tw, th);
+        ctx.drawImage(src, 0, 0, tw, th);
+        // drawImage omits CSS filters. Replay the visible surface's grade and finish in display order.
+        const processing = { lut: surface === 'lut', vision: surface === 'vision', copy: !!c.gradedSrc,
+          lighter: false, grade: false, finish: false, css: false };
+        if (!original) {
+          const style = getComputedStyle(src).filter;
+          const filters = [...style.matchAll(/url\(["']?[^#)]*#(of-(lighter|grade-\d+|finish-\d+))["']?\)/g)]
+            .filter(m => purpose !== 'picker' || !m[2].startsWith('finish-')).map(m => document.getElementById(m[1]));
+          // drawImage reads the video's encoded values. For display samples apply the same
+          // compensation as a canvas drawn from this clip. A graded canvas already carries it.
+          if (kind === 'video-element' && c.lighter && (purpose === 'final' || purpose === 'reference')) {
+            filters.unshift(document.getElementById('of-lighter'));
+          }
+          if (filters.some(f => !f)) return { error: 'filter not ready' };
+          processing.lighter = filters.some(f => f.id === 'of-lighter');
+          processing.grade = filters.some(f => f.id.startsWith('of-grade-'));
+          processing.finish = filters.some(f => f.id.startsWith('of-finish-'));
+          if (filters.length) {
+            // The picker and the reference use source coordinates. The finish mask uses the fitted picture in the clip box.
+            const box = ops.pictureIn({ id: c.id });
+            const x = box ? box.x * c.w : 0, y = box ? box.y * c.h : 0;
+            const w = box ? box.w * c.w : c.w || tw, h = box ? box.h * c.h : c.h || th;
+            const defs = filters.map(f => new XMLSerializer().serializeToString(f)).join('');
+            const image = filters.reduce((content, f) => `<g filter="url(#${f.id})">${content}</g>`,
+              `<image x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" href="${cv.toDataURL()}"/>`);
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${tw}" height="${th}" viewBox="${x} ${y} ${w} ${h}" preserveAspectRatio="none"><defs>${defs}</defs>${image}</svg>`;
+            const frame = new Image();
+            frame.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
+            await frame.decode();
+            ctx.clearRect(0, 0, tw, th);
+            ctx.drawImage(frame, 0, 0);
+          }
+          // The clip's own CSS functions follow the generated SVG filters (timeline.filtersOn).
+          const css = style.replace(/url\([^)]*\)/g, '').trim();
+          const outer = purpose === 'final' || purpose === 'reference' ? getComputedStyle(document.body).filter : 'none';
+          processing.css = purpose !== 'picker' && !!css && css !== 'none';
+          if (processing.css || outer !== 'none') {
+            ctx.filter = [processing.css && css, outer !== 'none' && outer].filter(Boolean).join(' ');
+            ctx.globalCompositeOperation = 'copy';
+            ctx.drawImage(cv, 0, 0);
+          }
+        }
+        const data = ctx.getImageData(0, 0, tw, th).data;
+        let binary = '';
+        for (let i = 0; i < data.length; i += 0x8000) {
+          const end = Math.min(data.length, i + 0x8000);
+          let chunk = '';
+          for (let j = i; j < end; j++) chunk += String.fromCharCode(data[j]);
+          binary += chunk;
+        }
+        const matrix = matrixOf(c);
+        const placed = mapRect(matrix, { left: 0, top: 0, width: c.w, height: c.h });
+        const placement = {
+          basis: [matrix.a * c.w, matrix.b * c.w, matrix.c * c.h, matrix.d * c.h, matrix.e, matrix.f],
+          box: { x: placed.left, y: placed.top, w: placed.width, h: placed.height },
+          picture: ops.pictureIn({ id: c.id }),
+        };
+        return { width: tw, height: th, channels: 4, dataBase64: btoa(binary), source: kind, currentTime,
+          clipId: c.id, time, purpose, processing, baking: Boolean(c.baking || c.settling), placement };
+      } catch (err) { return { error: String(err && err.message ? err.message : err) }; }
+    },
     /** Color files (film-folder paths) changed on disk: the clips they grade drawn through them again. */
     regraded({ paths }) { hooks()?.regraded?.(paths); return true; },
     /**

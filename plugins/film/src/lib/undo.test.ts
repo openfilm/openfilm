@@ -167,3 +167,40 @@ test('a caption track put in is taken out by undo; one taken out comes back wher
   const dropped = applyOps(structuredClone(hidden), drop) as Film;
   assert.deepEqual(applyOps(structuredClone(dropped), inverse(hidden, dropped, drop)), hidden);
 });
+
+test('one timed grade crosses a cut, edits and reopens without rewriting either shot', async () => {
+  const { filmHtml, readFilmFile } = await import('../../lib/film-doc.mjs');
+  const { keepFilm, keptValue, merge3 } = await import('../../server/person-merge.mjs');
+  const style = '--of-lut: url(looks/shot-a.ctf) url(looks/ai.ctf)';
+  const before = film([{ id: 'a', src: 'a.mp4', time: [0, 4], style }, { id: 'b', src: 'b.mp4', at: 4, time: [0, 4], style }]);
+  const grade = { id: 'day', startMs: 0, endMs: 8000, steps: [
+    { id: 'light', key: 'exposure', value: 1, origin: 'user' },
+    { id: 'tone', key: 'contrast', value: 25, origin: 'user' },
+    { id: 'warm', key: 'temperature', value: 32, origin: 'agent', agentId: 'a&b"' },
+  ] } as const;
+  const layer = { ...grade, steps: [...grade.steps] };
+  const full = roundTrip(before, [{ op: 'color-layer', id: 'day', from: null, to: layer }]);
+  assert.deepEqual(full.tracks, before.tracks);
+  const trim: Op[] = [{ op: 'color-layer', id: 'day', from: layer, to: { ...layer, startMs: 1000, endMs: 7000 } }];
+  const shorter = roundTrip(full, trim);
+  const text = filmHtml(shorter, filmHtml(full, filmHtml(before)));
+  const opened = readFilmFile(text);
+  assert.deepEqual(opened.problems, []);
+  assert.deepEqual(opened.value, shorter);
+  assert.equal(opened.doc!.colorLayers!.length, 1);
+  assert.deepEqual(opened.doc!.colorLayers![0].steps, grade.steps);
+  const again = apply(shorter, inverse(full, shorter, trim));
+  assert.deepEqual(apply(again, trim), shorter);
+  assert.throws(() => apply(shorter, trim), /changed/);
+  assert.throws(() => apply(full, [{ op: 'color-layer', id: 'day', from: layer, to: { ...layer, endMs: 0 } }]));
+  const moved = apply(shorter, [{ op: 'move', clip: 'b', at: 9 }]);
+  assert.deepEqual(moved.colorLayers, shorter.colorLayers);
+  assert.equal(moved.tracks[0].clips[1].style, style);
+  assert.deepEqual(keptValue(keepFilm(shorter)), shorter);
+  assert.deepEqual(merge3(full, shorter, { ...full, tracks: moved.tracks }).value, moved);
+  const gone = roundTrip(full, [{ op: 'color-layer', id: 'day', from: layer, to: null }]);
+  assert.deepEqual(readFilmFile(filmHtml(gone, text)).value, before);
+  const stack = ['first', 'second', 'third'].map(id => ({ ...layer, id }));
+  roundTrip({ ...before, colorLayers: stack }, [stack[1], stack[0]].map(from => ({ op: 'color-layer', id: from.id, from, to: null })));
+  roundTrip(before, [{ op: 'color-layer', id: 'day', from: null, to: layer }, ...trim]);
+});

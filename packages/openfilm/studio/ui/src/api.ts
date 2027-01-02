@@ -118,13 +118,13 @@ export interface ColorPreset {
   name: string;
   layer: string | null;
   over?: (string | null)[];
-  after: { path: string; file: string }[];
+  after: { path: string; file: string; originalFile?: string }[];
   finish: Record<string, string>;
   table: string;
   createdAt: string;
 }
 /** What one is saved from: the files after its layer with their texts. */
-export type ColorPresetInput = Pick<ColorPreset, 'name' | 'layer' | 'over' | 'finish' | 'table'> & { after: { path: string; text: string }[] };
+export type ColorPresetInput = Pick<ColorPreset, 'name' | 'layer' | 'over' | 'finish' | 'table'> & { after: { path: string; text: string; originalText?: string }[] };
 
 /** Studio's own preferences, the same for every project (studio/server/prefs.mjs). */
 export interface StudioPrefs {
@@ -142,6 +142,8 @@ export interface StudioPrefs {
   hiddenItems?: string[] | null;
   /** single files brought into the library stay where they are and are only pointed at */
   filesStay: boolean;
+  /** deleting an AI colour filter tells the chat's AI at once, for it to answer (studio/server/prefs.mjs; off by default) */
+  colorFilterDeleteNotify: boolean;
 }
 /** Where the projects library is (src/locations.mjs): the folder, its default, whether the person chose it, the free space on its disk, how many projects are in it. */
 export interface StudioLocation { path: string; default: string; chosen: boolean; free: number | null; count: number }
@@ -251,7 +253,7 @@ export const api = {
   revealProject: (id: string) => call<object>(`projects/${encodeURIComponent(id)}/reveal`, { method: 'POST', json: {} }),
   /** one of them in the system's file manager */
   openLocation: (which: keyof StudioLocations) => call<{ ok: true }>(`locations/${which}`, { method: 'POST', json: {} }),
-  setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems']; filesStay?: boolean }) => { prefsReading = null; return call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
+  setPrefs: (patch: { proxies?: Partial<StudioPrefs['proxies']>; seenVersion?: string; projectsFolder?: string | null; keys?: unknown; autoVersions?: boolean; colorFilterDeleteNotify?: boolean; libraryCategories?: StudioPrefs['libraryCategories']; packNames?: StudioPrefs['packNames']; hiddenItems?: StudioPrefs['hiddenItems']; filesStay?: boolean }) => { prefsReading = null; return call<StudioPrefs>('prefs', { method: 'PATCH', json: patch }).then((prefs) => {
     if (patch.proxies) window.dispatchEvent(new Event(PROXY_PREFS_EVENT));
     if (patch.autoVersions === undefined || Object.keys(patch).length > 1) window.dispatchEvent(new Event(PREFS_EVENT));
     return prefs;
@@ -433,6 +435,7 @@ export const api = {
   tryOut: (id: string, path: string) => call<{ clip: Record<string, unknown> & { src: string }; keyframes?: Record<string, string> } | { clips: SavedGroupClip[]; keyframes?: Record<string, string>; whole?: boolean } | { path: string }>(
     `${p(id)}/saved/try`, { method: 'POST', json: { path } },
   ),
+  colorFileGroups: (id: string, paths: string[]) => call<number[]>(`${p(id)}/color-file-groups`, { method: 'POST', json: paths }),
   /** a page of the project as text, with its rev (studio/server/page-text.mjs) */
   readPage: (id: string, path: string) => call<{ text: string; rev: string }>(`${p(id)}/page?path=${encodeURIComponent(path)}`),
   /** a page written (text null: taken away) when it is still the page of rev `expect` (null: none there yet); its new

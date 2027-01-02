@@ -8,9 +8,17 @@ import { learnedLook, lookKind, looksDir } from './browser-color.mjs';
 import { fileOf } from 'openfilm/kernel/media-links';
 import { mp4ChipDelivery } from 'openfilm/kernel/encoders';
 import { planGradeDelivery } from 'openfilm/kernel/seekable';
-import { clipEnd, frameCutRate, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
+import { clipEnd, declarations, frameCutRate, kindOf, lutsOf, readFilmFile, srcHref } from './film-doc.mjs';
 
 export class GradeDeliveryError extends Error {}
+
+// Studio records who owns a grade alongside its LUTs. Only the LUT chain
+// affects the picture, including whether adjacent edits can coalesce.
+export function withoutGradeOwnership(style = '') {
+  if (!style.includes('--of-lut')) return style;
+  return declarations(style).filter(([name]) => name !== '--of-shot-file' && name !== '--of-match-file')
+    .map(([name, value]) => `${name}: ${value}`).join('; ');
+}
 
 export function gradeShot(text) {
   if (!text || !/<video\b/i.test(text) ||
@@ -29,7 +37,10 @@ export function gradeShot(text) {
         if (clips.length || !/\.png$/i.test(clip.src) || clip.time?.length !== 2 || clip.time[0] !== 0
           || !Object.keys(clip).every(k => ['src','id','time','at'].includes(k))) return null;
         overlays.push(clip);
-      } else clips.push(clip);
+      } else {
+        if (clip.style) clip.style = withoutGradeOwnership(clip.style);
+        clips.push(clip);
+      }
     }
     if (clips.length > before && track.clips.some(c => kindOf(c) === 'still')) return null;
   }

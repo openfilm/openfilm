@@ -705,6 +705,22 @@ test('#track= is a sound\'s: a video\'s own sound is its file\'s first, and a tr
 });
 
 
+test('a timed grade round trips even in films with an implicit head, leaving their shot styles intact', () => {
+  const layer = { id: 'warm', startMs: 10, endMs: 4000, steps: [{ id: 's', key: 'temperature', value: 60, origin: 'user' }] };
+  for (const body of ['', '<body>']) {
+    const text = `<meta name="viewport" content="width=320,height=180">${body}<section><video id="g" style="--of-lut: url(looks/shot-g.ctf)" src="take.mp4#t=0,4"></video></section>${body ? '</body>' : ''}`;
+    const original = readFilmFile(text).value;
+    const next = { ...original, colorLayers: [layer] };
+    const updated = filmHtml(next, text);
+    assert.deepEqual(readFilmFile(updated).problems, []);
+    assert.deepEqual(readFilmFile(updated).value, next);
+    assert.deepEqual(readFilmFile(filmHtml(original, updated)).value, original);
+    assert.ok(readFilm({ ...original, colorLayers: [layer, layer] }).problems.length);
+    assert.ok(readFilm({ ...original, colorLayers: [{ ...layer, steps: [...layer.steps, ...layer.steps] }] }).problems.length);
+    assert.ok(readFilm({ ...original, colorLayers: [{ ...layer, steps: [{ ...layer.steps[0], key: 'unsupported' }] }] }).problems.length);
+  }
+});
+
 test('a millisecond-authored trim leaves the exact following display sample clear', () => {
   const clip = { src: 'camera.mp4', at: 0.1, time: [1.4, 1.5] };
   assert.equal(clipEnd(clip, clip.time[1] - clip.time[0]), 0.2);

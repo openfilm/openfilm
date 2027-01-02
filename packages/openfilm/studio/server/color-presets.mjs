@@ -11,12 +11,13 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { isImportedLut, lutParts } from '../../src/color/index.mjs';
 import { HttpError } from './http.mjs';
 import { studioHome } from './projects.mjs';
 import { readStoreSync, setAsideSync } from '../../src/store-file.mjs';
 
 /**
- * @typedef {{ path: string, file: string }} PresetFile `path` its place in a project; `file` its name in the store
+ * @typedef {{ path: string, file: string, originalFile?: string }} PresetFile `path` its place in a project; `file` its name in the store
  * @typedef {{
  *   id: string,
  *   name: string,
@@ -42,6 +43,7 @@ const STORED = /^[0-9a-f]{32}\.(?:ctf|clf|cube)$/;
 const FINISH = /^--of-(?:sharpen|clarity|grain|vignette)(?:-[2-9])?$/, AMOUNT = /^-?\d(?:\.\d{1,4})?$/;
 const PLACE = /^--of-place(?:-[2-9])?$/, WHERE = /^[a-z]+(?: (?:[a-z]+ -?\d+(?:\.\d+)?|path "[MLCZ\d\s,.eE+-]{1,12000}"|invert))*$/;
 const MAX_LAYERS = 9;
+const isDerivedLut = (/** @type {string} */ path) => isImportedLut(path) && lutParts(path).file !== path;
 /** 17 points a side, three bytes each, as base64 */
 const TABLE_LENGTH = Math.ceil((17 ** 3 * 3) / 3) * 4;
 
@@ -73,7 +75,10 @@ export function colorPresetsOf(raw) {
     const name = cleanName(one.name);
     if (typeof one.id !== 'string' || !PRESET_ID.test(one.id) || seen.has(one.id) || !name) continue;
     const layer = isLayer(one.layer) ? /** @type {string} */ (one.layer) : null;
-    const after = (Array.isArray(one.after) ? one.after : []).filter((/** @type {any} */ f) => isLookPath(f?.path) && typeof f.file === 'string' && STORED.test(f.file)).slice(0, 4).map((/** @type {any} */ f) => ({ path: f.path, file: f.file }));
+    const after = (Array.isArray(one.after) ? one.after : []).filter((/** @type {any} */ f) => isLookPath(f?.path) && typeof f.file === 'string' && STORED.test(f.file)).slice(0, 4).map((/** @type {any} */ f) => ({
+      path: f.path, file: f.file,
+      ...(isDerivedLut(f.path) && typeof f.originalFile === 'string' && /^[0-9a-f]{32}\.cube$/.test(f.originalFile) ? { originalFile: f.originalFile } : {}),
+    }));
     const finish = finishOf(one.finish);
     const over = layersOf(one.over);
     if (!layer && !over && !after.length && !Object.keys(finish).length) continue;
@@ -106,7 +111,7 @@ function writeColorPresets(presets) {
   renameSync(at, listFile());
   const files = readdirSync(folder());
   if (files.some((file) => file.startsWith(`${basename(listFile())}.damaged-`))) return next;
-  const named = new Set(next.flatMap((p) => p.after.map((f) => f.file)));
+  const named = new Set(next.flatMap((p) => p.after.flatMap((f) => f.originalFile ? [f.file, f.originalFile] : [f.file])));
   for (const file of files) if (STORED.test(file) && !named.has(file)) rmSync(join(folder(), file), { force: true });
   return next;
 }
@@ -134,6 +139,9 @@ export function saveColorPreset(body) {
   if (input.over != null && !over) throw new HttpError(400, `over: up to ${MAX_LAYERS} layers, each a color file’s text, or null for one with nothing in it`);
   const files = Array.isArray(input.after) ? input.after : [];
   if (files.length > 4 || files.some((f) => !isLookPath(f?.path) || typeof f.text !== 'string' || !f.text || f.text.length > MAX_FILE)) throw new HttpError(400, 'after: up to 4 color files, each with its path under looks/ and its text');
+  if (files.some((f) => f.originalText !== undefined && (!isDerivedLut(f.path) || typeof f.originalText !== 'string' || !f.originalText || f.originalText.length > MAX_FILE))) {
+    throw new HttpError(400, 'originalText requires a derived LUT and its original cube text');
+  }
   const finish = finishOf(input.finish);
   if (input.layer == null && !over && !files.length && !Object.keys(finish).length) throw new HttpError(400, 'Nothing to save: this clip has no color of its own.');
   const before = readColorPresets(true);
@@ -144,7 +152,10 @@ export function saveColorPreset(body) {
     name: cleanName(input.name) || 'Preset',
     layer: input.layer ?? null,
     ...(over ? { over } : {}),
-    after: files.map((f) => ({ path: f.path, file: store(f.path, f.text) })),
+    after: files.map((f) => ({
+      path: f.path, file: store(f.path, f.text),
+      ...(f.originalText ? { originalFile: store(lutParts(f.path).file, f.originalText) } : {}),
+    })),
     finish,
     table: tableOf(input.table),
     createdAt: new Date().toISOString(),

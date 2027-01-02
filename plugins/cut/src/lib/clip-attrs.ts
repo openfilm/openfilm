@@ -98,7 +98,7 @@ export interface CopiedAttrs {
   /** Null: it has none of the library's motions. */
   motion: Partial<Record<PresetSlot, Preset>> | null;
   /** Null: it has no color. `graded`: it has files (its clip as it is now says which). */
-  color: { graded: boolean; finish: LookSet; filter: { name: string; args: string }[]; effects: LookSet; keys: Motion } | null;
+  color: { graded: boolean; plain?: boolean; finish: LookSet; filter: { name: string; args: string }[]; effects: LookSet; keys: Motion } | null;
   /** Null: at its own speed. `points`: it changes along these. */
   speed: { speed: number; points: SpeedPoint[] | null } | null;
   volume: number;
@@ -150,7 +150,7 @@ const FILTER_EFFECTS = Object.keys(EFFECTS).filter((k) => EFFECTS[k as keyof typ
  * The attributes of a clip, as film.html has them. `keyframes`: the film's, for its motions; `block`: the clip on the
  * timeline, for its speed.
  */
-export function attrsOf(clip: AttrClip, { keyframes, block }: { keyframes?: Readonly<Record<string, string>>; block?: TimelineBlock } = {}): CopiedAttrs {
+export function attrsOf(clip: AttrClip, { keyframes, block, includePlainColor }: { keyframes?: Readonly<Record<string, string>>; block?: TimelineBlock; includePlainColor?: boolean } = {}): CopiedAttrs {
   const style = clip.style ?? '';
   const read = (prop: string) => declared(style, prop);
   const flip = flipIn(read);
@@ -161,6 +161,7 @@ export function attrsOf(clip: AttrClip, { keyframes, block }: { keyframes?: Read
   const filter = (filterParts(read('filter')) ?? []).filter(isColor);
   const finish = lookStyle({ id: clip.id, style: clip.style });
   const graded = read('--of-lut') != null;
+  const plain = !graded && !filter.length && !Object.values(finish).some((v) => v != null) && !Object.keys(colorKeys).length;
   const corners = radiusCorners(read('border-radius'));
   const cast = shadowOf(read('filter'));
   const its = Object.fromEntries(STYLE_GROUPS.flatMap((group) => {
@@ -183,8 +184,8 @@ export function attrsOf(clip: AttrClip, { keyframes, block }: { keyframes?: Read
     blend: { opacity: read('opacity') ?? null, mode: read('mix-blend-mode') ?? null },
     mask: shape ? { shape: seenMask(shape, flip), stroke: maskStrokeOf(read('filter')) ?? null, keys: seenKeys(maskKeys, flip) } : null,
     motion: motionsOf(style, keyframes),
-    color: graded || filter.length || Object.values(finish).some((v) => v != null) || Object.keys(colorKeys).length
-      ? { graded, finish, filter, effects: Object.fromEntries(FILTER_EFFECTS.map((prop) => [prop, read(prop) ?? null])), keys: colorKeys } : null,
+    color: !plain || (includePlainColor && isShot(clip))
+      ? { graded, ...(plain ? { plain } : {}), finish, filter, effects: Object.fromEntries(FILTER_EFFECTS.map((prop) => [prop, read(prop) ?? null])), keys: colorKeys } : null,
     speed: block && canChangeSpeed(block) && (block.curve || (block.speed ?? 1) !== 1) ? { speed: block.speed ?? 1, points: block.curve ? shownPoints(block) : null } : null,
     volume: clip.volume ?? 1,
     audio: clipAudio(clip),

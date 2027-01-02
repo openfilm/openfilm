@@ -8,7 +8,13 @@ import { DEFAULT_STAGE } from '../../lib/film-doc.mjs';
 import type { Clip, Film, Op } from './records.ts';
 
 /** An edit of another file than film.html, one step with the film's: each resolves to null, or why it could not. */
-export type OutsideStep = { undo: () => Promise<string | null>; redo: () => Promise<string | null> };
+export type OutsideStep = {
+  undo: () => Promise<string | null>;
+  redo: () => Promise<string | null>;
+  retryOnFailure?: boolean;
+  /** Restore the files if the accompanying film edit failed, reporting any further failures with the original one. */
+  rollback?: (why: string, direction?: 'undo' | 'redo') => Promise<string>;
+};
 
 /** Deep copy of plain JSON. */
 const copy = <T,>(v: T): T => structuredClone(v);
@@ -89,6 +95,7 @@ export function inverse(before: Film, after: Film, ops: Op[]): Op[] {
   const now = index(after);
   const ids = new Set<string>();
   const undo: Op[] = [];
+  const layerIds = before.colorLayers?.map(l => l.id) ?? [];
   /* In a batch that only moves clips between existing tracks and trims or removes them, a moved clip identifies
      its destination even if the overwrite removed every clip originally on that track. */
   const stableIndexes = ops.every((op) => op.op === 'split' || op.op === 'remove'
@@ -115,6 +122,13 @@ export function inverse(before: Film, after: Film, ops: Op[]): Op[] {
       continue;
     }
     if (op.op === 'stage') { const { w, h } = before.stage ?? DEFAULT_STAGE; undo.push({ op: 'stage', w, h }); continue; }
+    if (op.op === 'color-layer') {
+      const index = layerIds.indexOf(op.id);
+      if (!op.to) layerIds.splice(index, 1);
+      else if (!op.from) layerIds.splice(op.index ?? layerIds.length, 0, op.id);
+      undo.push({ op: op.op, id: op.id, from: op.to, to: op.from, ...(!op.to ? { index } : {}) });
+      continue;
+    }
     if (op.op === 'keyframes') continue;
     if (op.op === 'insert') { for (const [id] of now) if (!was.has(id)) ids.add(id); continue; }
     if (op.op === 'props') {
