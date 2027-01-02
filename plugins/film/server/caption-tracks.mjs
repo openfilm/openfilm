@@ -196,21 +196,27 @@ function srtCues(text) {
   const starts = (/** @type {number} */ i) => (i < 0 ? !cue : !lines[i].trim());
   /** What the file has over its first times: some number their captions, a few name them, others do neither. @type {'number' | 'name' | 'none' | undefined} */
   let over;
+  /** How many times came so far, those that cannot be read too. */
+  let count = 0;
+  /** Numbers over times in a file with none over its first ones: what another would have in common with each, and the words without it. @type {{ like: string[], cue: import('../lib/captions.mjs').VttCue | null, text: string }[]} */
+  const unsure = [];
   /** Ends the caption being read. @param {boolean} [times] whether the next one's times come here; at the end of the file every line is words */
   const close = (times = false) => {
     /* over the times is the next caption's number: right over them or a block of its own. A name is one only in a file
-       that names its captions, and a number in a file without them only when it is the next one: any other is words */
-    const last = lines.findLastIndex((l) => l.trim());
-    const right = last === lines.length - 1, own = starts(last - 1);
+       that names its captions */
+    const all = lines, last = all.findLastIndex((l) => l.trim());
+    const right = last === all.length - 1, own = starts(last - 1);
     over ??= last < 0 ? 'none' : number(last) ? 'number' : right && own ? 'name' : 'none';
-    const id = number(last) ? (right || own) && (over !== 'none' || Number(lines[last]) === cues.length + 1) : right && own && over === 'name';
-    if (times && last >= 0 && id) lines.length = last;
-    if (cue) {
-      /* a file joined from pieces of WebVTT has their headers and notes among its captions */
-      const aside = lines.findIndex((l, i) => i > 0 && starts(i - 1) && /^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/.test(l));
-      const words = (aside < 0 ? lines : lines.slice(0, aside)).join('\n').replace(/\{\\[^}]*\}/g, '');
-      cue.text = words.split('\n').filter((l) => l.trim()).join('\n').trim().replace(SRT_LESS_THAN, '&lt;');
-    }
+    const id = times && last >= 0 && (number(last) ? right || own : right && own && over === 'name');
+    /* a file joined from pieces of WebVTT has their headers and notes among its captions */
+    const aside = all.findIndex((l, i) => i > 0 && starts(i - 1) && /^(?:WEBVTT|NOTE|STYLE|REGION)(?:\s|$)/.test(l));
+    const words = (/** @type {number} */ to) => all.slice(0, aside < 0 ? to : Math.min(aside, to)).join('\n').replace(/\{\\[^}]*\}/g, '')
+      .split('\n').filter((l) => l.trim()).join('\n').trim().replace(SRT_LESS_THAN, '&lt;');
+    /* how far it is from its caption's place in the file */
+    const off = id && over === 'none' ? Number(all[last]) - count - 1 : 0;
+    if (off) unsure.push({ like: [`+${off}`, `=${Number(all[last])}`], cue, text: words(last) });
+    if (cue) cue.text = words(id && !off ? last : all.length);
+    if (times) count++;
     lines = [];
   };
   for (const line of text.replace(/\r\n?/g, '\n').split('\n')) {
@@ -228,6 +234,11 @@ function srtCues(text) {
     } else lines.push(line);
   }
   close();
+  /* only the first number is missing, as in a file cut from a longer one, when another is as far from its place (`149`,
+     `150`) or the same (some files have `1` over every caption). One alone is words: `1984` */
+  const once = new Set(), twice = new Set();
+  for (const x of unsure.flatMap((u) => u.like)) (once.has(x) ? twice : once).add(x);
+  for (const u of unsure) if (u.cue && u.like.some((x) => twice.has(x))) u.cue.text = u.text;
   return cues;
 }
 

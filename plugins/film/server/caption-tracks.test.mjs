@@ -182,6 +182,11 @@ test('an SRT file keeps every caption and all its words, loosely written as it m
   assert.deepEqual(read('1', one, 'Hello', '', 'there', two, 'Hi'), [[1, 2, 'Hello\nthere'], [3, 4, 'Hi']], 'the same in a file with numbers, one of them missing');
   assert.deepEqual(read(one, 'Hello', '', '1984', two, 'Hi'), [[1, 2, 'Hello\n1984'], [3, 4, 'Hi']], 'a number that is not the next one in a file without them');
   assert.deepEqual(read(one, 'Hello', '', '2', two, 'Hi'), [[1, 2, 'Hello'], [3, 4, 'Hi']], 'only the first number missing');
+  const three = '00:00:05,000 --> 00:00:06,000', four = '00:00:07,000 --> 00:00:08,000';
+  assert.deepEqual(read(one, 'Hi', '', '149', two, 'There', '', '150', three, 'End'), [[1, 2, 'Hi'], [3, 4, 'There'], [5, 6, 'End']], 'the same in a part of a longer file');
+  assert.deepEqual(read(one, 'Hi', '', '149', two, 'There', '', '1984', three, 'Two', '', '151', four, 'End'), [[1, 2, 'Hi'], [3, 4, 'There\n1984'], [5, 6, 'Two'], [7, 8, 'End']], 'a number among them that is no caption\'s');
+  assert.deepEqual(read(one, 'Hi', '', '149', '00:00:03,000', 'Lost', '', '150', three, 'End'), [[1, 2, 'Hi'], [5, 6, 'End']], 'times among them that cannot be read');
+  assert.deepEqual(read(one, 'Hi', '', '1', two, 'There', '', '1', three, 'End'), [[1, 2, 'Hi'], [3, 4, 'There'], [5, 6, 'End']], 'the same number over every caption');
   assert.deepEqual(read('1', one, 'Hello', '', '1984'), [[1, 2, 'Hello\n1984']], 'a number at the end of the file');
   assert.deepEqual(read('intro', '00:01.000 --> 00:02.000', 'Hello', '', 'outro', '00:03.000 --> 00:04.000', 'Two'), [[1, 2, 'Hello'], [3, 4, 'Two']], 'captions with names');
 });
