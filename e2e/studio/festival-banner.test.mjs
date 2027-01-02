@@ -17,7 +17,9 @@ before(async () => {
       const state = useFestival();
       return <><FestivalBanner dressed={{tone:'dark'}}/><output>{[state.visible, state.freeChat, state.sale].join(' ')}</output></>;
     }
-    createRoot(document.querySelector('main')).render(<Home/>);
+    const root = createRoot(document.querySelector('main'));
+    window.view = page => root.render(page === 'home' ? <Home/> : <div data-page={page}>{page}</div>);
+    window.view('home');
   `, {
     '@/i18n': 'export const useLanguage=()=>window.lang;',
     '@/lib/host': 'export const studioHost={festivalStatus:async()=>{ window.checks++; return window.statusReply; }};',
@@ -167,4 +169,84 @@ for (const lang of ['zh-CN', 'en']) test('the home banner keeps both offers insi
       if (!flags) assert.ok(await button(/重试|Retry/).isVisible(), 'retry at ' + width);
     }
   }
+});
+
+test('dismissing the banner persists across navigation, windows, and reloads within a phase, and reappears on the next phase', async t => {
+  const context = await browser.newContext({ offline: true, viewport: { width: 1760, height: 300 } });
+  t.after(() => context.close());
+
+  async function openOriginHome(now) {
+    const page = await context.newPage();
+    t.after(() => page.close());
+    page.setDefaultTimeout(3000);
+    await page.clock.setFixedTime(now);
+    await page.route('https://festival-banner.test/**', route => route.fulfill({
+      contentType: 'text/html',
+      body: '<!doctype html><style>body{margin:0;background:#10191e}button{border:0;background:none;font-family:system-ui}output{display:none}</style><main></main>',
+    }));
+    await page.goto('https://festival-banner.test/');
+    await page.evaluate(reply => {
+      window.owner = 'fixture';
+      window.lang = 'zh-CN';
+      window.links = [];
+      window.checks = 0;
+      window.statusReply = reply;
+    }, { ...live, now });
+    await page.addScriptTag({ content: script });
+    return {
+      page,
+      nav: page.getByRole('navigation'),
+      button: name => page.getByRole('button', { name }),
+      state: () => page.locator('output').textContent(),
+      async update(nextNow) {
+        await page.clock.setFixedTime(nextNow);
+        await page.evaluate(async reply => {
+          window.statusReply = reply;
+          document.dispatchEvent(new Event('visibilitychange'));
+          await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }, { ...live, now: nextNow });
+      },
+    };
+  }
+
+  const first = await openOriginHome(start);
+  const second = await openOriginHome(start);
+  await first.button('收起横幅').waitFor();
+  await second.button('收起横幅').waitFor();
+
+  // Dismissing in one window hides the banner in the other window via the storage event.
+  await first.button('收起横幅').click();
+  await first.nav.waitFor({ state: 'detached' });
+  await second.nav.waitFor({ state: 'detached' });
+
+  // Navigating away unmounts Home/FestivalBanner; returning in the same phase keeps it hidden.
+  await first.page.evaluate(() => window.view('projects'));
+  await first.page.locator('[data-page="projects"]').waitFor();
+  await first.page.evaluate(() => window.view('home'));
+  await first.page.waitForFunction(() => document.querySelector('output')?.textContent === 'true true true');
+  assert.equal(await first.nav.count(), 0);
+
+  // A fresh page in the same phase also keeps the banner hidden.
+  const reopenedEarly = await openOriginHome(start + 1000);
+  await reopenedEarly.page.waitForFunction(() => document.querySelector('output')?.textContent === 'true true true');
+  assert.equal(await reopenedEarly.nav.count(), 0);
+  assert.equal(await reopenedEarly.page.evaluate(() => localStorage.getItem('ny27.banner.dismissed')), 'early');
+
+  // Crossing Beijing midnight into the open phase shows the banner again once.
+  const openAt = start + 60000;
+  await first.update(openAt);
+  await first.button('收起横幅').waitFor();
+  await first.button('收起横幅').click();
+  await first.nav.waitFor({ state: 'detached' });
+
+  await first.page.evaluate(() => window.view('projects'));
+  await first.page.locator('[data-page="projects"]').waitFor();
+  await first.page.evaluate(() => window.view('home'));
+  await first.page.waitForFunction(() => document.querySelector('output')?.textContent === 'true true true');
+  assert.equal(await first.nav.count(), 0);
+
+  const reopenedOpen = await openOriginHome(openAt + 1000);
+  await reopenedOpen.page.waitForFunction(() => document.querySelector('output')?.textContent === 'true true true');
+  assert.equal(await reopenedOpen.nav.count(), 0);
+  assert.equal(await reopenedOpen.page.evaluate(() => localStorage.getItem('ny27.banner.dismissed')), 'open');
 });

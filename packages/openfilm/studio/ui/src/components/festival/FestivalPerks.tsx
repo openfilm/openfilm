@@ -9,6 +9,7 @@ import { Toast, useToast } from '../Toast';
 import type { Dressed } from '../chat-home/use-look';
 import looks from '../chat-home/Looks.module.css';
 import { demoMode, showFestival, useFestival, signInFromCatalog, useGuestPage, useFestivalRetry } from './campaign';
+import { dismissBanner, dismissedBannerPeriod, subscribeBannerDismissed } from './banner-dismiss';
 import { useFestivalEnglish } from './locale';
 import wrapped from './art/gift.svg';
 import opened from './art/gift-open.svg';
@@ -205,7 +206,7 @@ export function FestivalBanner({ dressed }: { dressed: Dressed }) {
   const { visible, phase, offlineBanner, freeChat, sale } = useFestival();
   const { checking, retry } = useFestivalRetry();
   const period = offlineBanner ?? phase;
-  const [dismissed, dismiss] = React.useState<typeof period | null>(null);
+  const dismissed = React.useSyncExternalStore(subscribeBannerDismissed, () => dismissedBannerPeriod(demoMode));
   if ((period !== 'early' && period !== 'open') || dismissed === period) return null;
   const title = t.launchTitle;
   const chatLabel = freeChat ? t.freeDeepSeek : offlineBanner ? t.chatPending : t.chatPaused;
@@ -227,7 +228,7 @@ export function FestivalBanner({ dressed }: { dressed: Dressed }) {
           onClick={() => visible ? showFestival('hub') : retry()}>
           {visible ? t.allEvents : checking ? t.checking : t.retry}<ChevronRight size={13} aria-hidden />
         </button>
-        <button type="button" className={styles.close} aria-label={t.dismissBanner} onClick={() => dismiss(period)}><X size={13} aria-hidden /></button>
+        <button type="button" className={styles.close} aria-label={t.dismissBanner} onClick={() => dismissBanner(period, demoMode)}><X size={13} aria-hidden /></button>
       </nav>
     </div>
   );
