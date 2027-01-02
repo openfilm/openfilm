@@ -1225,6 +1225,10 @@ async function filmElsewhere(root, dir, value, timeline = '', privateRate) {
   return clipView;
 }
 
+/** Keep a static clip opacity for the target editor to apply after the clip has been rendered. */
+/** @param {unknown} style */
+const fullClipOpacity = (style) => `${typeof style === 'string' && style.trim() ? `${style.trim().replace(/;\s*$/, '')}; ` : ''}opacity: 1 !important;`;
+
 /**
  * A film's captions as it draws them, for a draft whose editor draws their words itself: the caption tracks shown, in a
  * film of their own that the browser lays out (timeline.mjs captionLayouts), so that a line is broken, placed and sized
@@ -1252,15 +1256,16 @@ async function drawnCaptions(cues, doc, { root, scratch, markup, browser, signal
  * at the project's own files. `change`: fields of the clip to change (its `time`); `doc`: the edit to take it from
  * (film.html by default). `remove()` when done.
  * @param {string} root @param {string} clipId
- * @param {{ change?: Record<string, unknown>, doc?: import('../lib/film-doc.mjs').FilmDoc, timeline?: string, privateRate?: number }} [options]
+ * @param {{ change?: Record<string, unknown>, doc?: import('../lib/film-doc.mjs').FilmDoc, timeline?: string, privateRate?: number, neutralOpacity?: boolean }} [options]
  */
-async function clipFilm(root, clipId, { change = {}, timeline, doc = filmDoc(timeline), privateRate } = {}) {
+async function clipFilm(root, clipId, { change = {}, timeline, doc = filmDoc(timeline), privateRate, neutralOpacity = false } = {}) {
   const track = doc.tracks.find((t) => t.clips.some((c) => c.id === clipId));
   const clip = track?.clips.find((c) => c.id === clipId);
   if (!track || !clip) throw new ExportError(`${FILM_FILE} has no clip "${clipId}"`);
   const dir = join(root, '.openfilm', 'cache', 'export', `clip-${process.pid}-${randomBytes(4).toString('hex')}`);
   await mkdir(dir, { recursive: true });
-  const clipView = await filmElsewhere(root, dir, { stage: doc.stage, tracks: [{ clips: [{ ...clip, ...change, at: 0 }], ...(track.muted ? { muted: true } : {}) }] }, timeline, privateRate);
+  const clipView = await filmElsewhere(root, dir, { stage: doc.stage, tracks: [{ clips: [{ ...clip, ...change,
+    ...(neutralOpacity ? { style: fullClipOpacity(change.style ?? clip.style) } : {}), at: 0 }], ...(track.muted ? { muted: true } : {}) }] }, timeline, privateRate);
   return { dir, stage: doc.stage, clipView, remove: () => tidy(dir) };
 }
 
@@ -1320,7 +1325,8 @@ async function sourceClipFilm(root, picture, native, doc, timeline) {
   const to = Math.min(native, from + (picture.end - picture.at) * picture.speed);
   const tweaks = clip.overrides?.filter((o) => o.at !== undefined) ?? [];
   const fade = fittedFade(clipFade(clip), picture.end - picture.at);
-  const plain = { ...clip, disabled: undefined, speed: 1, overrides: tweaks.length ? tweaks : undefined };
+  const plain = { ...clip, disabled: undefined, speed: 1, overrides: tweaks.length ? tweaks : undefined,
+    ...(picture.alpha != null ? { style: fullClipOpacity(clip.style) } : {}) };
   /* The source is drawn at 1x and the draft plays it at its native speed. Keep CSS motion on the original film's
      clock too, including the handles before and after the cut. */
   const timed = (/** @type {number} */ at) => picture.animationTiming ? { style: [clip.style,
@@ -3403,12 +3409,16 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
             const into = several && !app && kind === 'page' ? films?.find((f) => f.folder === timelineOfSrc(row.src, film.folder)) : undefined;
             const intoText = into && into !== film ? textOf(into) : undefined;
             const nested = intoText !== undefined && into ? { key: keyOf(into.folder), ...filmDoc(intoText).stage, sound: false, heard, volume } : undefined;
+            /* Draft and XML writers serialize fixed clip alpha; FCPXML and OTIO keep it in the rendered media. */
+            const nativeAlpha = (app || xmeml) && !fade && !c.animationTiming && c.draftStyle && Number.isFinite(c.draftStyle.opacity) && c.draftStyle.opacity < 1
+              ? Math.max(0, c.draftStyle.opacity) : undefined;
             pictures.push({ id: row.id, kind, src: row.src, path, at: c.at, end: c.end, from: c.from, speed: c.speed, box: row.box,
               ...(sourceStarts && kind === 'video' ? { writtenFrom: sourceStarts.get(row.id) ?? c.from, to: c.to } : {}),
               ...(nested ? { nested } : {}),
               ...(kind === 'video' && row.speedCurve ? { curve: row.speedCurve, to: c.to } : {}),
               ...(row.reverse ? { reverse: true, to: c.to } : {}), ...(treat?.speed || treat?.curve ? { paced: true } : {}),
               ...(draftLook ? { draftLook } : {}), ...(moved && !('reason' in moved) ? { draftMotion: moved } : {}),
+              ...(nativeAlpha != null ? { alpha: nativeAlpha } : {}),
               track: ti, hidden: Boolean(track.hidden || row.disabled), styled: Boolean(row.class || ownLook(row.style ?? '').length || c.hasEffect),
               ...(c.fit ? { fit: c.fit } : {}), ...(c.position ? { position: c.position } : {}), ...(fade ? { faded: true, fade } : {}), facts: f,
               ...(c.animationTiming ? { animationTiming: c.animationTiming } : {}) });
@@ -3962,7 +3972,8 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
         try {
           const one = layer ? await layerFilm(root, id, layer, time, doc, markup, played ? 1 : undefined)
             : fullSource ? await sourceClipFilm(root, p, native, doc, markup)
-            : await clipFilm(root, id, { change: { time, disabled: undefined, /* all of its part, over exactly its frames */ ...(p.curve ? { speed: (time[1] - time[0]) / seconds } : {}) }, doc, timeline: markup, privateRate: exactReverse ? rate.fps : undefined });
+            : await clipFilm(root, id, { change: { time, disabled: undefined, /* all of its part, over exactly its frames */ ...(p.curve ? { speed: (time[1] - time[0]) / seconds } : {}) },
+              neutralOpacity: p.alpha != null, doc, timeline: markup, privateRate: exactReverse ? rate.fps : undefined });
           try {
             /** @param {Record<string, unknown>} how @param {string} [to] */
             const draw = async (how, to = staged(file)) => {

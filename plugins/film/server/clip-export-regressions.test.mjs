@@ -348,6 +348,55 @@ test('Jianying exports native controls for opacity, rotation and a hard rectangl
   assert.ok(!soft.extra_material_refs.includes(mask.id));
 });
 
+test('a page clip opacity stays on the clip in Jianying and DaVinci exports', ffmpeg, async () => {
+  const root = join(scratch, 'clip-opacity-native'); mkdirSync(root);
+  writeFileSync(join(root, 'page.html'), '<!doctype html><body style="margin:0;background:rgb(255,128,0)"><script>window.film={width:160,height:90,duration:1,frame(){}}</script>');
+  writeFileSync(join(root, 'nested.html'), '<!doctype html><body style="margin:0;background:black"><div style="position:absolute;inset:0;background:white;opacity:.65"></div><script>window.film={width:160,height:90,duration:1,frame(){}}</script>');
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:size=160x90', '-frames:v', '1', '-pix_fmt', 'rgba', join(root, 'still.png')]);
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'plain', src: 'page.html', time: [0, 1] },
+    { id: 'opacity-80', src: 'page.html', at: 1, time: [0, 1], style: 'opacity: 0.8' },
+    { id: 'nested', src: 'nested.html', at: 2, time: [0, 1] },
+    { id: 'still-80', src: 'still.png', at: 3, time: [0, 1], style: 'opacity: 0.8' },
+  ] }] }));
+
+  for (const format of ['jianying', 'capcut']) {
+    const draft = dirname(await exported(root, { kind: 'nle', format, fps: 30, subtitles: false, alpha: 'png', media: 'copy' }));
+    const info = JSON.parse(readFileSync(join(draft, draftFile()), 'utf8'));
+    const segment = info.tracks.flatMap((track) => track.segments).find((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === 'opacity-80.mov');
+    assert.equal(segment?.clip.alpha, 0.8, `${format} clip keeps its 80% opacity`);
+    const material = info.materials.videos.find((m) => m.id === segment?.material_id);
+    const rendered = material?.path.replace(JIANYING_DRAFT_PATH, draft);
+    assert.deepEqual(pixel(rendered), [255, 128, 0, 255], `${format} page media stays at full opacity`);
+    const inner = info.tracks.flatMap((track) => track.segments).find((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === 'nested.mov');
+    assert.equal(inner?.clip.alpha, 1, `${format} does not promote nested page opacity to the clip`);
+    const innerMedia = info.materials.videos.find((m) => m.id === inner?.material_id)?.path.replace(JIANYING_DRAFT_PATH, draft);
+    assert.deepEqual(pixel(innerMedia), [166, 166, 166, 255], `${format} retains opacity inside the page`);
+    const still = info.tracks.flatMap((track) => track.segments).find((s) => info.materials.videos.find((m) => m.id === s.material_id)?.material_name === 'still.png');
+    assert.equal(still?.clip.alpha, 0.8, `${format} image clip keeps its 80% opacity`);
+  }
+
+  const xmlFolder = dirname(await exported(root, { kind: 'nle', format: 'xml', fps: 30, subtitles: false, alpha: 'png', media: 'copy' }));
+  const xml = readFileSync(join(xmlFolder, 'Regression.xml'), 'utf8');
+  assert.match(xml, /<effectid>opacity<\/effectid>[\s\S]*?<value>80<\/value>/, 'the XML clip has its 80% opacity control');
+  assert.deepEqual(pixel(join(xmlFolder, 'media', 'opacity-80.mov')), [255, 128, 0, 255], 'the rendered XML media stays at full opacity');
+});
+
+test('FCPXML and OTIO keep fixed outer opacity in the rendered media', ffmpeg, async () => {
+  const root = join(scratch, 'opacity'); mkdirSync(root);
+  writeFileSync(join(root, 'page.html'), '<!doctype html><body style="margin:0;background:rgb(255,128,0)"><script>window.film={width:160,height:90,duration:1,frame(){}}</script>');
+  writeFileSync(join(root, 'film.html'), filmHtml({ stage: { w: 160, h: 90 }, tracks: [{ clips: [
+    { id: 'overlay', src: 'page.html', time: [0, 1], style: 'opacity: 0.8' },
+  ] }] }));
+  const alphas = [];
+  for (const format of ['otio', 'fcpxml']) {
+    const out = await exported(root, { kind: 'nle', format, fps: 30, subtitles: false,
+      alpha: format === 'otio' ? 'png' : 'prores4444', media: 'copy' });
+    alphas.push(pixel(join(dirname(out), 'media', 'overlay.mov'))[3]);
+  }
+  assert.ok(alphas.every((alpha) => Math.abs(alpha - 204) <= 2), `expected 80% alpha in OTIO and FCPXML, got ${alphas}`);
+});
+
 test('a Jianying draft reads footage the browser does not decode through the copy a video export plays', ffmpeg, async () => {
   /* ProRes, which no browser decodes: as HEVC on a Windows computer without its decoder (a person's report,
      2026-12-09: the draft failed, "this browser can't play its video (PipelineStatus::PIPELINE_ERROR_DECODE)", where
