@@ -1,0 +1,382 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "plan",
+  "description": "The plan: the project's tasks as a flow board that people and agents share. See where the film is, what is next, what waits on what; hand a task to an agent and it writes its progress back.",
+  "author": {
+    "name": "OpenFilm",
+    "url": "https://openfilm.dev"
+  },
+  "homepage": "https://openfilm.dev",
+  "repository": "https://github.com/openfilm/openfilm/tree/main/plugins/plan",
+  "license": "MIT",
+  "extensions": {
+    "dev.openfilm": {
+      "order": 4,
+      "icon": "route",
+      "title": {
+        "en": "Plan",
+        "zh-CN": "计划",
+        "ja": "プラン",
+        "ko": "계획",
+        "es": "Plan"
+      },
+      "summary": {
+        "en": "The project's tasks as a flow board people and agents share: what is done, what is next, what waits on what.",
+        "zh-CN": "把项目的任务摆成一张人和智能体共用的流程板：做到哪了、下一步是什么、谁等谁。",
+        "ja": "プロジェクトのタスクを、人とエージェントが共有するフローボードに：どこまでできたか、次は何か、何が何を待っているか。",
+        "ko": "프로젝트의 작업을 사람과 에이전트가 함께 쓰는 흐름 보드로: 무엇이 끝났는지, 다음은 무엇인지, 무엇이 무엇을 기다리는지.",
+        "es": "Las tareas del proyecto en un tablero de flujo que comparten personas y agentes: qué está hecho, qué sigue, qué espera a qué."
+      },
+      "details": {
+        "en": "When to use it: a film too long for one conversation, or several agents working on it, when you want to see where it is at a glance.\nHow it works: the plan is a board of tasks wired by their dependencies, coloured by type and lined up by stage. You add tasks, set what counts as done, and hand one to the agent with a prompt; the agent reads the board with openfilm plan ready, and writes its progress back with openfilm plan apply. Agents outside OpenFilm (ZCode, Codex, Claude Code) use the same commands.\nTurned off: agents do not read the board and the Plan workbench is gone.",
+        "zh-CN": "什么时候用：片子大到一次对话装不下，或几个智能体一起做，想一眼看出做到哪了。\n怎么用：计划是一张按依赖连起来的任务板，任务按类型染色、按阶段排开。你加任务、写清做到什么算完成、带着提示词交给智能体；智能体用 openfilm plan ready 看做到哪了，用 openfilm plan apply 把进度写回来。OpenFilm 外面的智能体（ZCode、Codex、Claude Code）用同样的命令。\n关掉后：智能体不读任务板，「计划」工作台消失。",
+        "ja": "使うとき：1回の会話に収まらない長い映画や、複数のエージェントで作る作品を、どこまで進んでいるかひと目で見たいとき。\n使い方：プランは、依存関係で結ばれたタスクのボードです。タスクは種類ごとに色が付き、段階ごとに並びます。タスクを追加し、何をもって完了とするかを書き、プロンプトを添えてエージェントに任せます。エージェントは openfilm plan ready でボードを読み、openfilm plan apply で進み具合を書き戻します。OpenFilm の外のエージェント（ZCode、Codex、Claude Code）も同じコマンドを使います。\nオフにすると：エージェントはボードを読めなくなり、プランのワークベンチはなくなります。",
+        "ko": "언제 쓰나요: 한 번의 대화로는 너무 긴 영상이나, 여러 에이전트가 함께 만드는 작업에서 어디까지 진행됐는지 한눈에 보고 싶을 때.\n사용법: 계획은 의존 관계로 연결된 작업 보드입니다. 작업은 종류별로 색을 입히고 단계별로 배열합니다. 작업을 추가하고, 무엇이 완료인지 정하고, 프롬프트를 붙여 에이전트에게 맡깁니다. 에이전트는 openfilm plan ready로 보드를 읽고, openfilm plan apply로 진행 상황을 다시 씁니다. OpenFilm 밖의 에이전트(ZCode, Codex, Claude Code)도 같은 명령을 씁니다.\n끄면: 에이전트가 보드를 읽지 않고 계획 워크벤치가 사라집니다.",
+        "es": "Cuándo usarlo: una película demasiado larga para una conversación, o varios agentes trabajando en ella, y quieres ver a un vistazo por dónde va.\nCómo funciona: el plan es un tablero de tareas unidas por sus dependencias, coloreadas por tipo y ordenadas por etapa. Añades tareas, defines qué cuenta como hecha y entregas una al agente con su prompt; el agente lee el tablero con openfilm plan ready y escribe su progreso con openfilm plan apply. Los agentes de fuera de OpenFilm (ZCode, Codex, Claude Code) usan los mismos comandos.\nSi se desactiva: los agentes no leen el tablero y el espacio de trabajo Plan desaparece."
+      },
+      "examples": {
+        "en": [
+          {
+            "say": "Where are we on the film?",
+            "does": "Reads the plan: how many tasks are done, what is in hand, what is next and what is stuck."
+          },
+          {
+            "say": "Do the next step",
+            "does": "Takes the next task that can start, with its prompt, what counts as done and what the tasks before it made."
+          }
+        ],
+        "zh-CN": [
+          {
+            "say": "片子做到哪了？",
+            "does": "读计划：完成了几个任务、手里做什么、下一步是什么、哪个卡住了。"
+          },
+          {
+            "say": "做下一步",
+            "does": "领下一个能开始的任务，带上它的提示词、做到什么算完成，和上游做出来的东西。"
+          }
+        ],
+        "ja": [
+          {
+            "say": "この映画、どこまで進んでる？",
+            "does": "プランを読みます：完了したタスクの数、いま手にあるもの、次に来るもの、滞っているもの。"
+          },
+          {
+            "say": "次のステップを進めて",
+            "does": "始められる次のタスクを、そのプロンプトと完了の条件、前のタスクが作ったものと一緒に引き受けます。"
+          }
+        ],
+        "ko": [
+          {
+            "say": "이 영상, 어디까지 진행됐어?",
+            "does": "계획을 읽습니다: 끝낸 작업 수, 지금 맡은 것, 다음 것, 막힌 것."
+          },
+          {
+            "say": "다음 단계 진행해 줘",
+            "does": "이제 시작할 수 있는 다음 작업을, 그 프롬프트와 완료 기준, 앞 작업이 만든 것과 함께 맡습니다."
+          }
+        ],
+        "es": [
+          {
+            "say": "¿Por dónde va el vídeo?",
+            "does": "Lee el plan: cuántas tareas están hechas, qué está en mano, qué sigue y qué está atascado."
+          },
+          {
+            "say": "Da el siguiente paso",
+            "does": "Toma la siguiente tarea que ya puede empezar, con su prompt, qué cuenta como hecha y lo que hicieron las tareas de antes."
+          }
+        ]
+      },
+      "about": "the project's tasks as a flow board, for the person and the agent",
+      "category": "edit",
+      "difficulty": 1,
+      "ease": 5,
+      "cost": "free",
+      "audience": {
+        "en": "Everyone making a film in more than one sitting",
+        "zh-CN": "所有要分好几次做片子的人",
+        "ja": "映画を何回かに分けて作る人みんな",
+        "ko": "영상을 여러 번에 나눠 만드는 모든 사람",
+        "es": "Cualquiera que haga un vídeo en más de una sesión"
+      },
+      "workbench": "plan",
+      "kept": true,
+      "fixedLayout": true,
+      "blocks": [
+        {
+          "id": "plan",
+          "title": {
+            "en": "Plan",
+            "zh-CN": "计划"
+          },
+          "edge": "center",
+          "min": [
+            320,
+            240
+          ]
+        }
+      ],
+      "on": true,
+      "requires": [
+        "film"
+      ],
+      "opens": [
+        ".openfilm/plan.json"
+      ],
+      "hooks": {
+        "merge": [
+          ".openfilm/plan.json"
+        ]
+      },
+      "permissions": {
+        "files": {
+          "patterns": [
+            ".openfilm/plan.json",
+            ".openfilm/plan-view.json"
+          ],
+          "why": {
+            "en": "Its plans: the project's tasks, their prompts and their progress; and how the board is looked at (zoom, pan, filters), kept out of the plans' revision.",
+            "zh-CN": "它的计划：项目的任务、任务的提示词和进度；以及看板的方式（缩放、平移、筛选），不占计划的修订号。"
+          }
+        }
+      },
+      "shares": [
+        ".openfilm/plan.json"
+      ],
+      "actions": {
+        "read": {
+          "title": {
+            "en": "Read the plan",
+            "zh-CN": "读计划"
+          },
+          "description": "The project's plan as JSON: version, rev, mode, and plans (each: id, title, stages, brief, tasks, proposals). A task: id, title, cat, sub, stage, status (todo | doing | done | stuck | review), deps, owner, due, prompt, acceptance, verify, review, resources, inputs, outputs, by, evidence, milestone, timeline. Nothing on it is in the film until an agent does it.",
+          "effects": "read",
+          "default": true,
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "lang": {
+                "description": "The labels' language: zh-CN or en. Without it the package is in English.",
+                "type": "string",
+                "enum": [
+                  "zh-CN",
+                  "en"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#read"
+        },
+        "ready": {
+          "title": {
+            "en": "What can start",
+            "zh-CN": "下一步"
+          },
+          "description": "Where the film is and what an agent can take: the plan's brief first (its ground rules, read before any task), then progress, the tasks that can start (best first), the next one, which can run together, and which wait on a stuck task. Read it in goal mode, or when you take over a project, before you plan your own work.",
+          "effects": "read",
+          "default": true,
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#ready"
+        },
+        "apply": {
+          "title": {
+            "en": "Change the plan",
+            "zh-CN": "改计划"
+          },
+          "description": "Steps on the plan, all taken or none, which the person sees on the board at once: {op: set, id, field: status, from: todo, to: doing} changes a field (every step names `from`, what it read: a step whose `from` no longer holds fails and says why; one whose `to` already holds counts as done); {op: claim, id, by} takes a task (todo → doing, yours until you release it); {op: release, id}; {op: evidence, id, evidence: {at, what, state}}; {op: addTask, task, by} adds a task, which the person puts on the board before it counts; {op: propose, proposal} asks to change a wire or a prompt; {op: heartbeat, id}. An agent may add tasks and change status, never delete a task or rewire one: ask, with a proposal. Pass base, the rev you read the plan at: steps that change structure are refused on an older one (stale: read again), steps that only change status are taken on the current plan (rebased). Send status writes and structural proposals in two batches.",
+          "effects": "write",
+          "args": [
+            "steps"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "steps": {
+                "description": "The steps, a list (as a command: a .json file holding the array, JSON, or - to read them).",
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 500,
+                "items": {
+                  "type": "object"
+                }
+              },
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "base": {
+                "description": "The rev of the plan your steps were made on (openfilm plan prints it as rev). Steps that change structure are refused on an older one.",
+                "type": "string",
+                "maxLength": 80
+              },
+              "by": {
+                "description": "Who you are, for a claim: your name and session, so the person sees who has the task.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "steps"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#apply"
+        },
+        "check": {
+          "title": {
+            "en": "Check the plan",
+            "zh-CN": "查计划"
+          },
+          "description": "What is wrong with the plan, if anything: a dependency that loops, a task that waits on one that is not there, a task that can never start. Run after an import.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#check"
+        },
+        "prompt": {
+          "title": {
+            "en": "A task as the agent gets it",
+            "zh-CN": "任务的提示词"
+          },
+          "description": "What an agent is handed with a task: the plan's brief, the task's prompt, what counts as done, and the paths of what the tasks before it made. Copy a prompt from here; change it with apply (field: prompt).",
+          "effects": "read",
+          "args": [
+            "id"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "description": "The task's id.",
+                "type": "string",
+                "pattern": "^t-[a-z2-7]{6}$"
+              },
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#prompt"
+        },
+        "import": {
+          "title": {
+            "en": "Import a plan",
+            "zh-CN": "导入计划"
+          },
+          "description": "A plan from a Markdown table or a list of tasks (one line each: id, task, type, status, upstream, owner), added to the project's plan. A line's id is kept so the next import finds the same task; a line without one gets an id, written back. What both sides changed is listed for the person to decide, never taken silently.",
+          "effects": "write",
+          "args": [
+            "markdown"
+          ],
+          "input": {
+            "type": "object",
+            "properties": {
+              "markdown": {
+                "description": "The Markdown (as a command: a .md file, or - to read it).",
+                "type": "string",
+                "minLength": 1
+              },
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "mode": {
+                "description": "merge: match lines to tasks by id. replace: the Markdown is the whole plan.",
+                "type": "string",
+                "enum": [
+                  "merge",
+                  "replace"
+                ]
+              }
+            },
+            "required": [
+              "markdown"
+            ],
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#import"
+        },
+        "export": {
+          "title": {
+            "en": "Export the plan",
+            "zh-CN": "导出计划"
+          },
+          "description": "The plan as a file: a web page that opens anywhere (click a task for its prompt), a Markdown table with a section per task, an SVG of the board, or the JSON. Ids match the board. Without `out`, the text is the answer.",
+          "effects": "read",
+          "input": {
+            "type": "object",
+            "properties": {
+              "plan": {
+                "description": "Which plan, by its id or title. Without it: the one the person has open.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "format": {
+                "description": "html (default), md, svg or json.",
+                "type": "string",
+                "enum": [
+                  "html",
+                  "md",
+                  "svg",
+                  "json"
+                ]
+              },
+              "out": {
+                "description": "A file to write (relative to the folder). Without it, the export is the answer.",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240
+              },
+              "prompts": {
+                "description": "Include the prompts (default true).",
+                "type": "boolean"
+              }
+            },
+            "additionalProperties": false
+          },
+          "run": "actions.mjs#export"
+        }
+      }
+    }
+  }
+}

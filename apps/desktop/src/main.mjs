@@ -59,6 +59,17 @@ import { createAgentCatalogs } from './agent-catalogs.mjs';
 import { createAgentUpdates } from './agent-updates.mjs';
 import { AGENTS, checkAgentProgram, closeEverySession, diagnoseAgent, forgetAgentStatus, listAgents, localAgent, openAgentInstaller, openAgentUpdate, openAgentSignIn, setChosenPaths, signOutAgent, stopTree } from './agents.mjs';
 import { agentUsage, forgetAgentUsage } from './agent-usage.mjs';
+/* the plan workbench's runner and its IPC (plan-ipc.mjs), with the plan plugin's own file functions injected
+   (the only plugin modules the app imports) */
+import { installPlanIpc, makePlanSpawn } from './plan-ipc.mjs';
+import { makePlanPrefs } from './plan-prefs.mjs';
+import { PlanRunner } from './plan-runner.mjs';
+import { readFile as readPlanFile, writeFile as writePlanFile } from '../../../plugins/plan/plan-core.mjs';
+import { applyOps as applyPlanOps } from '../../../plugins/plan/apply.mjs';
+import { readyOf as planReadyOf } from '../../../plugins/plan/ready.mjs';
+import { taskPackage as planTaskPackage } from '../../../plugins/plan/package.mjs';
+import { resourcesOf as planResourcesOf } from '../../../plugins/plan/graph.mjs';
+import { planNotice, planNoticeKey } from './turn-notices.mjs';
 import { installOpenfilmCommand, installOutsideCommand } from './openfilm-command.mjs';
 import { nodeRuntime } from './node-runtime.mjs';
 import { startUpdates } from './updates.mjs';
@@ -353,6 +364,8 @@ function markQuitting() {
 let cancelWindowClose = () => {};
 /** @type {ReturnType<typeof registerLocalAgentIpc> | null} */
 let localAgents = null;
+/** @type {PlanRunner | null} the plan workbench's runner (plan-runner.mjs), built with the IPC */
+let planRunner = null;
 /** @type {((id: string) => void) | undefined} */
 let disableConnector;
 /** @type {ReturnType<typeof createRoster> | null} */
@@ -1099,6 +1112,14 @@ async function projectApi(dir) {
   return `/api/projects/${encodeURIComponent(found.id)}`;
 }
 
+/** The folder of a project by its Studio id, for the plan's runner and prefs (plan-ipc.mjs). */
+async function planFolderFor(projectId) {
+  const { projects } = await studioApi(ALL_PROJECTS);
+  const found = projects.find((p) => p.id === projectId);
+  if (!found) throw Object.assign(new Error('not a project of Studio\'s'), { code: 'gone' });
+  return found.path;
+}
+
 /** A report the main process can copy without calling the Studio utility or an agent. */
 const offlineStudioReport = () => shortReport({
   version: app.getVersion(), flavor: FLAVOR, electron: process.versions.electron, studio: studio?.child.pid != null, problems: STUDIO_PROBLEMS,
@@ -1277,6 +1298,38 @@ function showDesktopNotice(notice, clicked) {
   shown.show();
 }
 
+/* the plan's run, for its notifications and the working-folder guards (plan-runner.mjs) */
+/** The folder the plan's run works in now (null when none), counted in with the chat's agents' as "working". */
+let planWorkingFolder = null;
+/** The chat's agents' working folders as they were last told, so the plan's folder is counted in with them. */
+let agentWorkingFolders = [];
+const withPlanWorking = (folders) => [...new Set([...(folders ?? []), ...(planWorkingFolder ? [planWorkingFolder] : [])])];
+
+/**
+ * The plan's run needs the person (a task stuck, one waiting for review, the run done): a notification of the
+ * system's, while the window is not in front and Settings › Advanced has them on (planNotice, turn-notices.mjs).
+ * The same state is said once: the key of the last one said is kept.
+ */
+let lastPlanNoticeKey = null;
+function noticePlanState(runState) {
+  if (!win || win.isDestroyed() || quitting || !Notification.isSupported() || !planRunner) return;
+  const key = planNoticeKey(runState);
+  if (!key || key === lastPlanNoticeKey) return;
+  lastPlanNoticeKey = key;
+  const folder = planRunner.folderOf();
+  const notice = planNotice(runState, {
+    project: folder ? basename(folder) : PRODUCT_NAME,
+    inFront: (win.isFocused() || focusedBench() !== null) && win.isVisible(),
+    on: readPreferences(DATA).notify,
+    /* the app's saved language (`state`, the window's, not the run state's): what Studio shows is what it says */
+    language: appLanguage(state.language, app.getPreferredSystemLanguages()),
+  });
+  if (!notice) return;
+  showDesktopNotice(notice, () => focusWindow());
+  if (!mac) win.flashFrame(true);
+  else app.dock?.bounce('informational');
+}
+
 /** A Mac export finished while the person was away from OpenFilm. */
 function noticeExport(project) {
   if (!mac || !win || win.isDestroyed() || quitting || !Notification.isSupported()) return;
@@ -1348,7 +1401,11 @@ async function runStudio(env, ffmpegSetup, ownFfmpeg) {
       setTimeout(warmAccount, 150).unref();
     },
     /* a project renamed: the chat's agents between turns in its folder stop (their next turn resumes them) */
-    onRelease: (folder) => localAgents?.release(folder),
+    onRelease: (folder) => {
+      void localAgents?.release(folder);
+      /* the plan's run stops with it: its sessions are cancelled, its claims released (plan-runner.mjs stop) */
+      if (planRunner && planRunner.folderOf() === folder) void planRunner.stop().catch(() => {});
+    },
     home: env.OPENFILM_HOME,
     port: IDENTITY.studioPort,
     sparePort: state.sparePort ?? IDENTITY.studioPort + SPARE_PORT_STEP,
@@ -2225,12 +2282,18 @@ async function start() {
   const doubaoSignIn = createDoubaoSignIn({
     BrowserWindow, nativeImage, stopTree, language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
   });
+  /* the plan's runner (plan-runner.mjs): background sessions per task, built once the agents' own wiring exists */
+  const agentBinDir = installOpenfilmCommand(DATA, { ffmpeg: ffmpegHere, env: {
+    ...browsers,
+    ...(env.OPENFILM_INSTALL_DIR ? { OPENFILM_INSTALL_DIR: env.OPENFILM_INSTALL_DIR } : {}),
+    ...(env.OPENFILM_PAGES ? { OPENFILM_PAGES: env.OPENFILM_PAGES } : {}),
+  } });
   localAgents = registerLocalAgentIpc(ipcMain, {
     trusted: fromPage,
     openSignIn: (id) => openAgentSignIn(id, { doubaoSignIn }),
     log,
     /* Studio refuses to delete a project an agent is working in */
-    onWorking: tellWorking,
+    onWorking: (folders) => { agentWorkingFolders = folders; tellWorking(withPlanWorking(folders)); },
     /* a tab says when its agent waits for the person's answer */
     onAsking: (folders) => void tellTabsWorking({ asking: folders }),
     /* a turn done, stopped or waiting, told by the system while the window is not in front */
@@ -2244,11 +2307,7 @@ async function start() {
     },
     /* the `openfilm` command first (with the app's ffmpeg and browser in it); the app's ffmpeg last, for a computer
        that has none of its own: the person's own ffmpeg and browsers are what the agent's commands use */
-    binDir: installOpenfilmCommand(DATA, { ffmpeg: ffmpegHere, env: {
-      ...browsers,
-      ...(env.OPENFILM_INSTALL_DIR ? { OPENFILM_INSTALL_DIR: env.OPENFILM_INSTALL_DIR } : {}),
-      ...(env.OPENFILM_PAGES ? { OPENFILM_PAGES: env.OPENFILM_PAGES } : {}),
-    } }),
+    binDir: agentBinDir,
     fallbackDir: ffmpegHere,
     env: {
       OPENFILM_HOME: env.OPENFILM_HOME,
@@ -2267,6 +2326,51 @@ async function start() {
       for (const door of doors) { try { agentDoors.add(new URL(door.url).origin); } catch { /* no address */ } }
       return doors;
     }, browserDoorFor },
+  });
+  /* the plan workbench's runner and its handlers (plan-ipc.mjs): the board's file on disk is worked by background
+     sessions the runner starts (makePlanSpawn, one AgentSession per task, forget: true), the person's yes to what
+     costs money said within the limits the run was started with, and the run is told to every page
+     (`plan:state`) as it changes. */
+  const planPrefs = makePlanPrefs({ readFile: readPlanFile, writeFile: writePlanFile, applyOps: applyPlanOps });
+  const planSpawn = makePlanSpawn({
+    env: {
+      OPENFILM_HOME: env.OPENFILM_HOME,
+      ...(env.OPENFILM_INSTALL_DIR ? { OPENFILM_INSTALL_DIR: env.OPENFILM_INSTALL_DIR } : {}),
+      ...(env.OPENFILM_API_URL ? { OPENFILM_API_URL: env.OPENFILM_API_URL } : {}),
+    },
+    binDir: agentBinDir,
+    fallbackDir: ffmpegHere,
+    harness: async (id) => roster?.harness(id) ?? null,
+    skills: { dataDir: DATA, mine: mySkills, prefsHome },
+    log,
+  });
+  planRunner = new PlanRunner({
+    spawn: planSpawn,
+    readFile: readPlanFile,
+    writeFile: writePlanFile,
+    applyOps: applyPlanOps,
+    readyOf: planReadyOf,
+    taskPackage: planTaskPackage,
+    resourcesOf: planResourcesOf,
+    /* the task packages are written in the language Studio is in (the same one its notices speak) */
+    language: () => appLanguage(state.language, app.getPreferredSystemLanguages()),
+    /* the person's yes to what Studio asks about spending, said from here with the machine's own key (the page's
+       own way of answering, get.mjs POST /api/get/asks/:id) */
+    ask: async (id, allow) => { await studioApi(`/api/get/asks/${encodeURIComponent(id)}`, 'POST', { allow }); },
+  });
+  installPlanIpc({
+    ipcMain,
+    /* every page is told (the tabs each show a project): the same send as a webContents' */
+    webContents: { isDestroyed: () => false, send: (channel, value) => broadcast(channel, value) },
+    runner: planRunner,
+    prefs: planPrefs,
+    folderFor: planFolderFor,
+    trusted: fromPage,
+  });
+  planRunner.onState((state) => {
+    planWorkingFolder = state.phase === 'running' && typeof planRunner.folderOf() === 'string' ? planRunner.folderOf() : null;
+    tellWorking(withPlanWorking(agentWorkingFolders));
+    noticePlanState(state);
   });
   /* the connectors: signed in here once, reached by every agent at their doors (connectors.mjs) */
   registerConnectorsIpc(ipcMain, connectors, { trusted: fromPage, log, add: async (given) => {
@@ -2596,6 +2700,8 @@ app.on('child-process-gone', (_event, details) => {
 /* quitting while Studio exports or sends a work to the Community would stop it: asked once, the person's word decides */
 let quitAsked = false;
 let checkingQuit = false;
+/* the plan's run was stopped for this quit already (a pass of before-quit did it): not stopped twice */
+let planStoppedForQuit = false;
 app.on('before-quit', (event) => {
   if (!quitting && !quitAsked && studio) {
     event.preventDefault();
@@ -2615,6 +2721,13 @@ app.on('before-quit', (event) => {
     }).catch((error) => {
       studioProblem('Quit confirmation', String(error), 'QUIT_CONFIRMATION');
     }).finally(() => { checkingQuit = false; });
+    return;
+  }
+  /* the plan's run is ended first: its sessions are cancelled and its claims released, the run recorded on the board
+     (plan-runner.mjs stop) — before the chat's agents' processes are closed under it. Once, then the quit goes on. */
+  if (!planStoppedForQuit && planRunner && ['running', 'paused', 'stopping'].includes(planRunner.state().phase)) {
+    event.preventDefault();
+    void planRunner.stop().catch(() => {}).then(() => { planStoppedForQuit = true; app.quit(); });
     return;
   }
   quitAfterStudio(event, {

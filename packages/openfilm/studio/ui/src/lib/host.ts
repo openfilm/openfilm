@@ -32,6 +32,52 @@ export type HostWatching =
 /** Why nothing came of it: no video there, one copy protected, one with no end, one its site did not play on, a page that did not come, given up. */
 export type HostWatchWhy = 'none' | 'locked' | 'endless' | 'stopped' | 'away' | 'left';
 
+/* ── the plan workbench's runner (plugins/plan): the shapes the desktop bridge says, restated (they are
+   `RunState` / `Limits` of plugins/plan/src/lib/types.ts; change one, change the other) ── */
+
+/** One worker of the plan's run: a task in a background session, with its heartbeat. */
+export interface PlanRunWorker { task: string; runner: { kind: 'internal' | 'external' | 'person'; agent: string; sessionKey: string }; startedAt: string; heartbeatAt: string; state: 'working' | 'stalled' | 'offline' }
+/** What the plan's run used, within the limits set for it (`0`: no limit of that kind). */
+export interface PlanUsage { videos: number; dubs: number; tasks: number; minutes: number; fails: number; spent: number }
+/** One automatic run of the plan: what ran, what it used, what it asks of the person. */
+export interface PlanRun {
+  id: string;
+  plan: string;
+  mode: 'human' | 'parallel' | 'auto';
+  startedAt: string;
+  endedAt?: string;
+  limits: PlanLimits;
+  usage: PlanUsage;
+  workers: PlanRunWorker[];
+  queue: string[];
+  done: Array<{ task: string; at: string; auto: boolean; reviewed: boolean }>;
+  pendingReview: string[];
+  asks: string[];
+  dryRun?: string[][];
+  events: Array<{ at: string; kind: string; task?: string; by?: string; text?: string }>;
+  stopReason?: 'emergency' | 'paused' | 'limit' | 'human' | 'failed';
+}
+/** The plan's run as the page mirrors it (`phase: 'idle'` when nothing runs). */
+export interface PlanRunState { phase: 'idle' | 'running' | 'paused' | 'stopping' | 'stopped' | 'done'; run: PlanRun | null; parallel: number; maxTasks: number; dryRunOnly: boolean }
+/** The full-auto limits the person set for a run, by count not by amount. */
+export interface PlanLimits { preset: 'conservative' | 'standard' | 'open' | 'none'; videos: number; dubs: number; tasks: number; minutes: number; fails: number; askBeforePublish: boolean }
+/** The plan summary the chat's capsule shows (`plan:summary`). */
+export interface PlanSummary {
+  ok: boolean;
+  mode?: 'quick' | 'goal';
+  autonomy?: 'step' | 'human' | 'parallel' | 'auto';
+  planId?: string;
+  title?: string;
+  done?: number;
+  total?: number;
+  doing?: number;
+  stuck?: number;
+  review?: number;
+  proposed?: number;
+  next?: string | null;
+  nextTitle?: string | null;
+}
+
 /**
  * What Studio answers the app's chat about references (StudioHost `serve`): the reference each link names, as the
  * workbench that shows its file describes it (null: none); where a reference's `viewer` picture is on screen (the
@@ -589,6 +635,31 @@ export interface StudioHost {
    */
   asks?: { show: (asks: HostAsk[], answer: (id: string, allow: boolean, feedback?: string) => void) => void };
   /**
+   * The plan workbench's runner, when the page runs inside the desktop app (plugins/plan): the
+   * board's run — started, paused, answered, stopped — and its state as it changes. Undefined in a browser, where the
+   * plugin has no runner. The shape is `PlanDesktopBridge` of plugins/plan/src/lib/types.ts, restated here so Studio
+   * does not import from the plugin; change one, change the other. The workbench also reads the project's plan
+   * summary (its counts and the mode switch) through `summary` and writes the mode through `setMode`, both named by
+   * the project id shown.
+   */
+  plan?: {
+    state(): Promise<PlanRunState>;
+    start(opts: { mode: 'human' | 'parallel' | 'auto'; parallel: number; maxTasks: number; dryRun: boolean; limits?: PlanLimits; project?: string; folder?: string }): Promise<void>;
+    pause(): Promise<void>;
+    resume(): Promise<void>;
+    stop(): Promise<void>;
+    setParallel(n: number): Promise<void>;
+    answer(task: string, ok: boolean, reason?: string): Promise<void>;
+    setLimits(limits: PlanLimits): Promise<void>;
+    /** Take a stalled worker's task back (the runner's own watchdog does it too). */
+    reclaim?(task: string): Promise<void>;
+    /** The chat's mode switch: the plan file's `mode` / `autonomy` written by the app (plugins/plan apply's rules). */
+    setMode?(o: { project: string; mode?: 'quick' | 'goal'; autonomy?: 'step' | 'human' | 'parallel' | 'auto' }): Promise<{ ok: boolean }>;
+    /** The capsule's counts and this project's mode, read from the plan file on disk. */
+    summary?(projectId: string): Promise<PlanSummary | null>;
+    onState(listener: (state: PlanRunState) => void): () => void;
+  };
+  /**
    * The app's own updates, shown in Studio's top bar beside the projects button: a new version downloaded and ready,
    * and Restart to install it. `onChange` gives the state now and on every change (null: nothing to show), and returns
    * a way to stop listening. `restart` is refused while an agent works or Studio exports; the update then stays ready,
@@ -712,6 +783,8 @@ export interface HostSite {
 /** A request for approval, worded for the person (see `asks`). */
 export interface HostAsk {
   sessionId?: string;
+  /** What the ask is for (`video`: making one); the app's shell reads it to answer within a plan's limits. */
+  kind?: string;
   id: string; title: string; body: string | null; allowLabel: string; denyLabel: string;
   feedback?: { label: string; placeholder: string; submitLabel: string };
 }

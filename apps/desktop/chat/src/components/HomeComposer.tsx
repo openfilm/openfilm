@@ -19,6 +19,8 @@ import { isSpeaking, useSpoken } from '@/lib/voice';
 import { currentAgent, useLocalAgents } from '@/state/local-agent-store';
 import { app } from '../app-bridge';
 import { AddMenu } from './ComposerTools';
+import { PlanModeSwitch } from './PlanModeSwitch';
+import { RunBar } from './RunBar';
 import { Tooltip } from '@/components/Tooltip';
 import { ModelPopover } from './ModelPopover';
 import { VoiceButton, voicePlaceholder } from './VoiceButton';
@@ -98,6 +100,9 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
   return (
     /* the chat's styles, without the ground it stands on: the page's own shows round the card */
     <div className="of-chat text-left" style={{ background: 'none' }}>
+      {/* the plan workbench in the chat: the goal-mode capsule and the run bar, over the card (both draw nothing
+         where no project is open — the home's composer has none; a project's composer mounts them too) */}
+      <RunBar />
       <div ref={card} data-prompt-shell="" data-home-composer=""
         className="cursor-text border border-[var(--border)] bg-[var(--chat-composer-bg)]"
         onMouseDown={(event) => {
@@ -129,6 +134,7 @@ export function HomeComposer({ draft, onDraft, placeholder, label, sendLabel, bu
             />
           </div>
           <div data-home-options="">
+            <PlanModeSwitch />
             <AddMenu placement="auto" onFiles={onFiles} {...(app.pickFolder ? { onFolder: pickFolder } : {})} />
             {assets}
             {tools}

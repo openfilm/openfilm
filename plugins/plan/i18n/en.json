@@ -1,0 +1,2151 @@
+{
+  "name": "计划",
+  "cat": {
+    "plan": "Writing",
+    "shoot": "Footage prep",
+    "edit": "Editing",
+    "fx": "Effects",
+    "grade": "Color",
+    "sound": "Sound",
+    "sub": "Captions",
+    "deliver": "Delivery"
+  },
+  "sub": {
+    "plan": {
+      "write": "Wr·Script",
+      "board": "Wr·Board",
+      "research": "Wr·Research",
+      "brief": "Wr·Brief"
+    },
+    "shoot": {
+      "shoot": "Fp·Shoot",
+      "collect": "Fp·Collect",
+      "sort": "Fp·Sort"
+    },
+    "edit": {
+      "rough": "Ed·Rough",
+      "fine": "Ed·Fine",
+      "broll": "Ed·B-roll"
+    },
+    "fx": {
+      "motion": "Fx·Motion",
+      "sticker": "Fx·Sticker",
+      "comp": "Fx·Comp"
+    },
+    "grade": {
+      "grade": "Co·Grade",
+      "look": "Co·Look"
+    },
+    "sound": {
+      "voice": "Sd·Voice",
+      "music": "Sd·Music",
+      "mix": "Sd·Mix"
+    },
+    "sub": {
+      "zh": "Cc·Chinese",
+      "en": "Cc·English",
+      "soft": "Cc·Soft"
+    },
+    "deliver": {
+      "review": "Dl·Review",
+      "export": "Dl·Export",
+      "publish": "Dl·Publish"
+    }
+  },
+  "subName": {
+    "plan": {
+      "write": "Script",
+      "board": "Storyboard",
+      "research": "Research",
+      "brief": "Brief"
+    },
+    "shoot": {
+      "shoot": "Shoot",
+      "collect": "Collect",
+      "sort": "Sort footage"
+    },
+    "edit": {
+      "rough": "Rough cut",
+      "fine": "Fine cut",
+      "broll": "B-roll cut"
+    },
+    "fx": {
+      "motion": "Motion",
+      "sticker": "Stickers",
+      "comp": "Compositing"
+    },
+    "grade": {
+      "grade": "Grade",
+      "look": "Look"
+    },
+    "sound": {
+      "voice": "Voice-over",
+      "music": "Music",
+      "mix": "Mix"
+    },
+    "sub": {
+      "zh": "Chinese captions",
+      "en": "English captions",
+      "soft": "Soft subtitles"
+    },
+    "deliver": {
+      "review": "Internal review",
+      "export": "Export the film",
+      "publish": "Publish"
+    }
+  },
+  "stage": {
+    "prep": "Planning",
+    "footage": "Footage prep",
+    "post": "Post",
+    "deliver": "Delivery"
+  },
+  "status": {
+    "todo": "Not started",
+    "doing": "In progress",
+    "done": "Done",
+    "stuck": "Stuck",
+    "review": "For review",
+    "card": {
+      "review": "For your review"
+    }
+  },
+  "common": {
+    "brief": "Brief",
+    "briefNote": "Read before any task",
+    "ready": "Can start",
+    "proposed": "Added by an agent · awaiting your yes",
+    "autoAccepted": "Auto-passed",
+    "retro": "To look over",
+    "stuck": "Stuck",
+    "reviewPending": "For review",
+    "me": "Me",
+    "external": "Ext.",
+    "milestone": "Milestone",
+    "blocked": "Waiting on {task}",
+    "next": "Next",
+    "timeline": "Timeline · Part {n}",
+    "mainTimeline": "Main timeline",
+    "cancel": "Cancel",
+    "ok": "OK",
+    "save": "Save",
+    "delete": "Delete",
+    "close": "Close",
+    "copy": "Copy",
+    "copied": "Copied",
+    "search": "Search",
+    "back": "Back",
+    "loading": "Loading the plan…",
+    "none": "This project has no plan yet",
+    "tasks": "{n} tasks",
+    "of": "{done}/{total}"
+  },
+  "template": {
+    "talking-head": {
+      "name": "Talking head",
+      "brief": {
+        "style": "Live talking head plus desk and product close-up inserts, clean and bright",
+        "pace": "Natural speech, no shot longer than 4 seconds, slow down on key lines",
+        "tech": "Shot 4K 30fps, film 1080p H.264, loudness -14 LUFS",
+        "plan": "One film about 3 minutes, ids from T001",
+        "notes": "Footage into assets/, captions in Chinese first"
+      },
+      "t1": {
+        "title": "Write the script",
+        "prompt": "Write the spoken script around this episode's topic: a 3-second hook up front, 3-5 points, one call to action at the end. Short spoken sentences, ready to read aloud.",
+        "a1": "The first 3 seconds have a hook",
+        "a2": "3-5 points, sentences sound spoken"
+      },
+      "t2": {
+        "title": "Prompter and shots",
+        "prompt": "Split the script into prompter paragraphs, give each a shot note (head / close-up / insert), and list the footage to collect.",
+        "a1": "Every paragraph has a shot note",
+        "a2": "The collect list is written"
+      },
+      "t3": {
+        "title": "Shoot the head",
+        "prompt": "Shoot the talking head paragraph by paragraph: at least two usable takes each, watch focus and sound, leave a breath between paragraphs.",
+        "a1": "At least two usable takes per paragraph",
+        "a2": "Voice clean, no clipping"
+      },
+      "t4": {
+        "title": "Collect inserts",
+        "prompt": "Collect the insert shots and screenshots on the list (self-made or licensed), note source and license for each.",
+        "a1": "Everything on the list is in",
+        "a2": "Source and license noted per item"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Gather shot and collected footage into assets/, rename and tag by section, drop the dead takes, list what is usable.",
+        "a1": "Renamed and tagged by section",
+        "a2": "The usable list is written"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the main timeline in script order: align to the spoken script, slide inserts under their paragraphs, hold the target length.",
+        "a1": "Script order complete, no gaps",
+        "a2": "Length within ±10% of target"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut from the rough: remove slips and long pauses (no silence over 0.8 s), line the shots up with the storyboard, stress the key lines.",
+        "a1": "No silence over 0.8 seconds",
+        "a2": "Shot order matches the storyboard"
+      },
+      "t8": {
+        "title": "Captions and stickers",
+        "prompt": "Add word stickers on key lines and number stickers on steps, in the brief's style, covering no face and no caption area.",
+        "a1": "Key lines all have word stickers",
+        "a2": "Faces and captions stay clear"
+      },
+      "t9": {
+        "title": "Grade",
+        "prompt": "Unify the look on the brief's basis: correct exposure and white balance first, then one shared LUT; the head's skin stays natural.",
+        "a1": "One look across the film",
+        "a2": "Skin tones natural on the head"
+      },
+      "t10": {
+        "title": "Chinese captions",
+        "prompt": "Type the Chinese captions line by line, break the lines as the sentences break, align to the voice, spell terms as the script does.",
+        "a1": "No typos, terms match the script",
+        "a2": "Captions aligned to the voice"
+      },
+      "t11": {
+        "title": "Music and mix",
+        "prompt": "Lay licensed bed music and mix: the voice first, music tucked under, film loudness -14 LUFS.",
+        "a1": "Loudness about -14 LUFS",
+        "a2": "Music never covers the voice"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Put the current cut up for internal review: list known problems and open points, wait for the owner's yes before delivery.",
+        "a1": "The film plays end to end",
+        "a2": "Known problems all listed",
+        "a3": "The owner has nodded"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export from the main timeline: 1080p H.264, version in the file name, watch the first and last 10 seconds after.",
+        "a1": "Resolution and codec as set",
+        "a2": "First and last seconds check out"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Upload to the channel: title, description and cover from the brief, write the link back into the plan.",
+        "a1": "Title, description, cover all in",
+        "a2": "Link written back"
+      }
+    },
+    "drama": {
+      "name": "Short drama",
+      "brief": {
+        "style": "Vertical short drama, everyday places, natural light",
+        "pace": "Fast: conflict inside the first 5 seconds, no shot over 3 seconds",
+        "tech": "Phone or mirrorless vertical 4K, film 1080×1920, loudness -14 LUFS",
+        "plan": "One film 1-2 minutes, ids from T001",
+        "notes": "Script supervisor's log kept as it shoots, footage into assets/"
+      },
+      "t1": {
+        "title": "Script",
+        "prompt": "Write the vertical drama script: conflict in the first 5 seconds, the twist in the last 15, spoken dialogue, location and props noted per scene.",
+        "a1": "Conflict inside the first 5 seconds",
+        "a2": "Location and props noted per scene"
+      },
+      "t2": {
+        "title": "Shot list",
+        "prompt": "Break the script into a shot list: size, camera, length and content in one line each, the twist shots marked.",
+        "a1": "Size and length on every shot",
+        "a2": "Twist shots marked"
+      },
+      "t3": {
+        "title": "Cast and places",
+        "prompt": "Fix cast and locations: dates, location permission and a fallback, an outside contact follows it up.",
+        "a1": "Cast, places and dates confirmed",
+        "a2": "Permission and fallback in place"
+      },
+      "t4": {
+        "title": "Shoot",
+        "prompt": "Shoot by the shot list: at least two usable takes each, the script supervisor logs takes and problems, sound backed up on a second channel.",
+        "a1": "Every listed shot is shot",
+        "a2": "At least two usable takes each",
+        "a3": "The log is complete"
+      },
+      "t5": {
+        "title": "Collect empties and sound",
+        "prompt": "Fill in empty shots and sound (transitions, rooms), self-made or licensed, sources noted.",
+        "a1": "Empties cover every transition",
+        "a2": "Sound sources noted"
+      },
+      "t6": {
+        "title": "Sort footage",
+        "prompt": "Gather shot and collected footage into assets/, renamed scene-shot, checked against the log.",
+        "a1": "Renamed scene-shot",
+        "a2": "Checked against the log, nothing missing"
+      },
+      "t7": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version in script order: dialogue first, tempo temp music only, missing shots listed.",
+        "a1": "Story order complete",
+        "a2": "No dialogue missing"
+      },
+      "t8": {
+        "title": "Fine cut",
+        "prompt": "Fine cut dialogue and tempo: trim the breaths, most shots under 3 seconds, keep the pause before the twist.",
+        "a1": "Tempo as set",
+        "a2": "The pause before the twist kept"
+      },
+      "t9": {
+        "title": "Grade",
+        "prompt": "Unify the look: correct first, then one style LUT; night scenes keep shadow detail.",
+        "a1": "One look across the film",
+        "a2": "Shadows keep detail"
+      },
+      "t10": {
+        "title": "Voice dub",
+        "prompt": "Record the lines and inner voice: lips aligned, feeling matches the picture, clean noise floor.",
+        "a1": "Lips aligned",
+        "a2": "Feeling right"
+      },
+      "t11": {
+        "title": "Score and effects",
+        "prompt": "Lay score and action effects: the music lifts into the conflict, one beat of silence before the twist.",
+        "a1": "The conflict lifts",
+        "a2": "A beat of silence before the twist"
+      },
+      "t12": {
+        "title": "Mix",
+        "prompt": "Mix: dialogue first, music and effects give way, film loudness -14 LUFS.",
+        "a1": "Loudness about -14 LUFS",
+        "a2": "Dialogue clear"
+      },
+      "t13": {
+        "title": "Chinese captions",
+        "prompt": "Caption the dialogue line by line: two speakers on separate lines, the filler words kept.",
+        "a1": "Dialogue complete, no typos",
+        "a2": "Captions aligned"
+      },
+      "t14": {
+        "title": "Internal review",
+        "prompt": "Watch the whole film internally: does the twist hold, are captions and sound in sync, list the notes.",
+        "a1": "Plays end to end",
+        "a2": "The twist holds",
+        "a3": "Notes listed"
+      },
+      "t15": {
+        "title": "Export the film",
+        "prompt": "Export the vertical film 1080×1920, version in the file name, spot-check first, middle and last.",
+        "a1": "1080×1920",
+        "a2": "Spot check passed"
+      },
+      "t16": {
+        "title": "Publish",
+        "prompt": "Publish vertical where it goes: cover from the frames around the twist, write the link back.",
+        "a1": "Cover picked",
+        "a2": "Link written back"
+      }
+    },
+    "vlog": {
+      "name": "Vlog",
+      "brief": {
+        "style": "First-person vlog, handheld and honest, nothing staged",
+        "pace": "Loose and tight in turns, clean transitions, no block over 20 seconds",
+        "tech": "4K 30fps, film 1080p, loudness -14 LUFS",
+        "plan": "One film about 5 minutes, ids from T001",
+        "notes": "Back up as you shoot, footage into assets/"
+      },
+      "t1": {
+        "title": "Topic and outline",
+        "prompt": "Pick the episode and outline it: one main line, two or three side lines, the scenes to shoot listed.",
+        "a1": "Main line clear",
+        "a2": "Scene list written"
+      },
+      "t2": {
+        "title": "Shoot the vlog",
+        "prompt": "Shoot by the outline: an open, a middle and a close for every scene, plenty of reaction shots.",
+        "a1": "Every outline scene shot",
+        "a2": "Open and close for every scene"
+      },
+      "t3": {
+        "title": "Collect material",
+        "prompt": "Collect the extras: maps, screenshots, old episodes, sources noted.",
+        "a1": "Extras in",
+        "a2": "Sources noted"
+      },
+      "t4": {
+        "title": "Sort footage",
+        "prompt": "Footage into assets/, tagged by scene, the usable takes listed.",
+        "a1": "Tagged by scene",
+        "a2": "Usable takes listed"
+      },
+      "t5": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version in outline order: main line complete first, side lines under the transitions, not far over target.",
+        "a1": "Main line complete",
+        "a2": "Length within 20% of target"
+      },
+      "t6": {
+        "title": "Fine cut",
+        "prompt": "Fine cut the tempo: trim long pauses, transitions clean, blocks under 20 seconds, reactions right after the joke.",
+        "a1": "No block over 20 seconds",
+        "a2": "No long pauses"
+      },
+      "t7": {
+        "title": "Grade",
+        "prompt": "Unify the look: indoor and outdoor evened out, the handheld honesty kept, no heavy style.",
+        "a1": "Indoor and outdoor even",
+        "a2": "No cast"
+      },
+      "t8": {
+        "title": "Stickers and words",
+        "prompt": "Add word stickers and place tags: a word on every joke, a place on every route, one style.",
+        "a1": "Jokes have words",
+        "a2": "One style"
+      },
+      "t9": {
+        "title": "Music",
+        "prompt": "Pick licensed bed music: the rhythm follows the blocks, the chorus under the high point.",
+        "a1": "Music licensed",
+        "a2": "The chorus lands on the high point"
+      },
+      "t10": {
+        "title": "Mix",
+        "prompt": "Mix: voice first, room sound keeps a little air, film loudness -14 LUFS.",
+        "a1": "Loudness as set",
+        "a2": "Voice clear"
+      },
+      "t11": {
+        "title": "Soft captions",
+        "prompt": "Make soft captions the player can switch off: line by line, spoken tone kept.",
+        "a1": "Line by line",
+        "a2": "Switchable in the player"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Watch the whole film internally: did the cutting keep the honesty, list the notes.",
+        "a1": "Plays end to end",
+        "a2": "Notes listed",
+        "a3": "The owner has nodded"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export 1080p, version in the file name, watch the first and last seconds.",
+        "a1": "Spec right",
+        "a2": "Watch-through passed"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Publish to the channel: chapters in the description, the link pinned in the comments.",
+        "a1": "Chapters written",
+        "a2": "Link written back"
+      }
+    },
+    "product-ad": {
+      "name": "Product ad",
+      "brief": {
+        "style": "Product-ad finish: clean studio plus motion packaging",
+        "pace": "The selling point in the first 3 seconds, proof in the middle, call to action at the end",
+        "tech": "Studio 4K, films 16:9 1080p and 9:16 vertical, loudness -14 LUFS",
+        "plan": "One 30-second main film plus vertical cuts, ids from T001",
+        "notes": "Every product shot taken twice, footage into assets/"
+      },
+      "t1": {
+        "title": "Points and script",
+        "prompt": "Distil 3 selling points into a 30-second script: one point a line, the last line a call to action.",
+        "a1": "3 selling points",
+        "a2": "Ends with a call to action"
+      },
+      "t2": {
+        "title": "Shot list",
+        "prompt": "Storyboard the script: product shots with angle and lighting, motion shots with in and out points.",
+        "a1": "Angles noted on product shots",
+        "a2": "Motion in/out points noted"
+      },
+      "t3": {
+        "title": "Shoot the product",
+        "prompt": "Shoot the product in studio: every angle twice, a white-balance card first, mind the reflections on close-ups.",
+        "a1": "Every angle taken twice",
+        "a2": "White-balance card shot"
+      },
+      "t4": {
+        "title": "Collect licensed material",
+        "prompt": "Collect licensed support material (in-use scenes, people), licenses noted.",
+        "a1": "Material in",
+        "a2": "Licenses noted"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Footage into assets/ named by shot number, the usable list written.",
+        "a1": "Named by shot number",
+        "a2": "Usable list complete"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the 30-second script: the points in order, tempo to the music first.",
+        "a1": "Points in the right order",
+        "a2": "No longer than 32 seconds"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: every selling point reads clear, product close-ups kept long, transitions clean.",
+        "a1": "Every point reads",
+        "a2": "Close-ups kept"
+      },
+      "t8": {
+        "title": "Motion packaging",
+        "prompt": "Build the point cards and spec motion: in and out on the beat, brand colour throughout.",
+        "a1": "Cards on the beat",
+        "a2": "Brand colour consistent"
+      },
+      "t9": {
+        "title": "Voice-over",
+        "prompt": "Record the ad voice: assured tone, weight on the points, the last line rising into the call.",
+        "a1": "Weight on the points",
+        "a2": "No mouth clicks"
+      },
+      "t10": {
+        "title": "Music",
+        "prompt": "Pick licensed ad music: beats on the point cards, a clean ending.",
+        "a1": "Licensed",
+        "a2": "Beats on the cards"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: voice-over in front, music tucked, film loudness -14 LUFS.",
+        "a1": "Loudness as set",
+        "a2": "Voice in front"
+      },
+      "t12": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese, in step with the point cards: captions never sit on the stickers.",
+        "a1": "In step with the cards",
+        "a2": "Nothing overlaps"
+      },
+      "t13": {
+        "title": "Internal review",
+        "prompt": "Watch internally: does a selling point land inside 3 seconds, check every claim's wording, list the notes.",
+        "a1": "A point lands in 3 seconds",
+        "a2": "Wording checked",
+        "a3": "Notes listed"
+      },
+      "t14": {
+        "title": "Export both cuts",
+        "prompt": "Export the 16:9 main and the 9:16 vertical, spec in the file names.",
+        "a1": "Both cuts exported",
+        "a2": "Names follow the spec"
+      },
+      "t15": {
+        "title": "Place and publish",
+        "prompt": "Upload per the media plan: UTM parameters on, links written back.",
+        "a1": "All channels uploaded",
+        "a2": "Links written back"
+      }
+    },
+    "documentary": {
+      "name": "Documentary interview",
+      "brief": {
+        "style": "Documentary interview plus empty-shot narration, restrained, never sentimental",
+        "pace": "Long sentences with air, breath between blocks, calm throughout",
+        "tech": "4K 25fps two-camera interview, film 1080p, loudness -16 LUFS",
+        "plan": "One film about 8 minutes, ids from T001",
+        "notes": "The interviewee's release signed first, footage into assets/"
+      },
+      "t1": {
+        "title": "Research and outline",
+        "prompt": "Research the background and draft the interview outline: 5 core questions, 3 follow-ups in reserve, every fact with a source.",
+        "a1": "5 core questions",
+        "a2": "Facts carry sources"
+      },
+      "t2": {
+        "title": "Interview questions",
+        "prompt": "Turn the outline into question cards: spoken, never leading, ordered shallow to deep.",
+        "a1": "Nothing leading",
+        "a2": "Ordered shallow to deep"
+      },
+      "t3": {
+        "title": "Shoot the interview",
+        "prompt": "Two cameras on the interview: A medium and continuous, B close on the face, sound backed up throughout.",
+        "a1": "Both cameras have material",
+        "a2": "Sound complete throughout",
+        "a3": "No key answer interrupted"
+      },
+      "t4": {
+        "title": "Collect archive footage",
+        "prompt": "Collect archive footage and pictures (licensed), source and license noted per item.",
+        "a1": "Footage and pictures in",
+        "a2": "Licenses noted"
+      },
+      "t5": {
+        "title": "Sort and transcribe",
+        "prompt": "Footage into assets/, the interview transcribed with timecodes, the strong lines listed.",
+        "a1": "Transcription complete",
+        "a2": "Strong lines listed"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the story structure: the interview is the spine, archive under the narration, no music yet.",
+        "a1": "The structure holds",
+        "a2": "Interview is the spine"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: cut repeated wording, keep the pauses and breaths, air before a strong line.",
+        "a1": "No repeated wording",
+        "a2": "Pauses kept"
+      },
+      "t8": {
+        "title": "Grade",
+        "prompt": "Grade: even the interview and the archive, restrained style.",
+        "a1": "Interview and archive even",
+        "a2": "Style restrained"
+      },
+      "t9": {
+        "title": "Narration",
+        "prompt": "Record narration: plain tone, working with the interview's air, never over it.",
+        "a1": "Never over the interview",
+        "a2": "Plain tone"
+      },
+      "t10": {
+        "title": "Music",
+        "prompt": "Lay restrained music: in at block starts, a light lift at emotional points, fading out at the end.",
+        "a1": "Ins and outs unobtrusive",
+        "a2": "Fades at the end"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: the interview voice first, narration and music give way, film loudness -16 LUFS.",
+        "a1": "Loudness as set",
+        "a2": "Interview first"
+      },
+      "t12": {
+        "title": "Chinese captions",
+        "prompt": "Caption interview and narration in Chinese: name and role shown the first time a person appears.",
+        "a1": "Names and roles shown",
+        "a2": "Aligned to time"
+      },
+      "t13": {
+        "title": "Internal review",
+        "prompt": "Watch internally: check every fact, nothing the interviewee said cut out of context, list the notes.",
+        "a1": "Facts checked",
+        "a2": "Nothing out of context",
+        "a3": "Notes listed"
+      },
+      "t14": {
+        "title": "Export the film",
+        "prompt": "Export 1080p, version in the file name, watch first, middle and last.",
+        "a1": "Spec right",
+        "a2": "Watch-through passed"
+      },
+      "t15": {
+        "title": "Publish",
+        "prompt": "Publish with a description: the archive sources named, the link written back.",
+        "a1": "Sources named",
+        "a2": "Link written back"
+      }
+    },
+    "tutorial": {
+      "name": "Tutorial course",
+      "brief": {
+        "style": "Screen recording plus on-camera teaching, clear steps",
+        "pace": "One action a step: say it, then do it, no fast-cut magic",
+        "tech": "Screen 2K + camera 4K, film 1080p, loudness -14 LUFS",
+        "plan": "One course film 6-10 minutes, ids from T001",
+        "notes": "Example files into assets/, downloadable with the course"
+      },
+      "t1": {
+        "title": "Course outline",
+        "prompt": "Write the course outline: goal, prerequisites, 5-8 steps, each step with one visible output.",
+        "a1": "5-8 steps",
+        "a2": "An output per step"
+      },
+      "t2": {
+        "title": "Step script",
+        "prompt": "Script each step from the outline: say-what, do-what, see-what, plus one deliberate wrong way.",
+        "a1": "All three parts per step",
+        "a2": "A wrong way included"
+      },
+      "t3": {
+        "title": "Screen and camera",
+        "prompt": "Record the screen and the camera: screen at 2K with a big cursor, camera on a clean background, voice by the script.",
+        "a1": "Screen 2K, cursor clear",
+        "a2": "Camera background clean"
+      },
+      "t4": {
+        "title": "Prepare example files",
+        "prompt": "Prepare the example project and assets: named properly, packed into assets/.",
+        "a1": "Examples reproduce",
+        "a2": "Names proper"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Screen and camera footage into assets/, named to the step numbers, dead takes dropped.",
+        "a1": "Named to step numbers",
+        "a2": "Dead takes dropped"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version step by step: say it then do it, no skipped moves, long operations sped up but key frames kept.",
+        "a1": "Step order right",
+        "a2": "Key frames never skipped"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: trim filler and long pauses, show the key operation twice, one transition style.",
+        "a1": "No filler words",
+        "a2": "Key operation shown twice"
+      },
+      "t8": {
+        "title": "Highlight marks",
+        "prompt": "Add step numbers and focus boxes: the cursor path lit, menu clicks zoomed.",
+        "a1": "A number per step",
+        "a2": "Clicks zoomed"
+      },
+      "t9": {
+        "title": "Voice-over",
+        "prompt": "Record the teaching: steady pace, terms pronounced the same way, lined up with the screen.",
+        "a1": "Terms pronounced consistently",
+        "a2": "Lined up with the screen"
+      },
+      "t10": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese: terms as the script spells them, shortcuts written as keys.",
+        "a1": "Terms match the script",
+        "a2": "Shortcuts written as keys"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: teaching first, keyboard clicks just a cushion, film loudness -14 LUFS.",
+        "a1": "Loudness as set",
+        "a2": "Clicks never loud"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Watch internally: follow it once — does it reproduce, do the example files match the teaching, list the notes.",
+        "a1": "Following it reproduces",
+        "a2": "Examples match the teaching",
+        "a3": "Notes listed"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export the 1080p film and the example pack, version in the file names.",
+        "a1": "Film exported",
+        "a2": "Examples packed"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Publish the course: chapters and the example download in the description, link written back.",
+        "a1": "Chapters and download in",
+        "a2": "Link written back"
+      }
+    },
+    "music-video": {
+      "name": "Music video",
+      "brief": {
+        "style": "Pictures on the song's feeling, styled grade and motion",
+        "pace": "Cut to the beat, the chorus twice as dense",
+        "tech": "4K 25fps, film 1080p as long as the song, audio follows the master",
+        "plan": "One MV as long as the song, ids from T001",
+        "notes": "Shot scene by scene from the script, footage into assets/"
+      },
+      "t1": {
+        "title": "Concept and mood board",
+        "prompt": "Set the MV's concept and mood board: one lead image, the feeling curve across the song, reference pictures.",
+        "a1": "The lead image is clear",
+        "a2": "The feeling curve drawn"
+      },
+      "t2": {
+        "title": "Shooting script",
+        "prompt": "Write the shooting script: scenes split by song section, beat hits and camera moves marked.",
+        "a1": "Scenes split by section",
+        "a2": "Beat hits marked"
+      },
+      "t3": {
+        "title": "Shoot",
+        "prompt": "Shoot by the script: beat shots rehearsed to the click, performance sections played whole, the log complete.",
+        "a1": "Beat shots usable",
+        "a2": "Performance sections whole",
+        "a3": "Log complete"
+      },
+      "t4": {
+        "title": "Collect material",
+        "prompt": "Collect extra material and textures (licensed), sources noted.",
+        "a1": "Material in",
+        "a2": "Sources noted"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Footage into assets/ named by scene, the usable takes picked.",
+        "a1": "Named by scene",
+        "a2": "Usable takes picked"
+      },
+      "t6": {
+        "title": "Rough cut to the song",
+        "prompt": "Lay a first version to the beat: verses carry the story, the chorus gets the densest pictures, as long as the song.",
+        "a1": "As long as the song",
+        "a2": "Chorus denser"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut the hits: accents on the drums, transitions hidden in the beat, long takes unbroken.",
+        "a1": "Accents on the drums",
+        "a2": "Long takes whole"
+      },
+      "t8": {
+        "title": "Grade",
+        "prompt": "Style grade: the base from the mood board, colour temperature allowed to drift between sections.",
+        "a1": "Base from the mood board",
+        "a2": "Drift between sections smooth"
+      },
+      "t9": {
+        "title": "Motion",
+        "prompt": "Build the styled motion: chorus cards and speed lines, optional sound-wave, never over the subject.",
+        "a1": "Motion in the chorus",
+        "a2": "The subject stays clear"
+      },
+      "t10": {
+        "title": "Lyric captions",
+        "prompt": "Caption the lyrics: line by line with the singing, the chorus styled heavier.",
+        "a1": "On the singing",
+        "a2": "Chorus styled apart"
+      },
+      "t11": {
+        "title": "Master mix",
+        "prompt": "Line the MV's audio up with the master: the master rules, no structural change.",
+        "a1": "Matches the master",
+        "a2": "No clipping"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Watch internally: the whole song without a skip, do the hits land, list the notes.",
+        "a1": "The song plays through",
+        "a2": "The hits land",
+        "a3": "Notes listed"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export as long as the song, audio out with the picture.",
+        "a1": "As long as the song",
+        "a2": "Sound and picture in sync"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Publish the MV: credits in the description, link written back.",
+        "a1": "Credits written",
+        "a2": "Link written back"
+      }
+    },
+    "live-clips": {
+      "name": "Live clips",
+      "brief": {
+        "style": "Live-stream clips, the original sound kept honest",
+        "pace": "The joke inside the first 2 seconds, 30-60 seconds each",
+        "tech": "Replay 1080p, films 9:16 1080×1920, loudness -14 LUFS",
+        "plan": "A batch of 3-6 clips, ids from T001",
+        "notes": "Mark the highlights first, cut after; footage into assets/"
+      },
+      "t1": {
+        "title": "Pick the clips",
+        "prompt": "Pick from the replay: jokes, moments, wrecks as candidates, with a list of time ranges.",
+        "a1": "At least 3 candidates",
+        "a2": "Time ranges listed"
+      },
+      "t2": {
+        "title": "Mark the highlights",
+        "prompt": "Mark start and end on each highlight: the joke inside the first 2 seconds, a one-line title per clip.",
+        "a1": "Start and end marked",
+        "a2": "One-line titles"
+      },
+      "t3": {
+        "title": "Export replay slices",
+        "prompt": "Export the marked replay slices: 2 seconds of runway before each, several slices into one file.",
+        "a1": "Slices match the marks",
+        "a2": "Runway included"
+      },
+      "t4": {
+        "title": "Collect extras",
+        "prompt": "Collect sticker material (memes, reaction images, licensed), sources noted.",
+        "a1": "Material in",
+        "a2": "Sources noted"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Slices into assets/ named by pick, dead ones dropped.",
+        "a1": "Named by pick",
+        "a2": "Dead ones dropped"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version of each clip: the joke in the first 2 seconds, the context complete but not slow.",
+        "a1": "Joke in the first 2 seconds",
+        "a2": "Context complete"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: cut the dead air, keep the reaction shots, end one beat after the joke.",
+        "a1": "No dead air",
+        "a2": "Ends a beat after"
+      },
+      "t8": {
+        "title": "Words and stickers",
+        "prompt": "Add word stickers and meme stickers: spoken lines as words, reactions with stickers, faces clear.",
+        "a1": "Lines have words",
+        "a2": "Faces stay clear"
+      },
+      "t9": {
+        "title": "Cover and title",
+        "prompt": "Make a cover and title per clip: the cover from the biggest reaction frame, a one-line title with a hook.",
+        "a1": "Cover reaction clear",
+        "a2": "Title has a hook"
+      },
+      "t10": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese: spoken fillers kept, quiet lines noted.",
+        "a1": "All aligned",
+        "a2": "Quiet lines noted"
+      },
+      "t11": {
+        "title": "Internal review",
+        "prompt": "Review clip by clip: does the joke land, nothing cut out of context, list the notes.",
+        "a1": "The jokes land",
+        "a2": "Nothing out of context",
+        "a3": "Notes listed"
+      },
+      "t12": {
+        "title": "Export the clips",
+        "prompt": "Export vertical clips 1080×1920, numbered in the file names.",
+        "a1": "Spec right",
+        "a2": "Numbered names"
+      },
+      "t13": {
+        "title": "Publish",
+        "prompt": "Publish the batch: covers and titles checked, then up; links written back.",
+        "a1": "Checked then up",
+        "a2": "Links written back"
+      }
+    },
+    "ai-short": {
+      "name": "AI animated short",
+      "brief": {
+        "style": "An AI-generated styled short, one character and one world throughout",
+        "pace": "The story complete, shots breathe, no showing off",
+        "tech": "Generated above 1080p, film 1080p 24fps, loudness -14 LUFS",
+        "plan": "One short 1-3 minutes, ids from T001",
+        "notes": "Generation settings and seeds logged per shot, material into assets/"
+      },
+      "t1": {
+        "title": "Story and setting",
+        "prompt": "Write the story and setting: the character's look, the world's rules, the three acts in a paragraph each.",
+        "a1": "Character set clearly",
+        "a2": "Three acts complete"
+      },
+      "t2": {
+        "title": "Shot list",
+        "prompt": "Make the shot list: a picture description per shot plus generation notes (size, light, style words).",
+        "a1": "Generation notes per shot",
+        "a2": "Style words consistent"
+      },
+      "t3": {
+        "title": "Generate key frames",
+        "prompt": "Generate the key frames by the list: the same character from one reference and seed, 2-4 pictures per shot to pick from, settings logged.",
+        "a1": "Character consistent across shots",
+        "a2": "2-4 per shot, best picked",
+        "a3": "Settings logged"
+      },
+      "t4": {
+        "title": "Collect references and sound",
+        "prompt": "Collect style references and sound material (licensed), sources noted.",
+        "a1": "References in",
+        "a2": "Sources noted"
+      },
+      "t5": {
+        "title": "Sort material",
+        "prompt": "Generated pictures into assets/ named by shot, the unpicked archived.",
+        "a1": "Named by shot",
+        "a2": "Unpicked archived"
+      },
+      "t6": {
+        "title": "Picture to video",
+        "prompt": "Animate the key frames picture to video: camera moves from the list, 2-4 seconds a shot, spot-check for warping.",
+        "a1": "Moves as listed",
+        "a2": "No visible warping"
+      },
+      "t7": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version in story order: the story complete first, missing shots on a regenerate list.",
+        "a1": "Story complete",
+        "a2": "Missing shots listed"
+      },
+      "t8": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: air between shots, actions joined smoothly, the showing-off shots cut.",
+        "a1": "Joins smooth",
+        "a2": "No showing off"
+      },
+      "t9": {
+        "title": "Voice",
+        "prompt": "Record character voices or narration: timbre fits the character, feeling follows the story.",
+        "a1": "Timbre fits",
+        "a2": "Feeling right"
+      },
+      "t10": {
+        "title": "Score and effects",
+        "prompt": "Lay score and effect sound: a light lift at emotional points, effects on action shots.",
+        "a1": "Effects on action shots",
+        "a2": "Never loud"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: dialogue first, music and effects give way, film loudness -14 LUFS.",
+        "a1": "Loudness as set",
+        "a2": "Dialogue clear"
+      },
+      "t12": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese: terms and names spelled the same way throughout.",
+        "a1": "Spelled consistently",
+        "a2": "Aligned to time"
+      },
+      "t13": {
+        "title": "Internal review",
+        "prompt": "Watch internally: the character the same throughout, the generation flaws listed, notes taken.",
+        "a1": "Character consistent",
+        "a2": "Flaws listed",
+        "a3": "Notes listed"
+      },
+      "t14": {
+        "title": "Export the film",
+        "prompt": "Export 1080p 24fps, version in the file name.",
+        "a1": "Spec right",
+        "a2": "Name proper"
+      },
+      "t15": {
+        "title": "Publish",
+        "prompt": "Publish the short: the tools noted in the description, link written back.",
+        "a1": "Tools noted",
+        "a2": "Link written back"
+      }
+    },
+    "event": {
+      "name": "Event record",
+      "brief": {
+        "style": "An event record film, the room felt first",
+        "pace": "Follows the run of show, the high point (awards, launch) given room",
+        "tech": "Multi-camera 4K, film 1080p, loudness -14 LUFS",
+        "plan": "One film 4-6 minutes, ids from T001",
+        "notes": "Back the day's footage up the same evening, into assets/"
+      },
+      "t1": {
+        "title": "Run of show and shot list",
+        "prompt": "Turn the run of show into a shot list: key moments, must-shoot people, camera needs, line by line.",
+        "a1": "Key moments complete",
+        "a2": "Must-shoot people listed"
+      },
+      "t2": {
+        "title": "Camera plan",
+        "prompt": "Set the cameras and the split: main camera follows the show, a roamer for reactions, a locked camera on all the time.",
+        "a1": "Split clear",
+        "a2": "A camera on throughout"
+      },
+      "t3": {
+        "title": "Shoot the event",
+        "prompt": "Shoot by the list: key moments taken twice, empty shots between moves, sound backed up.",
+        "a1": "Key moments twice",
+        "a2": "Enough empty shots"
+      },
+      "t4": {
+        "title": "Collect photos and print",
+        "prompt": "Collect event print and photos (licensed), sources noted.",
+        "a1": "Print in",
+        "a2": "Sources noted"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Footage into assets/ named by run-of-show block, backed up and checked the same evening.",
+        "a1": "Named by block",
+        "a2": "Backup checked"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the run of show: open, high point, close; speakers framed on their words.",
+        "a1": "Structure complete",
+        "a2": "Speakers framed right"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: the high point given room, the long blocks trimmed, reaction shots woven in.",
+        "a1": "High point whole",
+        "a2": "Long blocks trimmed"
+      },
+      "t8": {
+        "title": "Grade",
+        "prompt": "Grade: event lighting is messy — even the cameras first, then one warm look.",
+        "a1": "Cameras evened",
+        "a2": "One warm look"
+      },
+      "t9": {
+        "title": "Music",
+        "prompt": "Lay music: light through the run of show, lifting at the high point, tucked under speeches.",
+        "a1": "Lifts at the high point",
+        "a2": "Under speeches"
+      },
+      "t10": {
+        "title": "Soft captions",
+        "prompt": "Make soft captions: speeches and remarks line by line, names and roles shown.",
+        "a1": "Remarks aligned",
+        "a2": "Names shown"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: room sound first, speech lines clear, film loudness -14 LUFS.",
+        "a1": "Speech clear",
+        "a2": "Loudness as set"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Watch internally: the run of show complete, every must-shoot person in, notes listed.",
+        "a1": "Run of show complete",
+        "a2": "Everyone in",
+        "a3": "Notes listed"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export 1080p, version in the file name, watch the first and last seconds.",
+        "a1": "Spec right",
+        "a2": "Watch-through passed"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Publish the record: the event named in the description, link written back.",
+        "a1": "Event named",
+        "a2": "Link written back"
+      }
+    },
+    "highlights": {
+      "name": "Game highlights",
+      "brief": {
+        "style": "Game highlights: fast and fierce, never dragging",
+        "pace": "1-2 seconds a play, reaction right after it",
+        "tech": "Capture 60fps, film 1080p 60fps, loudness -14 LUFS",
+        "plan": "One reel 1-2 minutes, ids from T001",
+        "notes": "Material filed per match, into assets/"
+      },
+      "t1": {
+        "title": "Theme and moments",
+        "prompt": "Set the reel's theme (a pentakill, a clutch, a wreck) and list the matches and time points to record.",
+        "a1": "Theme clear",
+        "a2": "Matches listed"
+      },
+      "t2": {
+        "title": "Capture",
+        "prompt": "Record the matches: the target plays several times over, first-person and spectator views both kept.",
+        "a1": "Target plays captured",
+        "a2": "Both views kept"
+      },
+      "t3": {
+        "title": "Collect material",
+        "prompt": "Collect memes, patch data and BGM candidates (licensed), sources noted.",
+        "a1": "Material in",
+        "a2": "Sources noted"
+      },
+      "t4": {
+        "title": "Sort footage",
+        "prompt": "Capture into assets/ named per match, the target plays' timecodes marked.",
+        "a1": "Named per match",
+        "a2": "Timecodes marked"
+      },
+      "t5": {
+        "title": "Mark the highlights",
+        "prompt": "Mark the highlights on the material: 2 seconds of cause and the reaction after, cut out and numbered.",
+        "a1": "Cause and reaction cut out",
+        "a2": "Highlights numbered"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the theme: the strongest play mid-reel, tempo to the drums first.",
+        "a1": "Strongest mid-reel",
+        "a2": "On the drums"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: 1-2 seconds a play, chains sped up but never messy, repeated kills cut.",
+        "a1": "1-2 seconds a play",
+        "a2": "No repeated kills"
+      },
+      "t8": {
+        "title": "Effects and words",
+        "prompt": "Add kill effects and word stickers: the chain counter ticking, the key play frozen half a second.",
+        "a1": "Chain counter ticking",
+        "a2": "Key play frozen"
+      },
+      "t9": {
+        "title": "Voice",
+        "prompt": "Record commentary or reactions: feeling with the play, never over the game's key sounds.",
+        "a1": "Feeling with the play",
+        "a2": "Key sounds stay on top"
+      },
+      "t10": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese: game terms in the community's own spelling.",
+        "a1": "Community spelling",
+        "a2": "Aligned to time"
+      },
+      "t11": {
+        "title": "Mix",
+        "prompt": "Mix: the game's sound first, commentary gives way, film loudness -14 LUFS.",
+        "a1": "Game sound first",
+        "a2": "Loudness as set"
+      },
+      "t12": {
+        "title": "Internal review",
+        "prompt": "Watch internally: is the tempo fierce enough, is every play readable, notes listed.",
+        "a1": "Tempo fierce",
+        "a2": "Plays readable",
+        "a3": "Notes listed"
+      },
+      "t13": {
+        "title": "Export the film",
+        "prompt": "Export 1080p 60fps, version in the file name.",
+        "a1": "60fps",
+        "a2": "Name proper"
+      },
+      "t14": {
+        "title": "Publish",
+        "prompt": "Publish the reel: a hooked one-line title, the cover from the high point, link written back.",
+        "a1": "Title hooked",
+        "a2": "Link written back"
+      }
+    },
+    "commerce": {
+      "name": "Commerce",
+      "brief": {
+        "style": "Commerce voice plus in-use demo, trust first",
+        "pace": "The pain point in the first 2 seconds, demo proof in the middle, price and action at the end",
+        "tech": "Live 4K, film 9:16 1080×1920, loudness -14 LUFS",
+        "plan": "One main video 45-60 seconds, ids from T001",
+        "notes": "Price and gift wording per operations, footage into assets/"
+      },
+      "t1": {
+        "title": "Distil the points",
+        "prompt": "Distil the selling points and the pain: the pain in one line, 3 points, each with how it will be shown.",
+        "a1": "Pain in one line",
+        "a2": "Points with a demo each"
+      },
+      "t2": {
+        "title": "Script and shots",
+        "prompt": "Write the commerce script and shots: spoken words spoken, demo shots with camera noted, room left for the price line.",
+        "a1": "Words sound spoken",
+        "a2": "Room for the price"
+      },
+      "t3": {
+        "title": "Shoot the product",
+        "prompt": "Shoot the product live: the whole use demonstrated, texture close-ups taken twice.",
+        "a1": "Whole use on camera",
+        "a2": "Close-ups twice"
+      },
+      "t4": {
+        "title": "Collect and license",
+        "prompt": "Collect licensed material (buyer photos, scenes), licenses noted.",
+        "a1": "Material in",
+        "a2": "Licenses noted"
+      },
+      "t5": {
+        "title": "Sort footage",
+        "prompt": "Footage into assets/ named by shot number, the usable list written.",
+        "a1": "Named by shot number",
+        "a2": "Usable list complete"
+      },
+      "t6": {
+        "title": "Rough cut",
+        "prompt": "Lay a first version on the 45-60 second shape: pain, demo, price, action — all four, tempo to the voice first.",
+        "a1": "All four blocks in",
+        "a2": "On the voice"
+      },
+      "t7": {
+        "title": "Fine cut",
+        "prompt": "Fine cut: the demo one unbroken take, voice breaths trimmed, the price line weighted then held.",
+        "a1": "Demo unbroken",
+        "a2": "Price line held"
+      },
+      "t8": {
+        "title": "Price stickers",
+        "prompt": "Build the price and gift stickers: wording per operations, appearing with the price line.",
+        "a1": "Wording checked",
+        "a2": "With the price line"
+      },
+      "t9": {
+        "title": "Voice",
+        "prompt": "Record the commerce voice: a trusting tone, empathy on the pain, brisk on the price.",
+        "a1": "Tone trusted",
+        "a2": "Price brisk"
+      },
+      "t10": {
+        "title": "Grade",
+        "prompt": "Grade: the product's colour true (white balance calibrated), skin natural.",
+        "a1": "Product colour true",
+        "a2": "Skin natural"
+      },
+      "t11": {
+        "title": "Chinese captions",
+        "prompt": "Caption in Chinese: point words in step with the stickers, price figures written properly.",
+        "a1": "In step with stickers",
+        "a2": "Figures proper"
+      },
+      "t12": {
+        "title": "Mix",
+        "prompt": "Mix: voice first, sticker sounds a touch, film loudness -14 LUFS.",
+        "a1": "Voice first",
+        "a2": "Loudness as set"
+      },
+      "t13": {
+        "title": "Internal review",
+        "prompt": "Watch internally: price, gift and qualification wording checked line by line, the demo honest, notes listed.",
+        "a1": "Wording checked",
+        "a2": "Demo honest",
+        "a3": "Notes listed"
+      },
+      "t14": {
+        "title": "Export the film",
+        "prompt": "Export vertical 1080×1920, version in the file name.",
+        "a1": "Spec right",
+        "a2": "Name proper"
+      },
+      "t15": {
+        "title": "List and publish",
+        "prompt": "List by the shop's flow: the product link checked, link written back.",
+        "a1": "Link checked",
+        "a2": "Link written back"
+      }
+    }
+  },
+  "templatePicker": {
+    "title": "Templates",
+    "desc": "Twelve built-in templates, every step with a prompt; a plan you have shaped can be saved as one.",
+    "search": "Search templates…",
+    "searchHint": "Ctrl F",
+    "steps": "{n} steps · with prompts",
+    "stepsNoPrompts": "{n} steps",
+    "saveCurrent": "Save the current plan as a template",
+    "saved": "Saved as a template, in this browser on this computer",
+    "importMd": "Import from a Markdown plan…",
+    "customHint": "Saved templates live in this browser on this computer.",
+    "none": "No template matches"
+  },
+  "export": {
+    "title": "Export",
+    "desc": "An interactive page by default; the formats for agents and other tools come with it, ids matching the board.",
+    "group": {
+      "interactive": "Interactive",
+      "image": "Images",
+      "agents": "For agents and other tools"
+    },
+    "html": "Web page (HTML)",
+    "htmlHint": "Click a card for how and its prompt",
+    "png": "PNG",
+    "pngHint": "2× resolution",
+    "svg": "SVG",
+    "svgHint": "Vector, into documents",
+    "md": "Markdown plan",
+    "mdHint": "Table + a section per task; the import reads it too",
+    "mermaid": "Mermaid flowchart",
+    "mermaidHint": "Wires as on the board",
+    "json": "JSON",
+    "jsonHint": "the plan file itself",
+    "includePrompts": "Include prompts",
+    "currentOnly": "Export only the current plan",
+    "do": "Export",
+    "saveTo": "Write into the project folder",
+    "done": "Exported",
+    "pngFailed": "The image export failed",
+    "actionFailed": "Writing into the project failed",
+    "page": {
+      "meta": "Exported by OpenFilm Plan · {time} · ids match the board",
+      "hint": "Click a card for how and its prompt · wheel to zoom · drag to pan",
+      "doneTitle": "What counts as done",
+      "promptTitle": "The agent's prompt",
+      "footer": "Want it done? On a computer with OpenFilm:",
+      "noPrompt": "This step has no prompt",
+      "blocked": "Waiting upstream"
+    }
+  },
+  "import": {
+    "title": "Import from a Markdown plan",
+    "pick": "Choose a .md file",
+    "paste": "Paste Markdown…",
+    "read": "Read",
+    "again": "Choose another file",
+    "fileLoaded": "{name} · {n} lines",
+    "emptyFile": "No tasks found in the file",
+    "chips": {
+      "new": "New {n}",
+      "update": "Update {n}",
+      "same": "Same {n}",
+      "decide": "Your call {n}"
+    },
+    "matchHint": "A number matches by number, else by title, else it is a new task",
+    "col": {
+      "ref": "Id",
+      "task": "Task",
+      "md": "In the Markdown",
+      "board": "On the board",
+      "action": "What to do"
+    },
+    "act": {
+      "new": "New",
+      "update": "Update",
+      "same": "Same",
+      "useFile": "Use the file's",
+      "keepBoard": "Keep the board's",
+      "skip": "Skip this row"
+    },
+    "actField": {
+      "title": "Title",
+      "cat": "Type",
+      "owner": "Owner",
+      "prompt": "Prompt",
+      "acceptance": "Acceptance",
+      "deps": "Upstream"
+    },
+    "unknownStatus": "Status not recognised",
+    "footerCheck": "Checked after the import: cycles, dangling deps. What both sides changed is never decided for you",
+    "apply": "Import {n} changes",
+    "applyOne": "Import 1 change",
+    "none": "Nothing to import"
+  },
+  "md": {
+    "header": {
+      "id": "Id",
+      "task": "Task",
+      "type": "Type",
+      "status": "Status",
+      "upstream": "Upstream",
+      "owner": "Owner"
+    },
+    "acceptance": "What counts as done",
+    "owner": {
+      "agent": "Built-in agent",
+      "external": "External",
+      "outsource": "Outsource"
+    }
+  },
+  "demo": {
+    "project": "Unboxing · Episode 3",
+    "planTitle": "The film",
+    "byAgent": "OpenFilm agent",
+    "brief": {
+      "style": "Live unboxing + desktop close-ups, a bright clean product feel",
+      "pace": "A hook in the first 3 seconds, mid pace through the film, no shot longer than 4 seconds",
+      "tech": "Shot 4K 30fps, delivered 1080p H.264, loudness -14 LUFS",
+      "plan": "One film of about 3 minutes + a b-roll segment, numbered T001–T017 as on the picture",
+      "notes": "Footage goes to assets/; captions first in Chinese, English second"
+    },
+    "tasks": {
+      "script": {
+        "title": "Write the script",
+        "prompt": "Write episode 3's voice-over script: the first 3 seconds recall last episode's open question, the body 3 unboxing highlights, the ending teases the next one.",
+        "a1": "The first 3 seconds pick up last episode's open question",
+        "a2": "Each of the three highlights has its line"
+      },
+      "boards": {
+        "title": "Storyboard",
+        "prompt": "Break the script into a shot list: one group of shots per highlight (unboxing, hands on, detail), and note which stock footage to gather.",
+        "a1": "Every highlight has its shot group",
+        "a2": "The stock-footage list is written out"
+      },
+      "shoots": {
+        "title": "Shoot",
+        "prompt": "Shoot the unboxing to the storyboard: one take for the unwrapping, close-up pickups for detail, lapel mic for sound.",
+        "a1": "The unwrapping is one complete take",
+        "a2": "At least two close-ups per detail group"
+      },
+      "gather": {
+        "title": "Collect",
+        "prompt": "Gather the stock footage and spec screenshots needed (official pages, reviews), and register sources.",
+        "a1": "The stock footage is complete",
+        "a2": "Sources are registered"
+      },
+      "assets": {
+        "title": "Sort footage",
+        "prompt": "Move shot and gathered footage into assets/, rename and tag by storyboard group, delete the rejects.",
+        "a1": "Footage named by storyboard group",
+        "a2": "Rejects deleted"
+      },
+      "roughs": {
+        "title": "Rough cut",
+        "prompt": "Lay the first version on the main timeline to the script: the three highlights fill their order, stock footage backs the matching line.",
+        "a1": "The script order is complete",
+        "a2": "Stock footage sits behind its matching line"
+      },
+      "finals": {
+        "title": "Fine cut",
+        "prompt": "Fine-cut the rough.\n\nTo do\n1. Remove slips and pauses, no single mute longer than 0.8 seconds\n2. Align the shots to the {storyboard}\n3. Redo the first-3-seconds hook, with last episode's opening as the reference\n4. Land the beat cuts on the music's accents",
+        "a1": "The film runs between 2:50 and 3:10",
+        "a2": "No mute longer than 0.8 seconds",
+        "a3": "The first-3-seconds hook needs your nod",
+        "c1": "Remove slips and pauses",
+        "c2": "Align shot order to the storyboard",
+        "c3": "Redo the first-3-seconds hook",
+        "c4": "Land the beat on the music"
+      },
+      "brolls": {
+        "title": "B-roll cut",
+        "prompt": "Cut the behind-the-scenes footage into one 40-second b-roll segment: flubs, fails and life on set, on its own timeline.",
+        "a1": "About 40 seconds long",
+        "a2": "No shot shared with the film"
+      },
+      "intros": {
+        "title": "Title animation",
+        "prompt": "Make the title animation: the show's name + this episode's number; the font waits for its commercial licence.",
+        "a1": "The 3-second title animates in and out",
+        "a2": "The font licence is settled",
+        "why": "Missing font licence"
+      },
+      "sticks": {
+        "title": "Sticker dressing",
+        "prompt": "Dress the spec close-ups with stickers: price, capacity, battery life, in last episode's style.",
+        "a1": "All three specs carry a sticker",
+        "a2": "The style matches last episode"
+      },
+      "voices": {
+        "title": "Voice-over",
+        "prompt": "Record the voice-over to the script: natural pace, spec lines read clearly, two takes in reserve.",
+        "a1": "The whole voice-over is recorded",
+        "a2": "No spec line reads ambiguous"
+      },
+      "musics": {
+        "title": "Music",
+        "prompt": "Pick licensed light background music: leave rhythm points where the three highlights land.",
+        "a1": "The music licence clears use",
+        "a2": "A rhythm point on each highlight"
+      },
+      "mixers": {
+        "title": "Mix",
+        "prompt": "Mix: voice-over on top, music tucked down, keep ambient sound in the b-roll, loudness -14 LUFS.",
+        "a1": "Loudness about -14 LUFS",
+        "a2": "The voice-over stays clear throughout"
+      },
+      "subzhs": {
+        "title": "Chinese captions",
+        "prompt": "Transcribe the Chinese captions line by line: spec spellings match the voice-over, one line per phrase.",
+        "a1": "Spec spellings match the voice-over",
+        "a2": "Captions align with the speech"
+      },
+      "subens": {
+        "title": "English captions",
+        "prompt": "Translate the English captions once the Chinese are final: keep spec terms as written, match the Chinese line lengths.",
+        "a1": "Spec terms kept as written",
+        "a2": "Line by line with the Chinese"
+      },
+      "review": {
+        "title": "Internal review",
+        "prompt": "Sit the internal review: film, b-roll and captions together — does the hook hold, are the specs read right, one note per line.",
+        "a1": "The film plays end to end without a break",
+        "a2": "All three highlights pass"
+      },
+      "export": {
+        "title": "Export the film",
+        "prompt": "Export 1080p H.264 from the main timeline: one film and one b-roll, version number in the file name.",
+        "a1": "One film and one b-roll",
+        "a2": "Version number in the names"
+      },
+      "posted": {
+        "title": "Publish",
+        "prompt": "Publish the film: title, description and cover from the ground rules, and fill the link back into the plan.",
+        "a1": "Title, description and cover all set",
+        "a2": "The link is filled back in"
+      }
+    }
+  },
+  "shell": {
+    "newPlan": "New plan",
+    "loadFailed": "The plan could not be read",
+    "retry": "Retry",
+    "noChat": "There is no chat in this window: copy the prompt to your agent.",
+    "handFailed": "The task's package could not be made.",
+    "justNow": "just now",
+    "minAgo": "{n} min ago",
+    "hourAgo": "{n} hr ago",
+    "dayAgo": "{n} d ago",
+    "minLater": "{n} min from now",
+    "hourLater": "{n} hr from now",
+    "dayLater": "{n} d from now",
+    "durHm": "{h} h {m} min",
+    "empty": {
+      "line1": "A plan is a flow, left to right: each step is a task with what counts as done and the prompt for the agent.",
+      "line2": "Agents read it and write each step back as it is done; you see where things stand at a glance.",
+      "template": "Use a template · {n}",
+      "oneSentence": "One-sentence plan",
+      "import": "Import Markdown…",
+      "blank": "Blank plan",
+      "externalBefore": "External agents can create one too: ZCode, Codex run",
+      "externalAfter": "in this folder, without opening OpenFilm"
+    }
+  },
+  "corners": {
+    "keys": "Shortcuts",
+    "select": "Select",
+    "hand": "Hand",
+    "outline": "Outline",
+    "minimap": "Overview map",
+    "critical": "Critical path"
+  },
+  "zoom": {
+    "title": "Zoom",
+    "in": "Zoom in",
+    "out": "Zoom out",
+    "fit": "Fit to view",
+    "current": "Current"
+  },
+  "dock": {
+    "task": "Task",
+    "template": "Templates",
+    "collapse": "Collapse all",
+    "expand": "Expand all",
+    "fit": "Fit to view",
+    "export": "Export",
+    "running": "Running",
+    "pause": "Pause",
+    "resume": "Resume",
+    "emergency": "Emergency stop",
+    "spent": "≈ {n}"
+  },
+  "legend": {
+    "types": "Task types",
+    "status": "Status",
+    "hint": "Click a card: its chain lights up · Click the legend: show one kind"
+  },
+  "outline": {
+    "title": "Outline",
+    "close": "Close the outline",
+    "search": "Search tasks…",
+    "all": "All",
+    "needsMe": "Needs me",
+    "empty": "Nothing matches",
+    "footer": "{stages} stages · {milestones} milestones"
+  },
+  "shortcuts": {
+    "keys": "Shortcuts",
+    "make": "Making",
+    "zoom": "Zoom",
+    "move": "Moving the canvas",
+    "other": "Other",
+    "newTask": "New task",
+    "openDetail": "Open the task",
+    "markDoing": "Mark in progress",
+    "markDone": "Mark done",
+    "remove": "Delete",
+    "zoomIn": "Zoom in",
+    "zoomOut": "Zoom out",
+    "fit": "Fit to view",
+    "select": "Select",
+    "hand": "Hand",
+    "collapse": "Collapse / expand",
+    "outline": "Outline",
+    "minimap": "Overview map",
+    "critical": "Critical path",
+    "runPanel": "This run",
+    "closeAll": "Close everything",
+    "confirmTitle": "Delete this task?",
+    "confirmBody": "“{title}” leaves the board, wires and all. You can undo."
+  },
+  "board": {
+    "milestoneWait": "Waiting for you",
+    "briefDone": "Settled",
+    "openGroup": "Open the {n} tasks",
+    "sumStuck": "{n} stuck",
+    "sumReview": "{n} for review",
+    "sumReady": "{n} can start",
+    "milestoneLine": "Milestone · {task} · needs your yes",
+    "frameLabel": "{cat} · {stage}",
+    "frameNote": "Doing now, not folded · {n}"
+  },
+  "detail": {
+    "title": "Task details",
+    "more": "More",
+    "backToHistory": "Back to this moment",
+    "stateDoing": "{who} working · {mins} min so far · claimed {at}",
+    "stateReview": "{who} finished · took {mins} min · handed back {at}",
+    "acceptance": "What counts as done",
+    "noAcceptance": "Nothing written yet for what counts as done",
+    "evidence": "Evidence",
+    "ev": {
+      "passed": "Passed",
+      "saved": "Saved",
+      "review": "For review"
+    },
+    "outputs": "Output",
+    "whoDid": "Who did it",
+    "agent": "Agent",
+    "usage": "Usage",
+    "usageLine": "{mins} min · draft {tries}",
+    "info": "Basics",
+    "owner": "Owner",
+    "due": "Due",
+    "where": "Where",
+    "added": "Added",
+    "addedBy": "Added by {who}",
+    "fromTemplate": "From the {name} template",
+    "dueToday": "Today",
+    "dueTomorrow": "Tomorrow",
+    "checklist": "Checklist",
+    "note": "Note",
+    "links": "Linked to the project",
+    "prompt": "Prompt for the agent",
+    "promptSub": "Sent to the agent together with what counts as done",
+    "insertVar": "Insert a variable",
+    "varsHint": "Variables",
+    "varProject": "{project}",
+    "varBoard": "{board}",
+    "varInputs": "{upstream}",
+    "varToday": "{today}",
+    "varBrand": "{brand}",
+    "promptChars": "{n} chars",
+    "promptByAgent": "last changed by the agent",
+    "footArchive": "Each finished step is archived; go back to any moment of the project",
+    "reviewMeta": "Archived once you pass it, and the tasks behind it can start",
+    "reject": "Send back",
+    "approve": "Pass",
+    "pause": "Not now",
+    "handTo": "Hand to the agent",
+    "menuCopyPrompt": "Copy the prompt",
+    "menuCopyId": "Copy the id",
+    "menuSeeExport": "See it in Export",
+    "noRunner": "Handing to the agent needs the desktop app",
+    "brief": {
+      "style": "Style",
+      "pace": "Pace",
+      "tech": "Tech",
+      "plan": "Plan",
+      "notes": "Other"
+    },
+    "briefLine": "Every plan has one; read before any task",
+    "briefFull": "Brief · full text",
+    "briefSub": "Edit here; the sections are split back by their 【heading】 on save",
+    "briefHint": "Five sections split by their 【heading】; a heading removed keeps its text as it was",
+    "briefEmpty": "Nothing yet",
+    "briefHead": "[{label}]"
+  },
+  "review": {
+    "preview": "Output preview",
+    "previewSub": "without hunting for it in the edit",
+    "openInEdit": "Open in the edit",
+    "nothing": "Nothing to preview yet"
+  },
+  "form": {
+    "title": "Task form",
+    "newId": "New task · its id comes with the save",
+    "titlePlaceholder": "Name it",
+    "type": "Type",
+    "sub": "Subcategory",
+    "manageSubs": "Manage subcategories…",
+    "manageSubsHint": "Subcategories cannot be added yet; pick one of the type's",
+    "stage": "Stage",
+    "owner": "Owner",
+    "ownerMe": "Me",
+    "ownerAgent": "OpenFilm agent",
+    "ownerExternal": "External agent",
+    "ownerOutsource": "Outsource",
+    "externalHint": "External agents (ZCode, over ACP) claim the task in their own harness; OpenFilm need not be open.",
+    "due": "Due",
+    "priority": "Priority",
+    "priHigh": "High",
+    "priNormal": "Normal",
+    "priLow": "Low",
+    "deps": "Upstream · who finishes first",
+    "addDep": "Add a dependency…",
+    "conflict": "\"{task}\" edits the same timeline ({name}); they queue, not run together",
+    "addLink": "Link…",
+    "byMachine": "Machine",
+    "byPerson": "Person",
+    "machinePlaceholder": "A command or an artifact it can check itself",
+    "personPlaceholder": "A line that needs your yes",
+    "noAcceptance": "None yet; add one",
+    "addItem": "Add one",
+    "reviewSwitch": "You say yes before the downstream starts",
+    "askWrite": "Ask the agent to draft it",
+    "askWriteText": "Draft the prompt for \"{title}\", following what counts as done",
+    "writeNote": "Write a note",
+    "footNew": "Your tasks go straight on the board; an agent's wait in the inbox",
+    "saveHand": "Save and hand over",
+    "needTitle": "Give it a name first",
+    "badDue": "The due date looks like 2027-01-31",
+    "delTitle": "Delete this card?",
+    "delDesc": "It and its wires go with it; the downstream stops waiting."
+  },
+  "deps": {
+    "search": "Find a task…",
+    "cycle": "\"{task}\" is downstream of this card; that would close a loop",
+    "foot": "This starts when the picked ones are done",
+    "apply": "Done",
+    "none": "No other tasks"
+  },
+  "links": {
+    "search": "Search the project…",
+    "selected": "{n} picked",
+    "apply": "Link",
+    "empty": "Nothing to link yet in this project",
+    "emptyCat": "Nothing here yet",
+    "cat": {
+      "timeline": "Timelines",
+      "asset": "Media",
+      "clip": "Clips",
+      "subtitle": "Captions",
+      "file": "Files",
+      "input": "Upstream output"
+    },
+    "kind": {
+      "timeline": "Timeline",
+      "asset": "Media",
+      "clip": "Clip",
+      "subtitle": "Captions",
+      "file": "File",
+      "input": "Upstream",
+      "image": "Image"
+    }
+  },
+  "category": {
+    "new": "New subcategory…",
+    "newHint": "Cannot be added yet"
+  },
+  "reject": {
+    "title": "Send back to {who} · it sees the reason",
+    "reasonPlaceholder": "Say what is wrong, e.g. the line at 03:12 is mistimed",
+    "redo": "Let it redo",
+    "redoHint": "up to {n} times",
+    "stuck": "Mark stuck, I take it",
+    "apply": "Send back",
+    "defaultWho": "the OpenFilm agent"
+  },
+  "menu": {
+    "handTo": "Hand to the agent",
+    "copyPrompt": "Copy the prompt",
+    "noPrompt": "This task has no prompt yet",
+    "markDoing": "Mark as in progress",
+    "markDone": "Mark as done",
+    "retype": "Change the type",
+    "addDep": "Add a dependency…",
+    "link": "Link to something of the project…",
+    "history": "The project as it was then",
+    "reject": "Send back",
+    "removeTitle": "Remove this task?",
+    "removeAsk": "\"{task}\" leaves the plan, its wires with it.",
+    "briefCopy": "Copy the whole brief",
+    "briefEdit": "Edit"
+  },
+  "collapsed": {
+    "frameNote": "In progress — not folded",
+    "expand": "Expand"
+  },
+  "switcher": {
+    "plansTitle": "This project's plans",
+    "projectsTitle": "All projects",
+    "byRecent": "By last opened · this computer's only",
+    "newPlan": "New plan…",
+    "newPlanHint": "Blank · Template · One sentence",
+    "externalNote": "Outside projects are not listed here: they live in their own folders — view them with openfilm plan export",
+    "notStarted": "Not started",
+    "allDone": "All done",
+    "rename": "Rename",
+    "more": "More",
+    "onlyOne": "The last plan cannot be removed",
+    "removeTitle": "Remove this plan?",
+    "removeAsk": "\"{title}\" goes away, its {n} tasks with it.",
+    "copySuffix": "Copy of {title}"
+  },
+  "newPlan": {
+    "blankTitle": "New plan",
+    "untitled": "Untitled plan",
+    "namePlaceholder": "A name for the plan",
+    "create": "Create",
+    "oneSentenceTitle": "One sentence into a plan",
+    "sentencePlaceholder": "Say what film to make, e.g. an unboxing video, three minutes, mostly spoken",
+    "send": "Send",
+    "wholeBoard": "Whole board at once",
+    "stepByStep": "Ask me step by step",
+    "generate": "Generate",
+    "sent": "Handed to the agent — when it answers, its tasks arrive in the inbox first",
+    "needsChat": "Needs the desktop app, where the chat is",
+    "askWhole": "Turn this sentence into a plan: \"{sentence}\". Add every task at once with openfilm plan apply addTask steps — each task with its type, stage, dependencies, a prompt for the agent, and what counts as done — plus a brief with setBrief. Put the whole board up at once; I will edit it by hand afterwards.",
+    "askStep": "Turn this sentence into a plan: \"{sentence}\". Add one step at a time with openfilm plan apply addTask, stop after each to explain it, and wait for my yes in the chat before the next. Each task with its type, stage, dependencies, a prompt for the agent, and what counts as done."
+  },
+  "run": {
+    "title": "This run",
+    "manager": "Manager: {name}",
+    "desktopOnly": "Automatic runs start in the desktop app; both views share the same plan",
+    "close": "Close",
+    "mode": {
+      "human": "Run to human stops",
+      "parallel": "Auto-parallel",
+      "auto": "Full auto"
+    },
+    "doneOf": "Done {done} / {total} tasks",
+    "unitMinutes": "min",
+    "unitTimes": "times",
+    "unitTasks": "tasks",
+    "tileVideos": "Videos",
+    "tileDubs": "Voice-over",
+    "tileTasks": "Tasks",
+    "tileSpent": "Spent",
+    "doing": "In hand",
+    "queue": "Waiting",
+    "doneGroup": "Done this run · reviewed",
+    "retroGroup": "Waits for you",
+    "waitSlot": "Can start, waiting for a slot",
+    "checklist": "Checklist {n}/{m}",
+    "takeLook": "Look",
+    "pass": "Pass",
+    "sendBack": "Send back",
+    "handle": "Handle",
+    "autoPassed": "Auto-passed",
+    "waitingYou": "Waits for your review",
+    "reviewedOk": "Review passed",
+    "reviewedBy": "{who} · review passed",
+    "youOk": "You confirmed",
+    "stuckLine": "Stuck: {why}",
+    "foot": "Stop any time; wherever it gets to stays on the board",
+    "pause": "Pause",
+    "resume": "Resume",
+    "estop": "E-stop"
+  },
+  "runStates": {
+    "sheetTitle": "Dry run",
+    "sheetSub": "Nothing really runs; just the order",
+    "doingRow": "In hand · {agent}",
+    "parallelSub": "Can run together · different timelines",
+    "humanRow": "Needs your yes · stops here",
+    "sheetFoot": "Will ask you {n} times",
+    "estimate": "about {minutes} min · about {cost}",
+    "start": "Start",
+    "emergencyTitle": "Stop every agent right now?",
+    "emergencyBody": "The {n} tasks in hand go back to not started and their claims are released; where it got to and what it spent stay on the board and in This run — nothing is lost.",
+    "emergencyAside": "Don't ask next time",
+    "emergencyCancel": "Keep going",
+    "emergencyConfirm": "E-stop",
+    "stoppedTitle": "Stopped",
+    "stoppedDefault": "wherever it got to stays on the board",
+    "viewRun": "This run",
+    "stopped": {
+      "emergency": "every agent has stopped; wherever it got to stays on the board",
+      "paused": "you pressed pause",
+      "limit": "a limit was reached; it stopped on its own",
+      "human": "it reached a step that needs your yes and is waiting",
+      "failed": "too many failures in a row; it stopped"
+    }
+  },
+  "presence": {
+    "title": "Who is online",
+    "count": "{n} online · {total} connected",
+    "none": "No agent connected yet",
+    "nextTask": "Next · {task}",
+    "noNext": "Nothing ready to hand out",
+    "noReport": "{task} · {n} min without a heartbeat",
+    "waitingYou": "waits for your yes",
+    "kind": {
+      "internal": "Built-in",
+      "external": "ACP",
+      "person": "Person"
+    },
+    "state": {
+      "working": "Online",
+      "stalled": "Maybe offline",
+      "offline": "Offline"
+    },
+    "managerTag": "manager",
+    "justNow": "just now",
+    "minAgo": "{n} min ago",
+    "reclaim": "Take back",
+    "parallel": "Parallel",
+    "parallelRow": "At once",
+    "parallelUnit": "",
+    "managerRow": "Manager: {name}",
+    "managerNone": "No manager",
+    "foot": "Offline means {n} minutes without a heartbeat. A taken-back task returns to not started; other agents can claim it"
+  },
+  "retro": {
+    "title": "To look over",
+    "sub": "Auto-passed; one look and you can send it back",
+    "empty": "Nothing to look over",
+    "reviewedBy": "Checked: {by} passed",
+    "reviewedOk": "Independent review passed",
+    "pass": "Pass",
+    "sendBack": "Send back",
+    "passAll": "Pass all",
+    "foot": "Sending back = the task and its downstream return to not started, and the project returns to that step (undoable)"
+  },
+  "filter": {
+    "title": "Show only",
+    "all": "All",
+    "ready": "Can start",
+    "doing": "In progress",
+    "review": "For review",
+    "stuck": "Stuck",
+    "retro": "To look over · auto-passed",
+    "blocked": "Held back",
+    "proposed": "Added by agents",
+    "byCat": "By type · same as the legend"
+  },
+  "autonomy": {
+    "title": "Turn on full auto?",
+    "bodyPre": "Once on, the agents keep going on their own, ",
+    "bodyEm": "no longer stopping to wait for your yes",
+    "bodyPost": ". Finished tasks are reviewed by another agent, evidence kept; afterwards you can send any of them back with one click in \"To look over\".",
+    "limitsHead": "This run's limits",
+    "limitsSub": "it stops itself when one is reached; every one is editable",
+    "limits": {
+      "videos": "Generate videos",
+      "dubs": "Voice-overs",
+      "tasks": "Run at most",
+      "minutes": "At most",
+      "fails": "Consecutive fails"
+    },
+    "unit": {
+      "times": "times",
+      "tasksUnit": "tasks",
+      "minutes": "minutes",
+      "failsUnit": "fails, then stop"
+    },
+    "publish": "Anything published still asks first",
+    "presets": "Presets",
+    "preset": {
+      "conservative": "Conservative",
+      "standard": "Standard",
+      "open": "Loose",
+      "none": "No limits"
+    },
+    "remember": "Remember these for next time",
+    "confirm": "Turn on full auto"
+  },
+  "inbox": {
+    "title": "Inbox",
+    "count": "{n} waiting for you",
+    "subtitle": "agents change the board through you first",
+    "addedTasks": "Added tasks",
+    "edgeChanges": "Wire changes",
+    "promptChanges": "Prompt changes",
+    "processed": "Decided · today",
+    "putOnBoard": "To the board",
+    "undo": "Undo",
+    "agree": "Agree",
+    "disagree": "Disagree",
+    "seeChanges": "See changes",
+    "hideChanges": "Hide changes",
+    "keepOriginal": "Keep the original",
+    "putAll": "Put all on the board",
+    "addedBy": "{who} added \"{task}\"",
+    "proposedBy": "{who} proposes: {what}",
+    "changedPrompt": "{who} changed the prompt of \"{task}\"",
+    "waitsFor": "{task} waits for {deps}",
+    "notWaitsFor": "{task} no longer waits for {deps}",
+    "nameSep": ", ",
+    "clauseSep": "; ",
+    "reason": "Why: {reason}",
+    "placedBetween": "between {a} and {b}",
+    "placedAfter": "after {a}",
+    "placedBefore": "before {a}",
+    "placedFirst": "at the front",
+    "withPromptAndChecks": "with prompt and checks",
+    "withPrompt": "with prompt",
+    "noPrompt": "no prompt",
+    "diffStat": "+{add} chars · −{del} chars · {time}",
+    "diffMore": "{n} more lines",
+    "waitingYou": "Awaiting your yes",
+    "anAgent": "an agent",
+    "byYou": "Your call",
+    "logBoard": "on the board",
+    "logUndo": "taken back",
+    "logAgree": "agreed",
+    "logReject": "not agreed",
+    "decideFailed": "Could not decide this proposal",
+    "empty": "Nothing waiting for you",
+    "footnote": "Agents cannot delete cards or change wires; they can only ask here"
+  },
+  "history": {
+    "title": "Back to the project as it was",
+    "subtitle": "a version is saved after every step, named for its task",
+    "byTask": "By task",
+    "byTime": "By time",
+    "agentsOnly": "Only what agents did",
+    "hint": "only changed files are kept · the last 30",
+    "now": "Now",
+    "goBack": "Back to this moment",
+    "previewBtn": "Look at {time}",
+    "hidePreview": "Hide the look",
+    "filesTitle": "Files this step changed",
+    "loading": "Reading the files…",
+    "noChanges": "This step changed no files",
+    "footnote": "\"Look\" only opens the project for you; only \"Back to this moment\" changes it",
+    "warn": "Back to {time}: the project returns to then, and the {n} tasks after it go back to not started. You can undo.",
+    "restored": "The project is back at {time}",
+    "undo": "Undo",
+    "restoreFailed": "Could not go back to then",
+    "loadFailed": "Could not read the versions",
+    "retry": "Retry",
+    "none": "No versions yet",
+    "byAgent": "an agent",
+    "byMe": "Me",
+    "changedFiles": "changed {n} files",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "kindNamed": "Saved",
+    "kindSaved": "Auto-saved",
+    "kindAgent": "Saved by an agent",
+    "kindBeforeRestore": "Before going back",
+    "kindRestore": "Kept when going back",
+    "kindUpgrade": "Upgrade version",
+    "kindParked": "Parked"
+  },
+  "notice": {
+    "doneTitle": "The run finished",
+    "doneText": "{n} to look over",
+    "stoppedTitle": "Stopped",
+    "stoppedText": "The run stopped; what was done is on the board",
+    "stuckTitle": "{task} is stuck",
+    "stuckText": "{why}",
+    "reviewTitle": "A task waits for your review",
+    "reviewText": "{task} handed back for review",
+    "proposalTitle": "An agent made a proposal",
+    "proposalText": "{n} waiting for you, in the inbox",
+    "look": "Take a look",
+    "handle": "Handle it",
+    "review": "Have a look",
+    "viewRun": "View the run",
+    "openInbox": "To the inbox"
+  },
+  "notify": {
+    "title": "Call you when it is your turn",
+    "settingsPath": "Settings › General › Notifications",
+    "stuck": "A task is stuck",
+    "allDone": "A run finished",
+    "review": "A task waits for your review",
+    "proposal": "An agent proposes a change",
+    "systemOnly": "Only while I am not looking at OpenFilm",
+    "systemHint": "One master switch shared with the chat's turn notices; off by default, asked once the first time you start full auto"
+  },
+  "package": {
+    "header": "{title} — task {id}",
+    "brief": {
+      "heading": "The brief (the plan's ground rules — read it before the task):",
+      "style": "Style",
+      "pace": "Pace",
+      "tech": "Tech",
+      "plan": "Plan",
+      "notes": "Notes",
+      "empty": "(nothing written yet)"
+    },
+    "stage": "stage {n}",
+    "task": "The task: {title} ({id})",
+    "typeLine": "Type: {type} / {sub} · Stage: {stage} · Status: {status}",
+    "ownerLine": " · Owner: {owner}",
+    "prompt": "Its prompt:",
+    "promptEmpty": "(none written — ask the person, or propose one with a {\"op\":\"propose\"} step)",
+    "done": "What counts as done:",
+    "doneCommand": "checked by a command",
+    "donePerson": "the person decides",
+    "doneEmpty": "- (nothing written — agree with the person what done means before you start)",
+    "checkCommand": "- check: run `{command}` and it must exit 0",
+    "checkArtifact": "- check: {artifact} must be there",
+    "checkPerson": "- check: the person looks at it and says so",
+    "inputs": "Inputs — what the tasks before it made (read these first):",
+    "inputsEmpty": "- (nothing yet — you start from the plan and the project's files)",
+    "timeline": "Timeline: edit {timeline} only (the other timelines are other agents' work); the main film.html is out of your hands.",
+    "skill": "Before you start, read skills/plan/SKILL.md: how to read the board (openfilm plan ready), how to write your progress back (openfilm plan apply, in two batches), and what you may and may not change (you may add tasks and change status; a deletion or a rewiring is a proposal the person decides)."
+  }
+}

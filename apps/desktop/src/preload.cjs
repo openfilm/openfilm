@@ -484,6 +484,25 @@ if (process.isMainFrame === true) contextBridge.exposeInMainWorld('openfilmNativ
     watchAway: (name) => ipcRenderer.send('desktop:web:watch-away', String(name)),
     onWatching: on('desktop:web:watching'),
   },
+  /* the plan workbench's runner (plan-ipc.mjs): the board's run, started, answered and told from the page */
+  plan: {
+    state: () => ipcRenderer.invoke('plan:state'),
+    start: (opts) => ipcRenderer.invoke('plan:start', opts ?? {}),
+    pause: () => ipcRenderer.invoke('plan:pause'),
+    resume: () => ipcRenderer.invoke('plan:resume'),
+    stop: () => ipcRenderer.invoke('plan:stop'),
+    setParallel: (n) => ipcRenderer.invoke('plan:set-parallel', { n: Number(n) }),
+    setLimits: (limits) => ipcRenderer.invoke('plan:set-limits', { limits }),
+    answer: (task, ok, reason) => ipcRenderer.invoke('plan:answer', { task: String(task), ok: ok === true, reason }),
+    reclaim: (task) => ipcRenderer.invoke('plan:reclaim', { task: String(task) }),
+    /* the mode switch under the composer writes the plan file's mode and autonomy (plan-prefs.mjs) */
+    setMode: (opts) => ipcRenderer.invoke('plan:set-mode', opts ?? {}),
+    /* the capsule's counts (plan-prefs.mjs summary) */
+    summary: (projectId) => ipcRenderer.invoke('plan:summary', { project: String(projectId ?? '') }),
+    /* what Studio asked about spending, forwarded for the runner to answer within the run's limits */
+    askSeen: (ask) => ipcRenderer.invoke('plan:ask', ask ?? {}),
+    onState: on('plan:state'),
+  },
   /* the chat's column as the person left it, kept for the next launch */
   saveLayout: (layout) => ipcRenderer.send('desktop:layout', { chatOpen: layout?.chatOpen === true, chatWidth: Number(layout?.chatWidth) }),
   /* the page's theme, for the window behind it and the system's menus and dialogs */

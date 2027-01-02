@@ -1,0 +1,347 @@
+/* plan-theme.css · the plan plugin's only stylesheet, imported once from src/components/plan-nodes.ts.
+   1. The palette: paletteCss() from src/lib/palette.ts pasted verbatim (keep the two in sync).
+   2. --plan-* copies of the theme values the board draws with, for both themes: the canvas's --cv-* exist only
+      inside the canvas, so what the board needs is copied here under its own names.
+   3. The board's parts — card, tags, summary card, bands, frames, milestone line, edges: flat fills,
+      1px borders, no shadows on cards. */
+
+/* ── 1 · palette (generated from src/lib/palette.ts; regenerate with paletteCss() when it changes) ── */
+
+:root, [data-theme='light'] {
+  --plan-cat-red-1: #ffefee;
+  --plan-cat-red-2: #ffdfdd;
+  --plan-cat-red-3: #ffcdcb;
+  --plan-cat-red-4: #ce5059;
+  --plan-cat-red-5: #852533;
+  --plan-cat-orange-1: #fff0e7;
+  --plan-cat-orange-2: #fee1cf;
+  --plan-cat-orange-3: #ffcfb2;
+  --plan-cat-orange-4: #c65f04;
+  --plan-cat-orange-5: #7b3602;
+  --plan-cat-yellow-1: #f8f4e3;
+  --plan-cat-yellow-2: #f3e8c3;
+  --plan-cat-yellow-3: #ecdaa2;
+  --plan-cat-yellow-4: #9b7c04;
+  --plan-cat-yellow-5: #604a02;
+  --plan-cat-green-1: #ebf8eb;
+  --plan-cat-green-2: #d4f1d4;
+  --plan-cat-green-3: #bde8bc;
+  --plan-cat-green-4: #3d9735;
+  --plan-cat-green-5: #1c5d07;
+  --plan-cat-teal-1: #e4f9f7;
+  --plan-cat-teal-2: #c3f3ef;
+  --plan-cat-teal-3: #a0ebe5;
+  --plan-cat-teal-4: #02948b;
+  --plan-cat-teal-5: #045a52;
+  --plan-cat-blue-1: #eef4ff;
+  --plan-cat-blue-2: #dce9fe;
+  --plan-cat-blue-3: #c8dcfe;
+  --plan-cat-blue-4: #407ede;
+  --plan-cat-blue-5: #144b92;
+  --plan-cat-purple-1: #f6f1ff;
+  --plan-cat-purple-2: #ede2ff;
+  --plan-cat-purple-3: #e1d2fe;
+  --plan-cat-purple-4: #8f66d1;
+  --plan-cat-purple-5: #56398a;
+  --plan-cat-pink-1: #ffeef5;
+  --plan-cat-pink-2: #ffddec;
+  --plan-cat-pink-3: #ffc9e2;
+  --plan-cat-pink-4: #c15292;
+  --plan-cat-pink-5: #7b285d;
+}
+
+[data-theme='dark'] {
+  --plan-cat-red-1: #2a1514;
+  --plan-cat-red-2: #3d1a19;
+  --plan-cat-red-3: #532121;
+  --plan-cat-red-4: #f28788;
+  --plan-cat-red-5: #ffbebe;
+  --plan-cat-orange-1: #28170b;
+  --plan-cat-orange-2: #3b1e08;
+  --plan-cat-orange-3: #4f2605;
+  --plan-cat-orange-4: #eb9259;
+  --plan-cat-orange-5: #fdc3a2;
+  --plan-cat-yellow-1: #211b07;
+  --plan-cat-yellow-2: #2f2600;
+  --plan-cat-yellow-3: #3e3200;
+  --plan-cat-yellow-4: #c8a83a;
+  --plan-cat-yellow-5: #e4d094;
+  --plan-cat-green-1: #112012;
+  --plan-cat-green-2: #122d15;
+  --plan-cat-green-3: #163c19;
+  --plan-cat-green-4: #77c073;
+  --plan-cat-green-5: #b4dfae;
+  --plan-cat-teal-1: #032120;
+  --plan-cat-teal-2: #002e2c;
+  --plan-cat-teal-3: #003c39;
+  --plan-cat-teal-4: #15c4b9;
+  --plan-cat-teal-5: #92e3da;
+  --plan-cat-blue-1: #131c2c;
+  --plan-cat-blue-2: #182641;
+  --plan-cat-blue-3: #1d3259;
+  --plan-cat-blue-4: #7aabfc;
+  --plan-cat-blue-5: #b6d3ff;
+  --plan-cat-purple-1: #1f1829;
+  --plan-cat-purple-2: #2c1f3c;
+  --plan-cat-purple-3: #3a2852;
+  --plan-cat-purple-4: #b897f0;
+  --plan-cat-purple-5: #d8c6ff;
+  --plan-cat-pink-1: #28151e;
+  --plan-cat-pink-2: #3a1a2a;
+  --plan-cat-pink-3: #4e2138;
+  --plan-cat-pink-4: #e687b9;
+  --plan-cat-pink-5: #f9bcdb;
+}
+
+/* ── 2 · theme values, both themes ── */
+
+:root, [data-theme='light'] {
+  --plan-board: var(--bg-panel);
+  --plan-float: var(--bg-raised);
+  --plan-float-line: var(--border);
+  --plan-float-hover: var(--bg-hover);
+  --plan-bar: var(--bg-raised);
+  --plan-bar-line: var(--dock-line);
+  --plan-chip: var(--bg-field);
+  --plan-on: var(--bg-pressed);
+  --plan-ring: var(--text-muted);
+  --plan-ink: var(--text);
+  --plan-ink-2: var(--text-muted);
+  --plan-ink-3: var(--text-faint);
+  --plan-border-strong: var(--border-strong);
+  --plan-edge: #a3a8ae;
+  --plan-crit: #2160be;
+  --plan-dot: #c5c5c5;
+  --plan-accent-soft: color-mix(in srgb, var(--accent) 10%, transparent);
+  --plan-on-accent: #ffffff;
+  /* text on a filled amber chip: the light theme's amber is deep, so white; the dark theme's is pale */
+  --plan-on-warn: #ffffff;
+  --plan-warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+[data-theme='dark'] {
+  --plan-board: var(--bg-panel);
+  --plan-float: var(--bg-raised);
+  --plan-float-line: var(--border);
+  --plan-float-hover: var(--bg-hover);
+  --plan-bar: var(--bg-raised);
+  --plan-bar-line: var(--dock-line);
+  --plan-chip: var(--bg-field);
+  --plan-on: var(--bg-pressed);
+  --plan-ring: var(--text-muted);
+  --plan-ink: var(--text);
+  --plan-ink-2: var(--text-muted);
+  --plan-ink-3: var(--text-faint);
+  --plan-border-strong: var(--border-strong);
+  --plan-edge: #5f656c;
+  --plan-crit: #3b82f6;
+  --plan-dot: #474747;
+  --plan-accent-soft: color-mix(in srgb, var(--accent) 14%, transparent);
+  --plan-on-accent: #00262a;
+  --plan-on-warn: #3d2500;
+  --plan-warn-soft: color-mix(in srgb, var(--warn) 14%, transparent);
+}
+
+/* ── 3 · the board's parts ── */
+
+/* the task card: 140 × 66, radius 8, 1px border in the type's T4, flat T1 fill, no shadow, no left colour bar */
+.plan-card {
+  position: relative;
+  box-sizing: border-box;
+  width: 140px;
+  height: 66px;
+  padding: 9px 11px 8px;
+  border-radius: 8px;
+  background: var(--pc1);
+  border: 1px solid var(--pc4);
+  color: var(--text);
+  box-shadow: none;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  font-size: 13px;
+  cursor: default;
+}
+
+.plan-card-row1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.plan-card-ico { display: grid; place-items: center; width: 14px; height: 14px; flex: none; color: var(--text-muted); }
+.plan-card-title { font-weight: 600; font-size: 13px; line-height: 17px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-card-own { margin-left: auto; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--accent); }
+.plan-card-own.is-person { font-size: 10.5px; font-weight: 600; width: 17px; height: 17px; border-radius: 99px; background: var(--bg-pressed); color: var(--text-muted); }
+.plan-card-flag { display: inline-flex; align-items: center; flex: none; color: var(--pc4); }
+.plan-card-row2 { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: 11px; line-height: 14px; min-width: 0; }
+.plan-card-status { color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-card-meta { display: inline-flex; align-items: center; gap: 4px; flex: none; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.plan-card-sub { display: inline-flex; align-items: center; gap: 1px; flex: none; font-size: 11px; font-weight: 600; letter-spacing: 0.01em; color: var(--pc5); opacity: 0.85; white-space: nowrap; }
+
+@keyframes plan-spin { to { transform: rotate(360deg); } }
+
+/* states: the border, the icon and the status word say the state at once */
+.plan-card.st-todo .plan-card-ico { opacity: 0.55; }
+.plan-card.st-doing { border-color: var(--accent); box-shadow: 0 0 0 2.5px var(--plan-accent-soft); }
+.plan-card.st-doing .plan-card-ico { color: var(--accent); }
+.plan-card.st-doing .plan-card-ico svg { animation: plan-spin 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .plan-card.st-doing .plan-card-ico svg { animation: none; } }
+.plan-card.st-doing .plan-card-title { font-weight: 650; }
+.plan-card.st-doing .plan-card-status { color: var(--accent); font-weight: 600; }
+.plan-card.st-done { background: color-mix(in srgb, var(--pc1) 42%, var(--bg-panel)); border-color: color-mix(in srgb, var(--pc4) 42%, transparent); }
+.plan-card.st-done .plan-card-title { opacity: 0.62; }
+.plan-card.st-done .plan-card-status { opacity: 0.75; }
+.plan-card.st-done .plan-card-sub { opacity: 0.5; }
+.plan-card.st-done .plan-card-ico { color: var(--ok); opacity: 0.85; }
+.plan-card.st-stuck { border-color: var(--err); }
+.plan-card.st-stuck .plan-card-ico { color: var(--err); }
+.plan-card.st-stuck .plan-card-status { color: var(--err); font-weight: 600; }
+.plan-card.st-review { border: 1.5px dashed var(--warn); padding: 8.5px 10.5px 7.5px; }
+.plan-card.st-review .plan-card-ico { color: var(--warn); }
+.plan-card.st-review .plan-card-status { color: var(--warn); font-weight: 600; }
+
+/* states layered on top */
+.plan-card.is-ready { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.plan-card.is-ready.st-doing { box-shadow: 0 0 0 2.5px var(--plan-accent-soft), 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
+.plan-card.is-selected,
+.plan-card.is-selected.st-doing { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--plan-accent-soft); }
+.plan-card.is-retro { box-shadow: 0 0 0 2px var(--warn), 0 0 0 5px color-mix(in srgb, var(--warn) 18%, transparent); }
+.plan-card.is-proposed { border: 1.5px dashed var(--accent); padding: 8.5px 10.5px 7.5px; }
+.plan-card.is-brief .plan-card-ico { color: var(--pc5); }
+
+/* the chain highlight: the selected (or hovered) card's upstream and downstream stay, everything else fades */
+.plan-card.dim { opacity: 0.42; }
+[data-theme='dark'] .plan-card.dim { opacity: 0.6; }
+
+/* low detail: below zoom 0.6 the card is a title-only bar */
+.plan-card.tiny .plan-card-row2,
+.plan-card.tiny .plan-card-own,
+.plan-card.tiny .plan-card-flag { display: none; }
+
+/* badges over a card's top-right corner; the blocked dot its top-left */
+.plan-tag {
+  position: absolute;
+  top: -9px;
+  right: -6px;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.plan-tag.ready { background: var(--accent); color: var(--plan-on-accent); }
+.plan-tag.stuck { background: var(--err); color: #fff; }
+.plan-tag.review { background: var(--warn); color: var(--plan-on-warn); }
+.plan-tag.auto { background: var(--bg-raised); color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+.plan-tag.proposed { background: var(--bg-raised); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.plan-tag.brief { background: var(--bg-raised); color: var(--pc5); box-shadow: inset 0 0 0 1px var(--pc4); }
+.plan-dot {
+  position: absolute;
+  left: -4px;
+  top: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 99px;
+  background: var(--err);
+  box-shadow: 0 0 0 2px var(--bg-panel);
+}
+
+/* the summary card of the collapsed view: 200 × 112, the same card language */
+.plan-sum {
+  position: relative;
+  box-sizing: border-box;
+  width: 200px;
+  height: 112px;
+  padding: 10px 12px 10px 13px;
+  border-radius: 10px;
+  background: var(--pc1);
+  border: 1px solid var(--pc4);
+  color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+}
+.plan-sum.st-done { background: color-mix(in srgb, var(--pc1) 42%, var(--bg-panel)); border-color: color-mix(in srgb, var(--pc4) 42%, transparent); }
+.plan-sum.st-done .plan-sum-name,
+.plan-sum.st-done .plan-sum-count,
+.plan-sum.st-done .plan-sum-line { opacity: 0.6; }
+.plan-sum-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.plan-sum-name { font-weight: 700; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.plan-sum-count { margin-left: auto; flex: none; font-size: 11.5px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.plan-sum-line { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text); opacity: 0.9; white-space: nowrap; overflow: hidden; }
+.plan-sum-foot { margin-top: auto; display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--text-muted); }
+.plan-ring { position: relative; width: 22px; height: 22px; display: grid; place-items: center; flex: none; }
+.plan-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.plan-ring circle { fill: none; stroke-width: 3; }
+.plan-ring .plan-ring-rail { stroke: color-mix(in srgb, var(--pc4) 25%, transparent); }
+.plan-ring .plan-ring-fill { stroke: var(--pc4); stroke-linecap: round; }
+
+/* chrome drawn over the board (Bands.tsx / MilestoneLine.tsx): sizes ride on --plan-zoom so they keep
+   their screen size at every zoom, the way the canvas keeps its titles (chrome.tsx Dots / --cv-zoom) */
+.plan-band-title {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: calc(12px / var(--plan-zoom, 1));
+  font-weight: 600;
+  color: var(--text-muted);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.plan-band-title .plan-num { font-weight: 500; color: var(--text-faint); }
+.plan-frame-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(18px / var(--plan-zoom, 1));
+  padding: 0 calc(8px / var(--plan-zoom, 1));
+  border-radius: calc(6px / var(--plan-zoom, 1));
+  background: var(--pc4);
+  color: #fff;
+  font-size: calc(11px / var(--plan-zoom, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.plan-frame-note {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: calc(18px / var(--plan-zoom, 1));
+  padding: 0 calc(8px / var(--plan-zoom, 1));
+  border-radius: calc(6px / var(--plan-zoom, 1));
+  background: var(--bg-raised);
+  border: 1px solid var(--border-strong);
+  color: var(--text-muted);
+  font-size: calc(11px / var(--plan-zoom, 1));
+  white-space: nowrap;
+  pointer-events: none;
+}
+.plan-ms-label {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: calc(20px / var(--plan-zoom, 1));
+  padding: 0 calc(8px / var(--plan-zoom, 1));
+  border-radius: calc(6px / var(--plan-zoom, 1));
+  background: var(--plan-warn-soft);
+  color: var(--warn);
+  font-size: calc(11px / var(--plan-zoom, 1));
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* the edge's ×n label (collapsed wires merged), in two layers like the mock: a board-coloured halo under the word */
+.plan-edge-label { font: 600 calc(10.5px / var(--plan-zoom, 1)) var(--font-sans, sans-serif); fill: var(--text-muted); }
+.plan-edge-label-halo { font: 600 calc(10.5px / var(--plan-zoom, 1)) var(--font-sans, sans-serif); fill: var(--bg-panel); }
