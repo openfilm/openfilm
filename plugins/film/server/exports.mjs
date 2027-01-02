@@ -3147,7 +3147,7 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
       const LAST_TRY = 4;
       const leftToDraw = (/** @type {string} */ id, /** @type {number} */ tries) => tries >= LAST_TRY || (ends.get(id) ?? 0) >= 2;
       const NOT_READ = 'the browser ended while it was read';
-      const { byId, nestedSounds, probeUrl, served, browserVersion } = await inProbe(async (browser, tries) => {
+      const { byId, nestedSounds, duckSounds, probeUrl, served, browserVersion } = await inProbe(async (browser, tries) => {
         /* footage the browser does not decode (ProRes; HEVC without a chip for it) is looked at through the copy a video
            export plays (`playable`): its picture is sought frame by frame below. Read as it was, the draft failed where the
            video export of the same film worked (a person on Windows, 2026-12-09: "this browser can't play its video") */
@@ -3312,9 +3312,21 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
           }
           /** @type {(import('../lib/host.mjs').FilmSound & { fade?: [number, number], levels?: [number, number][] })[]} */
           const nestedSounds = probe.film.meta.sounds;
+          /* The probe exposes muted and hidden tracks so disabled clips and compound inner sounds are still collected.
+             When a clip ducks under speech, read ducking from the authored edit so silenced tracks do not trigger dips. */
+          let duckSounds = nestedSounds;
+          if (doc.tracks.some((t) => (t.muted || t.hidden) && t.clips.length)
+            && doc.tracks.some((t) => t.clips.some((r) => clipAudio(r)?.duck || kindOf(r) === 'page'))) {
+            const audible = await openWithStills(
+              open(root, { ...(timeline !== undefined ? { timeline } : {}), browser, playable: true, signal }),
+              stills, factsOf, signal,
+            );
+            try { duckSounds = audible.film.meta.sounds; }
+            finally { await audible.close(); }
+          }
           /* the page is served from the project around a timeline (open: kernel outerProject), so a path it names is of
              that folder, not of the timeline's: `assets/a.mp4`, where the timeline's film says `../../assets/a.mp4` */
-          return { byId, nestedSounds, probeUrl: new URL(probe.entry, probe.site.url), served: probe.root, browserVersion };
+          return { byId, nestedSounds, duckSounds, probeUrl: new URL(probe.entry, probe.site.url), served: probe.root, browserVersion };
         } catch (error) {
           if (reading && !signal.aborted) ends.set(reading, (ends.get(reading) ?? 0) + 1);
           reading = '';
@@ -3423,8 +3435,8 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
             const stream = audio === path ? row.stream ?? 1 : 1;
             const own = stream > 1 && f.hasAudio ? await soundOfFile(path, stream, join(scratch, 'sounds'), signal) : null;
             /* its volume over its time, at seconds into it on the film; where it gives way to speech, as the page worked it out */
-            const levels = clipAudio(row)?.duck ? nestedSounds.find((s) => s.clip === row.id)?.levels
-              : clipLevels(row, { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { clock: curveClock(row.speedCurve, c.from, c.to, c.speed) } : {}) });
+            const ownLevels = clipLevels(row, { from: c.from, to: c.to, speed: c.speed, ...(row.speedCurve ? { clock: curveClock(row.speedCurve, c.from, c.to, c.speed) } : {}) });
+            const levels = heard && clipAudio(row)?.duck ? (duckSounds.find((s) => s.clip === row.id)?.levels ?? ownLevels) : ownLevels;
             /* how it is changed (its audio): its sound made as the film plays it, a file of its own */
             const settings = clipAudio(row), mix = clipMix(row);
             const chain = [...(mix.chain ?? []), ...audioSteps(settings)], retuned = settings?.preservesPitch === false && (c.speed !== 1 || Boolean(row.speedCurve));
@@ -3443,12 +3455,12 @@ export function createExports({ onChange = () => {}, onTemporary = () => {}, cap
                 ...(own ? { extracted: `${basename(row.src).replace(/\.[^.]+$/, '')} - sound ${stream}` } : {}),
                 ...(kind === 'video' && audio === path ? { picture: row.id } : {}), ...(row.speedCurve ? { curve: row.speedCurve } : {}), ...(row.reverse ? { reverse: true } : {}), ...(fade ? { fade } : {}), ...(levels ? { levels } : {}) });
             }
-          } else if (kind === 'page' && (((xmeml || otio) && compoundFolder(row.src)) || timelineOfSrc(row.src, film.folder) !== null)) {
+          } else if (kind === 'page' && (compoundFolder(row.src) || timelineOfSrc(row.src, film.folder) !== null)) {
             /* The rendered picture is silent. Use the compound sounds the preview has already placed and trimmed
                on the outer timeline, including nested cuts, fades and gain. Another timeline's: in every editor, as
                its sequence's own where it is a clip of that (`within`) */
             const within = timelineOfSrc(row.src, film.folder) !== null ? row.id : undefined;
-            for (const sound of nestedSounds.filter((s) => s.clip.startsWith(`${row.id}/`))) {
+            for (const sound of (heard ? duckSounds : nestedSounds).filter((s) => s.clip.startsWith(`${row.id}/`))) {
               checkSound(sound);
               if (sound.to === undefined || sound.to <= sound.from) continue;
               const url = new URL(sound.src, probeUrl);

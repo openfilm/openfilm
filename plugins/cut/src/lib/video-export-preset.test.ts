@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   DEFAULT_VIDEO_EXPORT,
   legacySocialVideo,
+  nleSourceFpsOf,
   patchVideoExport,
   readVideoExport,
   videoExportElsewhere,
@@ -94,4 +95,26 @@ test('a rate picked in one project is not the next one\'s', () => {
   assert.deepEqual([hevc.preset, hevc.codec, hevc.fps], ['custom', 'hevc', 'source'], 'the rest is kept');
   const platform = videoExportPreset('douyin', 60);
   assert.equal(videoExportElsewhere(platform), platform);
+});
+
+test('NLE source rate picks the nearest supported rate within 0.05 fps instead of snapping 30 to 29.97 or 24 to 23.976', () => {
+  assert.equal(nleSourceFpsOf(30), 30);
+  assert.equal(nleSourceFpsOf(29.99), 30);
+  assert.equal(nleSourceFpsOf(30.04), 30);
+  assert.equal(nleSourceFpsOf(30.06), null);
+  assert.equal(nleSourceFpsOf(30000 / 1001), 29.97);
+  assert.equal(nleSourceFpsOf(29.97), 29.97);
+  assert.equal(nleSourceFpsOf(29.96), 29.97);
+  assert.equal(nleSourceFpsOf(24), 24);
+  assert.equal(nleSourceFpsOf(24.04), 24);
+  assert.equal(nleSourceFpsOf(24000 / 1001), 23.976);
+  assert.equal(nleSourceFpsOf(23.976), 23.976);
+  assert.equal(nleSourceFpsOf(60), 60);
+  assert.equal(nleSourceFpsOf(60000 / 1001), 59.94);
+  assert.equal(nleSourceFpsOf(25), 25);
+  assert.equal(nleSourceFpsOf(50), 50);
+  assert.equal(nleSourceFpsOf(15), null);
+  assert.equal(nleSourceFpsOf(48), null);
+  assert.equal(nleSourceFpsOf(120), null);
+  assert.equal(nleSourceFpsOf(null), null);
 });

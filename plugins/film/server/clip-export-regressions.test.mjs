@@ -466,3 +466,106 @@ test('a clip whose color or finish moves is in an editor\'s project as the film 
     assert.ok(Math.abs(corner[0] - 128) < 6 && corner[1] < corner[0] - 8 && corner[2] < corner[1] - 8, `${format}, finished: ${corner}`);
   }
 });
+
+test('a compound clip in parts/ keeps its inner audio and volume keyframes in a 剪映 draft (#996)', ffmpeg, async () => {
+  const root = join(scratch, 'compound-draft-sound');
+  mkdirSync(join(root, 'parts', 'intro'), { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x1e293b:size=160x90:rate=30:duration=2', '-pix_fmt', 'yuv420p', join(root, 'shot.mp4')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=4', '-ar', '48000', '-c:a', 'pcm_s16le', join(root, 'bed.wav')]);
+  writeFileSync(join(root, 'parts', 'intro', 'film.html'), filmHtml({
+    stage: { w: 160, h: 90 },
+    tracks: [
+      { clips: [{ id: 'shot', src: '../../shot.mp4', time: [0, 2] }] },
+      { clips: [{ id: 'bed', src: '../../bed.wav', time: [1, 3], volume: 0.8, overrides: [{ volume: [[1, 1], [2, 0.25], [3, 1]] }] }] },
+    ],
+  }));
+  writeFileSync(join(root, 'film.html'), filmHtml({
+    stage: { w: 160, h: 90 },
+    tracks: [{ clips: [{ id: 'intro', src: 'parts/intro/film.html', at: 0.5, time: [0, 2] }] }],
+  }));
+  for (const format of /** @type {const} */ (['jianying', 'capcut'])) {
+    const out = await exported(root, { kind: 'nle', format, alpha: 'png', fps: 30, subtitles: false });
+    const info = JSON.parse(readFileSync(out, 'utf8'));
+    const audioTracks = info.tracks.filter((t) => t.type === 'audio');
+    assert.equal(audioTracks.length, 1, `${format}: compound inner sound is exported on an audio track`);
+    const seg = audioTracks[0].segments[0];
+    assert.deepEqual(seg.target_timerange, { start: 500_000, duration: 2_000_000 });
+    const keys = seg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume')?.keyframe_list ?? [];
+    assert.ok(keys.length >= 3);
+    assert.equal(keys[0].values[0], 0.8);
+    assert.equal(keys.find((k) => k.time_offset === 2_000_000)?.values[0], 0.2);
+    assert.equal(keys.at(-1).values[0], 0.8);
+  }
+  const fcpOut = await exported(root, { kind: 'nle', format: 'fcpxml', alpha: 'prores4444', fps: 30, subtitles: false });
+  const fcpXml = readFileSync(fcpOut, 'utf8');
+  assert.match(fcpXml, /name="intro\/bed"/);
+  assert.match(fcpXml, /<keyframeAnimation>/);
+});
+
+test('ducked music in a 剪映 draft ignores speech on muted or hidden tracks (#996)', ffmpeg, async () => {
+  const root = join(scratch, 'duck-muted-track');
+  mkdirSync(root, { recursive: true });
+  const rate = 48_000;
+  const makeWav = (seconds, fn) => {
+    const n = seconds * rate, data = Buffer.alloc(44 + n * 2);
+    data.write('RIFF', 0); data.writeUInt32LE(36 + n * 2, 4); data.write('WAVEfmt ', 8); data.writeUInt32LE(16, 16);
+    data.writeUInt16LE(1, 20); data.writeUInt16LE(1, 22); data.writeUInt32LE(rate, 24); data.writeUInt32LE(rate * 2, 28);
+    data.writeUInt16LE(2, 32); data.writeUInt16LE(16, 34); data.write('data', 36); data.writeUInt32LE(n * 2, 40);
+    for (let i = 0; i < n; i++) data.writeInt16LE(Math.round(Math.max(-1, Math.min(1, fn(i / rate))) * 32767), 44 + i * 2);
+    return data;
+  };
+  const harmonics = [[140, 1], [280, 0.7], [420, 0.6], [560, 0.8], [700, 0.7], [980, 0.4], [1120, 0.3], [2240, 0.2]];
+  const speech = (t) => (t > 1 && t < 2.5
+    ? 0.175 * (0.55 + 0.45 * Math.sin(2 * Math.PI * 4 * t)) * harmonics.reduce((n, [hz, a]) => n + a * Math.sin(2 * Math.PI * hz * t), 0)
+    : 0);
+  writeFileSync(join(root, 'voice.wav'), makeWav(4, speech));
+  writeFileSync(join(root, 'bed.wav'), makeWav(4, (t) => 0.2 * Math.sin(2 * Math.PI * 277 * t)));
+
+  for (const [trackFlags, shouldDuck] of [[{ muted: true }, false], [{ hidden: true }, false], [{}, true]]) {
+    writeFileSync(join(root, 'film.html'), filmHtml({
+      stage: { w: 160, h: 90 },
+      tracks: [
+        { ...trackFlags, clips: [{ id: 'voice', src: 'voice.wav' }] },
+        { clips: [{ id: 'bed', src: 'bed.wav', volume: 0.8, overrides: [{ audio: { duck: 20 } }] }] },
+      ],
+    }));
+    const out = await exported(root, { kind: 'nle', format: 'jianying', fps: 30, subtitles: false });
+    const info = JSON.parse(readFileSync(out, 'utf8'));
+    const bedSeg = info.tracks.filter((t) => t.type === 'audio').flatMap((t) => t.segments).find((s) => s.volume === 0.8);
+    assert.ok(bedSeg);
+    const keys = bedSeg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume')?.keyframe_list ?? [];
+    if (shouldDuck) {
+      assert.ok(keys.some((k) => k.values[0] < 0.15), 'audible speech ducks the bed');
+    } else {
+      assert.equal(keys.length, 0, `${JSON.stringify(trackFlags)} speech must not generate ducking keyframes`);
+    }
+  }
+});
+
+test('EOF sub-frame audio trims and fullSource rendered video preserve short volume peaks in a 剪映 draft (#996)', ffmpeg, async () => {
+  const root = join(scratch, 'eof-subframe-peaks');
+  mkdirSync(root, { recursive: true });
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=2.01', '-ar', '48000', '-c:a', 'flac', join(root, 'bed.flac')]);
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x2266aa:size=160x90:rate=30:duration=5',
+    '-f', 'lavfi', '-i', 'sine=frequency=330:duration=5', '-shortest', '-pix_fmt', 'yuv420p', '-c:a', 'aac', join(root, 'shot.mp4')]);
+  writeFileSync(join(root, 'film.html'), filmHtml({
+    stage: { w: 160, h: 90 },
+    tracks: [
+      { clips: [{ id: 'shot', src: 'shot.mp4', time: [2.01, 4.01], speed: 0.1, style: 'filter: grayscale(1)',
+        overrides: [{ volume: [[4, 0], [4.003, 1], [4.007, 0]] }] }] },
+      { clips: [{ id: 'bed', src: 'bed.flac', time: [0.01, 2.01], speed: 0.1,
+        overrides: [{ volume: [[2, 0], [2.003, 1], [2.007, 0]] }] }] },
+    ],
+  }));
+  const out = await exported(root, { kind: 'nle', format: 'jianying', footage: 'render', alpha: 'png', fps: 30, subtitles: false });
+  const info = JSON.parse(readFileSync(out, 'utf8'));
+  const vidSeg = info.tracks.find((t) => t.type === 'video').segments[0];
+  assert.deepEqual(vidSeg.source_timerange, { start: 2_010_000, duration: 2_000_000 });
+  const vidKeys = vidSeg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume')?.keyframe_list ?? [];
+  assert.equal(vidKeys.find((k) => k.time_offset === 4_003_000)?.values[0], 1);
+
+  const audSeg = info.tracks.find((t) => t.type === 'audio').segments[0];
+  assert.deepEqual(audSeg.source_timerange, { start: 10_000, duration: 2_000_000 });
+  const audKeys = audSeg.common_keyframes.find((k) => k.property_type === 'KFTypeVolume')?.keyframe_list ?? [];
+  assert.equal(audKeys.find((k) => k.time_offset === 2_003_000)?.values[0], 1);
+});
