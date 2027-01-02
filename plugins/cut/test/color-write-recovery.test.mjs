@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { applyOps } from '@openfilm/film';
 import { chainOf, declarations, newCtf, withAdjust } from 'openfilm/color';
-import { lookWrite, prepareColorWrite } from '../src/lib/clip-color.ts';
+import { planColorFilterActionFromFilm } from 'openfilm/kernel/color-ledger-params';
+import { lookWrite, lutAmountWrite, lutWrite, prepareColorWrite } from '../src/lib/clip-color.ts';
 import { matchWrite, savedMatch } from '../src/lib/match-layer.ts';
 
 const hook = registerHooks({
@@ -421,5 +422,46 @@ test('a missing target is not a completed removal, even if the expected style is
   const { pending } = interruptedStyle('--of-vignette: .2', null);
   const result = await resumeColorWrite(pending, { rev: 'film-2', tracks: [] }, async () => assert.fail('missing target'));
   assert.equal(result.state, 'blocked');
+  assert.equal(readColorWriteRecovery(pending.projectId).id, pending.id);
+});
+
+test('removing an agent filter keeps a manually reimported LUT after recovery', async () => {
+  const lut = { path: 'looks/luts/a-0123456789abcdef.cube', text: 'LUT_3D_SIZE 2\n' + '1 1 1\n'.repeat(8) };
+  const warm = { filterId: 'warm', label: 'Warm', origin: 'agent', layerPath: 'looks/fx-warm.ctf',
+    scopeClipIds: ['a'], linkedAfterUrls: [lut.path], amount: 1, baseParams: {} };
+  const clip = { id: 'a', src: 'a.mp4', style: `--of-lut: url(looks/in-rec709.ctf) url(${warm.layerPath}) url(looks/out-rec709.ctf) url(${lut.path})` };
+  const tuned = lutAmountWrite([clip], path => path === lut.path ? lut.text : null, () => ({ strength: 50, skin: 0 }));
+  const before = tuned.styles[0].style;
+  assert.equal(chainOf(before).at(-1), 'looks/luts/a-0123456789abcdef~50-0.cube');
+  const value = lutWrite([{ ...clip, style: before }], lut).styles[0].style;
+  const afterRemoval = style => {
+    const film = { tracks: [{ clips: [{ ...clip, style }] }] };
+    const plan = planColorFilterActionFromFilm(film, { entries: { warm } }, { action: { kind: 'remove', filterId: 'warm', clipId: 'a' } });
+    assert.ok(plan.ok, plan.error);
+    const chain = chainOf(plan.styles[0].style);
+    assert.ok(!chain.includes(warm.layerPath));
+    return chain.filter(path => path.endsWith('.cube'));
+  };
+  assert.deepEqual(afterRemoval(before), [], 'the retuned LUT still belongs to the filter');
+  assert.deepEqual(afterRemoval(value), [lut.path], 'a completed reimport is independent');
+  const { pending, current } = interruptedStyle(before, value);
+  let restored;
+  const result = await resumeColorWrite(pending, current, async edits => {
+    restored = applyOps(structuredClone(current), [{ op: 'props', edits }]).tracks[0].clips[0].style;
+    return null;
+  });
+  assert.equal(result.state, 'recovered');
+  assert.deepEqual(afterRemoval(restored), [lut.path]);
+  assert.deepEqual(Object.fromEntries(declarations(restored)), Object.fromEntries(declarations(value)));
+});
+
+test('a missing LUT ownership marker in the saved film keeps the recovery journal', async () => {
+  const before = '--of-lut: url(looks/fx-warm.ctf) url(looks/luts/a-0123456789abcdef~50-0.cube)';
+  const imported = before.replace('~50-0.cube', '.cube');
+  const { pending, current } = interruptedStyle(before, `${imported}; --of-lut-detached: warm`);
+  const film = { tracks: [{ clips: [{ id: 'a', style: imported }] }] };
+  api.film = async () => ({ rev: 'film-2', doc: film, value: film });
+  const result = await resumeColorWrite(pending, current, edits => confirmColorBinding(pending.projectId, edits));
+  assert.equal(result.state, 'failed');
   assert.equal(readColorWriteRecovery(pending.projectId).id, pending.id);
 });

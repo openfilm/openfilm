@@ -67,7 +67,7 @@ export function recoveredColorStyle(before: string | null, value: string | null)
   const old = new Map(declarations(before ?? ''));
   const next = new Map(declarations(value ?? ''));
   const set: Record<string, string | null> = {};
-  for (const prop of ['--of-lut', binding('shot'), binding('match'), '--of-local', ...LAYER_STYLE]) {
+  for (const prop of ['--of-lut', '--of-lut-detached', binding('shot'), binding('match'), '--of-local', ...LAYER_STYLE]) {
     if (old.get(prop) !== next.get(prop)) set[prop] = next.get(prop) ?? null;
   }
   // A library filter moved into the chain loses only its old SVG grade, not the other CSS filters.

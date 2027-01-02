@@ -6,7 +6,9 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { tellWrites } from 'openfilm/kernel/server/atomic';
-import { filesWritten, forget, settleFiles, unsettledFiles } from './person-edits.mjs';
+import { filmHtml, readFilmFile } from '../lib/film-doc.mjs';
+import { editProjectFilm, settleProjectFilm } from './film.mjs';
+import { filesWritten, forget, replaceIfStill, settleFiles, unsettledFiles } from './person-edits.mjs';
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'of-person-watch-'));
@@ -72,3 +74,46 @@ for (const change of ['undo', 'outside edit', 'replacement of an outside edit'])
     assert.deepEqual(readdirSync(root), [name]);
   });
 }
+
+test('a timed grade keeps a different clip’s source changed during the film write notification', async (t) => {
+  const { root } = fixture(t);
+  const path = join(root, 'film.html');
+  const text = filmHtml({ tracks: [{ clips: [
+    { id: 'a', src: 'a.mp4', time: [0, 4], at: 0 },
+    { id: 'b', src: 'b.mp4', time: [0, 4], at: 4 },
+  ] }] });
+  writeFileSync(path, text);
+  const before = await settleProjectFilm(root);
+  const layer = { id: 'day', startMs: 0, endMs: 4000, steps: [{ id: 'one', key: 'exposure', value: 1, origin: 'user' }] };
+  const onDisk = () => readFilmFile(readFileSync(path, 'utf8')).value;
+  let changed = false;
+  tellWrites({
+    wants: file => file === path,
+    wrote() {
+      if (changed) return;
+      changed = true;
+      writeFileSync(path, text.replace('b.mp4', 'other.mp4'));
+      assert.equal(onDisk().tracks[0].clips[1].src, 'other.mp4');
+    },
+  });
+  t.after(() => tellWrites(null));
+  const saved = await editProjectFilm(root, before.rev, [{ op: 'color-layer', id: layer.id, from: null, to: layer }]);
+  assert.equal(changed, true);
+  assert.equal(onDisk().tracks[0].clips[1].src, 'other.mp4');
+  const reopened = await settleProjectFilm(root);
+  assert.equal(reopened.rev, saved.rev);
+  assert.equal(reopened.value.tracks[0].clips[1].src, 'other.mp4');
+  assert.deepEqual(reopened.value.colorLayers, [layer]);
+});
+
+test('a first save can create a missing file but cannot replace one created during notification', async (t) => {
+  const { root } = fixture(t);
+  const path = join(root, 'film.html');
+  tellWrites({ wants: file => file === path, wrote: () => writeFileSync(path, 'outside') });
+  t.after(() => tellWrites(null));
+  assert.equal(await replaceIfStill(path, '', 'mine'), false);
+  assert.equal(readFileSync(path, 'utf8'), 'outside');
+  assert.equal(await replaceIfStill(join(root, 'new.html'), '', 'mine'), true);
+  assert.equal(readFileSync(join(root, 'new.html'), 'utf8'), 'mine');
+  assert.deepEqual(readdirSync(root).sort(), ['film.html', 'new.html']);
+});

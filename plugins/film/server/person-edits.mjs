@@ -573,8 +573,8 @@ function stillOnDisk(path, want) {
 
 /**
  * Write `data` over `path` (null: take the file away) only while it still holds `expect` (null: no file; '' an empty
- * one or none), as one rename right after the check, the file held (kernel atomic.mjs holding), so a write that lands
- * meanwhile is never written over. Whether it was written. Once renamed, nothing more is waited for: the caller records the write at once (`filmMerged`), so
+ * one or none). Check again just before each rename while holding the file (kernel atomic.mjs). An outside writer
+ * that ignores the lock can still race the rename itself. Return whether it was written. The caller records the write at once (`filmMerged`), so
  * no one reads the file written and then finds Studio not knowing it yet.
  * `follows`: the write finishes someone else's (a merge of an agent's write): Studio's turn journal counts it theirs,
  * not the person's (kernel atomic.mjs).
@@ -592,13 +592,13 @@ export async function replaceIfStill(path, expect, data, { follows = false, curr
       const want = bytes(expect);
       if (!(same(now, want) || (!current && want?.length === 0 && now == null))) return false;
       if (current && !current()) return false;
-      /* The journal may await other work. Recheck a watcher's input at each actual rename attempt. */
-      const beforeRename = current ? () => {
-        if (!current() || !stillOnDisk(path, want)) throw changed;
-      } : undefined;
+      /* The journal may yield even without a watcher. Check the actual snapshot, including a missing file. */
+      const beforeRename = () => {
+        if ((current && !current()) || !stillOnDisk(path, now)) throw changed;
+      };
       if (tmp) await replaceFile(tmp, path, { follows, beforeRename });
       else {
-        beforeRename?.();
+        beforeRename();
         await rm(path, { force: true });
       }
       placed = true;
